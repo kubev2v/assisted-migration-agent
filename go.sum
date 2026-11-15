@@ -502,8 +502,8 @@ github.com/kubev2v/forklift v0.0.0-20261110114915-def3d784a934 h1:xxmZaIoRA6YGMh
 github.com/kubev2v/forklift v0.0.0-20261110114915-def3d784a934/go.mod h1:AzHr1tMgn2FTaUmXcK+IDUDXAAkz1WPsIcsTMpsYJiI=
 github.com/kubev2v/migration-event-streamer v0.0.0-20261122122013-27402651520a h1:/a2XPB5Ao8uqzLkqs0nHj26y0Jcub+3Qo3FZbmcmC4E=
 github.com/kubev2v/migration-event-streamer v0.0.0-20261122122013-27402651520a/go.mod h1:8vS6YcEfbgo/5o6OjI8y0OhLtmi/MP02izQ2GGkJB4Q=
-github.com/kubev2v/migration-planner v0.33.1-0.20261130093513-a3321a79cbce h1:g5dSRZr/c8U3CL/iJ6fNsow2bzL9jW7A/cbJOulnSpw=
-github.com/kubev2v/migration-planner v0.33.1-0.20261130093513-a3321a79cbce/go.mod h1:pf0m0SX7qPguaEVA2A67yrVpkMKp+6yQ3o4p5yLGIkc=
+github.com/kubev2v/migration-planner v0.33.1-0.20261130144410-616bbb55ca36 h1:cO46ZkqQHDyXOIwD0t0K/IQWudqeXWqr3rbMP6r0rYQ=
+github.com/kubev2v/migration-planner v0.33.1-0.20261130144410-616bbb55ca36/go.mod h1:pf0m0SX7qPguaEVA2A67yrVpkMKp+6yQ3o4p5yLGIkc=
 github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346 h1:yMQwB1P9XzJQYbhUDi4Ku2RFXZg14c5vDXOdL4/3EUs=
 github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346/go.mod h1:61ut7Ah7mEo5PUGFQ+OluucCko1L9tWek172ZofSjCg=
 github.com/kubev2v/vm-migration-detective v0.0.0-20261124153838-859bc76ef369 h1:a0KUcRVFBIwKr+Mhk63nvqcqMRkilP+ob7jid/uLZQ0=

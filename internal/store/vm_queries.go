@@ -5,17 +5,25 @@ import (
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 )
 
-// Only attach NICs when their host ID identifies one source owner.
+// Host IDs can be reused across vCenters when RVTools workbooks are merged.
+const singleSourceHostIDsQuery = `
+SELECT "Object ID"
+FROM vhost
+GROUP BY "Object ID"
+HAVING COUNT(*) = 1
+    OR (COUNT("VI SDK UUID") = COUNT(*) AND COUNT(DISTINCT "VI SDK UUID") = 1)
+`
+
 const hostPhysicalNICsQuery = `
 SELECT DISTINCT n."Host ID", n."Network Device", n."Speed"
 FROM vnic n
-JOIN (
-    SELECT "Object ID"
-    FROM vhost
-    GROUP BY "Object ID"
-    HAVING COUNT(*) = 1
-        OR (COUNT("VI SDK UUID") = COUNT(*) AND COUNT(DISTINCT "VI SDK UUID") = 1)
-) h ON h."Object ID" = n."Host ID"
+JOIN (` + singleSourceHostIDsQuery + `) h ON h."Object ID" = n."Host ID"
+`
+
+const hostVMkernelInterfacesQuery = `
+SELECT host_id, interfaces
+FROM network_host_interfaces
+WHERE host_id IN (` + singleSourceHostIDsQuery + `)
 `
 
 const datastoreBackingInfoQuery = `
@@ -160,6 +168,7 @@ nics AS (
         vnetwork."VM ID",
         LIST({
             'Network': "Network",
+            'PortGroup': ng.port_group,
             'MAC': "Mac Address",
             'Label': "NIC label",
             'Adapter': "Adapter",
@@ -172,6 +181,7 @@ nics AS (
             'IPv6Addresses': "IPv6 Addresses"
         } ORDER BY "Mac Address" ASC) AS nics
     FROM vnetwork
+    LEFT JOIN network_adapter_links ng ON ng.nic_row_id = vnetwork.rowid
     JOIN filtered_vm fv ON vnetwork."VM ID" = fv."VM ID"
     GROUP BY vnetwork."VM ID"
 ),
@@ -293,10 +303,12 @@ SELECT
     COALESCE(ins.error, '') AS "InspectionError",
     COALESCE(i."NICs", 0) AS "NICCount",
     COALESCE(hn.nics, []) AS "HostPhysicalNICs",
-    COALESCE(vapp.products, []) AS "products"
+    COALESCE(vapp.products, []) AS "products",
+    COALESCE(hv.interfaces, '[]') AS "HostVMkernelInterfaces"
 FROM filtered_vm i
 CROSS JOIN metadata_agg metadata
 LEFT JOIN host_nics hn ON hn."Host ID" = i."Host ID"
+LEFT JOIN (` + hostVMkernelInterfacesQuery + `) hv ON hv.host_id = i."Host ID"
 LEFT JOIN vcpu c ON i."VM ID" = c."VM ID"
 LEFT JOIN vmemory m ON i."VM ID" = m."VM ID"
 LEFT JOIN disks d ON i."VM ID" = d."VM ID"

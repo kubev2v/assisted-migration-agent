@@ -231,9 +231,15 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	network, err := duckdb_parser.NewBuilder().NetworkTopologyQuery()
+	if err != nil {
+		return nil, fmt.Errorf("building network topology query: %w", err)
+	}
+
 	// Both positional parameters bind to the same VM ID:
 	// the first is used by the topology CTE, the second by filtered_vm.
-	rows, err := s.db.QueryContext(ctx, "WITH "+topology+", "+vmGetQuery, id, id)
+	rows, err := s.db.QueryContext(ctx, "WITH "+topology+", "+network+", "+vmGetQuery, id, id)
 	if err != nil {
 		return nil, fmt.Errorf("querying VM %s: %w", id, err)
 	}
@@ -246,6 +252,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		return nil, srvErrors.NewResourceNotFoundError("vm", id)
 	}
 
+	var interfacesJSON string
 	var nicCount int32
 	var pvm duckdb_models.VM
 	var vmDisks vmDetailDisks
@@ -266,7 +273,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		vAppProducts                                        AppProducts
 	)
 
-	if err := rows.Scan(
+	err = rows.Scan(
 		&pvm.ID, &pvm.Name, &annotation, &pvm.Folder, &pvm.Host, &pvm.UUID,
 		&pvm.Firmware, &pvm.PowerState, &pvm.ConnectionState,
 		&pvm.FaultToleranceEnabled, &pvm.CpuCount, &pvm.MemoryMB,
@@ -287,13 +294,21 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		&inspectionState, &inspectionDetails, &inspectionError, &nicCount,
 		&hostNICs,
 		&vAppProducts,
-	); err != nil {
+		&interfacesJSON,
+	)
+	if err != nil {
 		return nil, fmt.Errorf("scanning VM %s: %w", id, err)
 	}
 
 	result := fromDB(pvm, vmDisks)
 	result.HostPhysicalNICs = hostNICs.Get()
 	result.Annotation = annotation
+
+	err = json.Unmarshal([]byte(interfacesJSON), &result.HostVMkernelInterfaces)
+	if err != nil {
+		return nil, fmt.Errorf("decoding VMkernel interfaces: %w", err)
+	}
+
 	result.Metadata = metadata
 	if result.Metadata == nil {
 		result.Metadata = make(map[string][]string)
@@ -661,6 +676,27 @@ func fromDB(pvm duckdb_models.VM, vmDisks vmDetailDisks) models.VM {
 
 	nics := make([]models.NIC, 0, len(pvm.NICs))
 	for i, n := range pvm.NICs {
+		var portGroup *models.NetworkPortGroup
+		group := n.PortGroup
+
+		if group != nil {
+			portGroup = &models.NetworkPortGroup{
+				ID:   group.ID,
+				Name: group.Name,
+				Type: group.Type,
+			}
+
+			sw := group.Switch
+			if sw != nil {
+				portGroup.Switch = &models.VirtualSwitch{
+					ID:   sw.ID,
+					Name: sw.Name,
+					Type: sw.Type,
+					MTU:  sw.MTU,
+				}
+			}
+		}
+
 		nics = append(nics, models.NIC{
 			Adapter:       n.Adapter,
 			MAC:           n.MAC,
@@ -669,6 +705,7 @@ func fromDB(pvm duckdb_models.VM, vmDisks vmDetailDisks) models.VM {
 			IPv4Addresses: n.IPv4Addresses,
 			IPv6Addresses: n.IPv6Addresses,
 			VlanID:        n.VlanID,
+			PortGroup:     portGroup,
 		})
 	}
 

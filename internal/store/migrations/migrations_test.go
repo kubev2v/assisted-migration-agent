@@ -3,14 +3,15 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/stretchr/testify/require"
 
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 
@@ -23,33 +24,43 @@ func TestMigrations(t *testing.T) {
 	RunSpecs(t, "Migrations Suite")
 }
 
-func TestApplicationCatalogMigrationUpgradesExistingCollection(t *testing.T) {
-	ctx := context.Background()
-	db, err := sql.Open("duckdb", "")
-	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
+var _ = Describe("Application catalog migration", func() {
+	It("preserves existing applications on upgrade", func() {
+		ctx := context.Background()
+		db, err := sql.Open("duckdb", "")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
 
-	_, err = db.ExecContext(ctx, `
-		CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
-		INSERT INTO collection_schema_migrations VALUES (1), (2);
-		CREATE TABLE vm_applications (
-			app_name VARCHAR NOT NULL, app_desc VARCHAR NOT NULL,
-			vm_id VARCHAR NOT NULL, vm_name VARCHAR NOT NULL,
-			PRIMARY KEY (app_name, vm_id)
-		);
-		INSERT INTO vm_applications VALUES ('Existing App', 'Existing', 'vm-1', 'old-vm');
-	`)
-	require.NoError(t, err)
-	require.NoError(t, migrations.RunCollection(ctx, db, "memory"))
+		_, err = db.ExecContext(ctx, `
+			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
+			INSERT INTO collection_schema_migrations VALUES (1), (2);
+			CREATE TABLE vm_applications (
+				app_name VARCHAR NOT NULL, app_desc VARCHAR NOT NULL,
+				vm_id VARCHAR NOT NULL, vm_name VARCHAR NOT NULL,
+				PRIMARY KEY (app_name, vm_id)
+			);
+			INSERT INTO vm_applications VALUES ('Existing App', 'Existing', 'vm-1', 'old-vm');
+			CREATE TABLE vinfo ("VM ID" VARCHAR PRIMARY KEY);
+			CREATE TABLE vnetwork ("VM ID" VARCHAR);
+			CREATE TABLE dvport ("Port" VARCHAR);
+			CREATE TABLE vport ("Host" VARCHAR);
+			CREATE TABLE dvswitch ("Name" VARCHAR);
+		`)
+		Expect(err).NotTo(HaveOccurred())
 
-	var confidence, count int
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT confidence FROM vm_applications WHERE app_name = 'Existing App'`).Scan(&confidence))
-	require.Zero(t, confidence)
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM application_definitions`).Scan(&count))
-	require.Equal(t, 299, count)
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM vm_vapp_products`).Scan(&count))
-	require.Zero(t, count)
-}
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+
+		var confidence, count int
+		Expect(db.QueryRowContext(ctx, `SELECT confidence FROM vm_applications WHERE app_name = 'Existing App'`).Scan(&confidence)).To(Succeed())
+		Expect(confidence).To(BeZero())
+
+		Expect(db.QueryRowContext(ctx, `SELECT COUNT(*) FROM application_definitions`).Scan(&count)).To(Succeed())
+		Expect(count).To(Equal(299))
+
+		Expect(db.QueryRowContext(ctx, `SELECT COUNT(*) FROM vm_vapp_products`).Scan(&count)).To(Succeed())
+		Expect(count).To(BeZero())
+	})
+})
 
 var _ = Describe("Migrations", func() {
 	var (
@@ -265,6 +276,254 @@ var _ = Describe("RDM backing collection migration", func() {
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
 		Expect(db.QueryRowContext(ctx, `SELECT "RDM Device Name" FROM vdisk`).Scan(&deviceName)).To(Succeed())
 		Expect(deviceName.String).To(Equal("collected-device-name"))
+	})
+})
+
+var _ = DescribeTableSubtree("Network topology collection migration",
+	func(legacy bool) {
+		const networkTopologyVersion = 9
+
+		var ctx context.Context
+		var db *sql.DB
+		var downSQL []byte
+		var folder string
+
+		BeforeEach(func() {
+			ctx = context.Background()
+			var err error
+			folder = GinkgoT().TempDir()
+			db, err = sql.Open("duckdb", filepath.Join(folder, "collection_100.duckdb"))
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(db.Close)
+			Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
+			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			Expect(err).NotTo(HaveOccurred())
+
+			if legacy {
+				_, err = db.Exec(`
+					DROP TABLE vsc_vmk;
+					DROP TABLE vswitch;
+					DROP TABLE vnetwork;
+					DROP TABLE dvport;
+					DROP TABLE vport;
+					DROP TABLE dvswitch;
+
+					CREATE TABLE vnetwork (
+					    "VM ID" VARCHAR,
+					    "Network" VARCHAR,
+					    "Mac Address" VARCHAR,
+					    "NIC label" VARCHAR,
+					    "Adapter" VARCHAR,
+					    "Switch" VARCHAR,
+					    "Connected" BOOLEAN DEFAULT false,
+					    "Starts Connected" BOOLEAN DEFAULT false,
+					    "Type" VARCHAR,
+					    "IPv4 Addresses" VARCHAR[] DEFAULT [],
+					    "IPv6 Addresses" VARCHAR[] DEFAULT [],
+					    "VLAN" VARCHAR,
+					    "Cluster" VARCHAR,
+					    FOREIGN KEY ("VM ID") REFERENCES vinfo("VM ID")
+					);
+
+					CREATE TABLE dvport (
+					    "Port" VARCHAR,
+					    "VLAN" VARCHAR,
+					    "Switch" VARCHAR
+					);
+
+					CREATE TABLE vport (
+					    "Host" VARCHAR,
+					    "Port Group" VARCHAR,
+					    "Switch" VARCHAR,
+					    "VLAN" VARCHAR
+					);
+
+					CREATE TABLE dvswitch ("Name" VARCHAR);
+				`)
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			_, err = db.Exec(`
+				INSERT INTO vinfo ("VM ID", "VM", "Host")
+				VALUES ('vm-1', 'saved-vm', 'host-1');
+
+				INSERT INTO vnetwork ("VM ID", "Network", "Mac Address", "Type")
+				VALUES ('vm-1', 'management', '01', 'assigned');
+
+				INSERT INTO vport ("Host", "Port Group", "Switch", "VLAN")
+				VALUES ('host-1', 'management', 'vSwitch0', '0');
+
+				INSERT INTO dvport ("Port", "VLAN", "Switch")
+				VALUES ('storage', '10', 'distributed');
+
+				INSERT INTO dvswitch ("Name")
+				VALUES ('distributed');
+			`)
+			Expect(err).NotTo(HaveOccurred())
+
+			downSQL, err = os.ReadFile("collection/down/009_network_topology.sql")
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("keeps existing VM details readable after upgrading", func() {
+			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			vm, err := store.NewVMStore(db).Get(ctx, "vm-1")
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vm.Name).To(Equal("saved-vm"))
+			Expect(vm.HostVMkernelInterfaces).To(BeEmpty())
+			Expect(vm.NICs).To(HaveLen(1))
+			Expect(vm.NICs[0].MAC).To(Equal("01"))
+			Expect(vm.NICs[0].Network).To(Equal("management"))
+		})
+
+		DescribeTable("keeps exports readable after upgrading", func(scope string) {
+			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			path := filepath.Join(GinkgoT().TempDir(), scope+".csv")
+			Expect(store.NewExportStore(db).CopyScope(ctx, scope, path)).To(Succeed())
+
+			file, err := os.Open(path)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(file.Close)
+			rows, err := csv.NewReader(file).ReadAll()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(rows).To(HaveLen(2))
+		},
+			Entry("VM CSV", "vms"),
+			Entry("network CSV", "network"),
+		)
+
+		DescribeTable("restores the old table shape and records on downgrade", func(table, expected string) {
+			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			_, err := db.Exec(string(downSQL))
+			Expect(err).NotTo(HaveOccurred())
+
+			var record string
+			Expect(db.QueryRow(`SELECT CAST(to_json(t) AS VARCHAR) FROM ` + table + ` t`).Scan(&record)).To(Succeed())
+			Expect(record).To(MatchJSON(expected))
+		},
+			Entry("standard port group", "vport", `{"Host":"host-1","Port Group":"management","Switch":"vSwitch0","VLAN":"0"}`),
+			Entry("distributed port group", "dvport", `{"Port":"storage","VLAN":"10","Switch":"distributed"}`),
+			Entry("distributed switch", "dvswitch", `{"Name":"distributed"}`),
+			Entry("VM adapter", "vnetwork", `{
+    "VM ID":"vm-1", "Network":"management", "Mac Address":"01",
+    "NIC label":null, "Adapter":null, "Switch":null,
+    "Connected":false, "Starts Connected":false, "Type":"assigned",
+    "IPv4 Addresses":[], "IPv6 Addresses":[], "VLAN":null, "Cluster":null
+}`),
+		)
+
+		It("removes only the new tables on downgrade", func() {
+			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			_, err := db.Exec(string(downSQL))
+			Expect(err).NotTo(HaveOccurred())
+
+			var count int
+			Expect(db.QueryRow(`
+				SELECT count(*)
+				FROM information_schema.tables
+				WHERE table_name IN ('vswitch', 'vsc_vmk')
+			`).Scan(&count)).To(Succeed())
+			Expect(count).To(BeZero())
+			var name string
+			Expect(db.QueryRow(`SELECT "VM" FROM vinfo WHERE "VM ID" = 'vm-1'`).Scan(&name)).To(Succeed())
+			Expect(name).To(Equal("saved-vm"))
+		})
+
+		It("can upgrade again after a downgrade", func() {
+			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			_, err := db.Exec(string(downSQL))
+			Expect(err).NotTo(HaveOccurred())
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			vm, err := store.NewVMStore(db).Get(ctx, "vm-1")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vm.NICs).To(HaveLen(1))
+		})
+
+		It("rolls back through offline recovery and restores migration history", func() {
+			mainDB, err := sql.Open("duckdb", filepath.Join(folder, "agent.duckdb"))
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(mainDB.Close)
+			Expect(migrations.RunMain(ctx, mainDB)).To(Succeed())
+			Expect(mainDB.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+
+			recovery, err := migrations.NewRecovery(folder)
+			Expect(err).NotTo(HaveOccurred())
+			request := migrations.Request{
+				Operation: "prepare", AttemptID: "network-upgrade",
+				PreviousImage:  "sha256:" + strings.Repeat("a", 64),
+				CandidateImage: "sha256:" + strings.Repeat("b", 64),
+			}
+			_, err = recovery.Run(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			request.Operation = "apply"
+			_, err = recovery.Run(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			request.Operation = "rollback"
+			_, err = recovery.Run(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			request.Operation = "verify"
+			_, err = recovery.Run(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+
+			db, err = sql.Open("duckdb", filepath.Join(folder, "collection_100.duckdb"))
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(db.Close)
+			var version int
+			Expect(db.QueryRow(`SELECT max(version) FROM collection_schema_migrations`).Scan(&version)).To(Succeed())
+			Expect(version).To(Equal(networkTopologyVersion - 1))
+		})
+	},
+	Entry("existing collection", true),
+	Entry("fresh collection", false),
+)
+
+var _ = Describe("Network topology upgrade before vport existed", func() {
+	It("creates an empty standard port group table in a saved collection", func() {
+		ctx := context.Background()
+		path := filepath.Join(GinkgoT().TempDir(), "collection_100.duckdb")
+		db, err := sql.Open("duckdb", path)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+
+		_, err = db.ExecContext(ctx, `
+			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
+			INSERT INTO collection_schema_migrations SELECT version FROM range(1, 9) AS r(version);
+			CREATE TABLE vnetwork ("VM ID" VARCHAR);
+			CREATE TABLE dvport ("Port" VARCHAR);
+			CREATE TABLE dvswitch ("Name" VARCHAR);
+			CREATE TABLE vhost ("Object ID" VARCHAR);
+			INSERT INTO vhost VALUES ('host-1');
+		`)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+
+		rows, err := db.QueryContext(ctx, `SELECT "Host", "Port Group", "Switch", "VLAN", "Key" FROM vport`)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(rows.Close)
+		Expect(rows.Next()).To(BeFalse())
+		Expect(rows.Err()).NotTo(HaveOccurred())
+		var source sql.NullString
+		Expect(db.QueryRowContext(ctx, `SELECT "VI SDK UUID" FROM vhost WHERE "Object ID" = 'host-1'`).Scan(&source)).To(Succeed())
+		Expect(source.Valid).To(BeFalse())
+
+		downSQL, err := os.ReadFile("collection/down/009_network_topology.sql")
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, string(downSQL))
+		Expect(err).NotTo(HaveOccurred())
+
+		var keyColumns int
+		Expect(db.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM information_schema.columns
+			WHERE table_name = 'vport' AND column_name = 'Key'
+		`).Scan(&keyColumns)).To(Succeed())
+		Expect(keyColumns).To(BeZero())
 	})
 })
 
