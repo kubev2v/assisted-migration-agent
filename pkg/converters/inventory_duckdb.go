@@ -7,6 +7,8 @@ import (
 
 	api "github.com/kubev2v/migration-planner/api/v1alpha1"
 	"github.com/kubev2v/migration-planner/pkg/inventory"
+
+	"github.com/kubev2v/assisted-migration-agent/internal/models"
 )
 
 // ToAPI converts a parsed DuckDB inventory to the api model.
@@ -307,6 +309,14 @@ func infraFromDuckDB(i *inventory.InfraData) api.Infra {
 			ProtocolType:            d.ProtocolType,
 			Vendor:                  d.Vendor,
 		}
+		storageArrays := make([]models.StorageArray, 0, len(d.StorageArrays))
+		for _, array := range d.StorageArrays {
+			storageArrays = append(storageArrays, models.StorageArray{
+				UUID: array.UUID, Name: array.Name, VendorID: array.VendorID, ModelID: array.ModelID,
+			})
+		}
+		ds.StorageArrays = StorageArraysToAPI(storageArrays)
+		ds.StorageContainerId = optionalString(d.StorageContainerID)
 		if d.FilesystemType != "" {
 			filesystemType := d.FilesystemType
 			ds.FilesystemType = &filesystemType
@@ -421,6 +431,21 @@ func vmsPerHostAverage(totalVMs, totalHosts int) *float64 {
 	}
 	avg := math.Round(float64(totalVMs*100)/float64(totalHosts)) / 100
 	return &avg
+}
+
+// StorageArraysToAPI converts source-reported datastore arrays and omits an empty list.
+func StorageArraysToAPI(source []models.StorageArray) *[]api.StorageArray {
+	if len(source) == 0 {
+		return nil
+	}
+	arrays := make([]api.StorageArray, 0, len(source))
+	for _, array := range source {
+		arrays = append(arrays, api.StorageArray{
+			Uuid: optionalString(array.UUID), Name: optionalString(array.Name),
+			VendorId: optionalString(array.VendorID), ModelId: optionalString(array.ModelID),
+		})
+	}
+	return &arrays
 }
 
 func optionalString(value string) *string {
