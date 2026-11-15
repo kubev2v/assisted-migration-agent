@@ -153,6 +153,18 @@ type DiskDatastore struct {
 	BackingDeviceIDs       []string
 	Vendor                 string
 	Model                  string
+	StorageArrays          []StorageArray
+	StorageContainerID     string
+}
+
+// StorageArray holds the source-reported VASA identity of the array backing a
+// datastore. The agent owns this model because the data lives in its database,
+// even though the planner reports the same shape.
+type StorageArray struct {
+	UUID     string
+	Name     string
+	VendorID string
+	ModelID  string
 }
 
 type HostPhysicalNIC struct {
