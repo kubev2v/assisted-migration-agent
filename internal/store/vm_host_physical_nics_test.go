@@ -75,8 +75,8 @@ var _ = Describe("VM host physical NICs", func() {
      ('esxi-2','host-2','vmnic0',25000), ('',NULL,'unowned',1000), (NULL,NULL,'unowned-null',1000)`)
 		Expect(err).NotTo(HaveOccurred())
 		want := map[string]string{
-			"vm-1": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1"}]`,
-			"vm-2": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1"}]`,
+			"vm-1": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
+			"vm-2": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
 			"vm-3": `[{"id":"vmnic0","linkSpeedMbps":25000}]`,
 			"vm-4": `[]`, "vm-5": `[]`, "vm-6": `[]`,
 		}
@@ -107,7 +107,8 @@ var _ = Describe("VM host physical NICs", func() {
 			idCol := slices.Index(rows[0], "id")
 			nicCol := slices.Index(rows[0], "host_physical_nics")
 			Expect(idCol).To(BeNumerically(">=", 0))
-			Expect(nicCol).To(Equal(len(rows[0]) - 1))
+			Expect(nicCol).To(Equal(len(rows[0]) - 2))
+			Expect(rows[0][nicCol+1]).To(Equal("host_vmkernel_interfaces"))
 			Expect(rows[0]).To(ContainElement("network_1"))
 			seen := map[string]bool{}
 			for _, row := range rows[1:] {
@@ -132,7 +133,7 @@ var _ = Describe("VM host physical NICs", func() {
 		Expect(err).NotTo(HaveOccurred())
 		checkRows(rows)
 	})
-	DescribeTable("keeps RVTools NICs only for unambiguous host ownership after merging files", func(sources []string, want string) {
+	DescribeTable("keeps RVTools host networking only for unambiguous ownership after merging files", func(sources []string, wantNICs, wantInterfaces string) {
 		for i, source := range sources {
 			id := fmt.Sprintf("source_%d", i)
 			sourceDB, err := pool.NewDatabase(id, filepath.Join(dir, id+".duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
@@ -148,12 +149,14 @@ var _ = Describe("VM host physical NICs", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			speed := 10000
+			mtu := 1500
 			if source == "vc-2" {
 				speed = 25000
+				mtu = 9000
 			}
 			workbook := excelize.NewFile()
 			DeferCleanup(workbook.Close)
-			for sheet, rows := range map[string][][]interface{}{
+			sheets := map[string][][]interface{}{
 				"vInfo": {
 					{"VM ID", "VM", "Host", "Cluster", "VI SDK UUID", "CPUs", "Memory", "Template"},
 					{fmt.Sprintf("vm-%d", i), fmt.Sprintf("vm%d", i), "esxi-1", "cluster", source, 2, 4096, "false"},
@@ -166,7 +169,12 @@ var _ = Describe("VM host physical NICs", func() {
 					{"Host", "Network Device", "Speed"},
 					{"esxi-1", "vmnic0", speed},
 				},
-			} {
+				"vSC_VMK": {
+					{"Host", "Device", "Port Group", "MTU"},
+					{"esxi-1", "vmk0", "", mtu},
+				},
+			}
+			for sheet, rows := range sheets {
 				_, err := workbook.NewSheet(sheet)
 				Expect(err).NotTo(HaveOccurred())
 				for rowIndex, row := range rows {
@@ -195,15 +203,19 @@ var _ = Describe("VM host physical NICs", func() {
 				Expect(err).NotTo(HaveOccurred())
 				var response map[string]json.RawMessage
 				Expect(json.Unmarshal(encoded, &response)).To(Succeed())
-				Expect(string(response["hostPhysicalNics"])).To(MatchJSON(want))
+				Expect(response["hostPhysicalNics"]).To(MatchJSON(wantNICs))
+				Expect(response["hostVmkernelInterfaces"]).To(MatchJSON(wantInterfaces))
 			}
 		}
 		checkRows := func(rows [][]string) {
 			Expect(rows).To(HaveLen(len(sources) + 1))
-			column := slices.Index(rows[0], "host_physical_nics")
-			Expect(column).To(BeNumerically(">=", 0))
+			nicColumn := slices.Index(rows[0], "host_physical_nics")
+			interfaceColumn := slices.Index(rows[0], "host_vmkernel_interfaces")
+			Expect(nicColumn).To(BeNumerically(">=", 0))
+			Expect(interfaceColumn).To(BeNumerically(">=", 0))
 			for _, row := range rows[1:] {
-				Expect(row[column]).To(MatchJSON(want))
+				Expect(row[nicColumn]).To(MatchJSON(wantNICs))
+				Expect(row[interfaceColumn]).To(MatchJSON(wantInterfaces))
 			}
 		}
 		path := filepath.Join(dir, "merged.csv")
@@ -222,8 +234,9 @@ var _ = Describe("VM host physical NICs", func() {
 		Expect(err).NotTo(HaveOccurred())
 		checkRows(rows)
 	},
-		Entry("same vCenter repeated host", []string{"vc-1", "vc-1"}, `[{"id":"vmnic0","linkSpeedMbps":10000}]`),
-		Entry("different vCenters with identical host details", []string{"vc-1", "vc-2"}, `[]`),
+		Entry("same vCenter repeated host", []string{"vc-1", "vc-1"},
+			`[{"id":"vmnic0","linkSpeedMbps":10000}]`, `[{"device":"vmk0","mtu":1500}]`),
+		Entry("different vCenters with the same host ID", []string{"vc-1", "vc-2"}, `[]`, `[]`),
 	)
 
 	DescribeTable("imports fresh source data through both APIs and VM exports", func(source string) {
@@ -279,8 +292,8 @@ var _ = Describe("VM host physical NICs", func() {
 			Expect(count).To(Equal(3))
 		}
 		want := map[string]string{
-			"vm-1": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1"}]`,
-			"vm-2": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1"}]`,
+			"vm-1": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
+			"vm-2": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
 			"vm-3": `[{"id":"vmnic0","linkSpeedMbps":25000}]`,
 			"vm-4": `[]`,
 		}
