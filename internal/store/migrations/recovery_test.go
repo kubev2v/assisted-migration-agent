@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"testing/fstest"
 
+	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 	"github.com/stretchr/testify/require"
 )
 
@@ -477,8 +479,7 @@ func TestRecoveryIgnoresUnrelatedSchemaChanges(t *testing.T) {
 	seedMain(t, folder)
 	seedCollection(t, folder, "collection_100.duckdb", false, true)
 	seedCollection(t, folder, "collection_200.duckdb", false, true)
-	baselineVersion := len(r.registries[CollectionSchema])
-	addCollectionUpgrade(r)
+	upgrade := addCollectionUpgrade(r)
 	request := prepareRequest()
 	_, err = r.Run(context.Background(), request)
 	require.NoError(t, err)
@@ -500,7 +501,7 @@ func TestRecoveryIgnoresUnrelatedSchemaChanges(t *testing.T) {
 		db := testDatabase(t, filepath.Join(folder, name))
 		var version int
 		require.NoError(t, db.QueryRow(`SELECT max(version) FROM collection_schema_migrations`).Scan(&version))
-		require.Equal(t, baselineVersion, version)
+		require.Equal(t, upgrade.Version-1, version)
 		require.NoError(t, db.Close())
 	}
 
@@ -682,6 +683,88 @@ func addCollectionUpgrade(r *Recovery) migration {
 		Up:   `CREATE TABLE upgrade_notes (value VARCHAR); INSERT INTO upgrade_notes VALUES ('candidate');`,
 		Down: `DROP TABLE upgrade_notes;`,
 	})
+}
+
+func TestRecoveryRollsBackGuestDiskMigration(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	seedMain(t, dir)
+	recovery, err := NewRecovery(dir)
+	require.NoError(t, err)
+
+	path := filepath.Join(dir, "collection_100.duckdb")
+	db, guest := seedCollectionBeforeGuestDiskMigration(t, path, recovery.registries[CollectionSchema])
+	recovery.registries[CollectionSchema] = recovery.registries[CollectionSchema][:guest.Version]
+	// The parser can collect guest rows before the migration is applied.
+	_, err = db.Exec(`INSERT INTO vpartition VALUES ('vm-1', '/', NULL, 100, 0)`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	request := prepareRequest()
+	_, err = recovery.Run(ctx, request)
+	require.NoError(t, err)
+	request.Operation = "apply"
+	result, err := recovery.Run(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, []int{guest.Version}, result.Databases[0].Steps)
+
+	db = testDatabase(t, path)
+	var count int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM vpartition`).Scan(&count))
+	require.Equal(t, 1, count)
+	require.NoError(t, db.Close())
+
+	request.Operation = "rollback"
+	result, err = recovery.Run(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, []int{guest.Version}, result.Databases[0].Steps)
+	require.Equal(t, migrationVersions(recovery.registries[CollectionSchema][:guest.Version-1]), result.Databases[0].Versions)
+	request.Operation = "verify"
+	_, err = recovery.Run(ctx, request)
+	require.NoError(t, err)
+
+	db = testDatabase(t, path)
+	// Rollback forgets the migration but retains the parser-owned rows.
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM vpartition`).Scan(&count))
+	require.Equal(t, 1, count)
+	var capacity int64
+	require.NoError(t, db.QueryRow(`SELECT "Capacity MiB" FROM vdisk WHERE "VM ID" = 'vm-1'`).Scan(&capacity))
+	require.EqualValues(t, 42, capacity)
+}
+
+func TestGuestDiskMigrationPreservesParserData(t *testing.T) {
+	ctx := context.Background()
+	collection, err := loadRegistry(collectionMigrationFiles, string(CollectionSchema))
+	require.NoError(t, err)
+	const database = "collection_100"
+	path := filepath.Join(t.TempDir(), database+".duckdb")
+	db, _ := seedCollectionBeforeGuestDiskMigration(t, path, collection)
+	_, err = db.Exec(`INSERT INTO vpartition VALUES ('vm-1', '/', NULL, 100, 0)`)
+	require.NoError(t, err)
+
+	require.NoError(t, RunCollection(ctx, db, database))
+	require.NoError(t, RunCollection(ctx, db, database))
+
+	var diskPath string
+	require.NoError(t, db.QueryRow(`SELECT "Disk Path" FROM vpartition`).Scan(&diskPath))
+	require.Equal(t, "/", diskPath)
+}
+
+func seedCollectionBeforeGuestDiskMigration(t *testing.T, path string, collection registry) (*sql.DB, migration) {
+	t.Helper()
+	ctx := context.Background()
+	index := slices.IndexFunc(collection, func(m migration) bool { return m.Name == "guest_disks" })
+	require.NotEqual(t, -1, index)
+	db := testDatabase(t, path)
+	require.NoError(t, duckdb_parser.New(db, nil).Init())
+	_, err := db.Exec(`CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMP DEFAULT now());
+		INSERT INTO vinfo ("VM ID", "VM") VALUES ('vm-1', 'old');
+		INSERT INTO vdisk ("VM ID", "Capacity MiB") VALUES ('vm-1', 42);`)
+	require.NoError(t, err)
+	for _, migration := range collection[:index] {
+		require.NoError(t, executeMigration(ctx, db, historyTable(CollectionSchema), migration.Version, migration.Up, false))
+	}
+	return db, collection[index]
 }
 
 func appendTestMigration(r *Recovery, kind SchemaKind, m migration) migration {

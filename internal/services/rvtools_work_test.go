@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -427,5 +428,97 @@ var _ = Describe("RVTools work", func() {
 		Expect(string(sourceHost["storageLuns"])).To(MatchJSON(luns))
 		Expect(string(sourceHost["cpuModel"])).To(Equal(`"Xeon Gold 6338"`))
 		Expect(string(sourceHost["serialNumber"])).To(Equal(`"SN-1"`))
+	})
+})
+
+var _ = Describe("RVTools guest disks", func() {
+	var (
+		ctx   context.Context
+		dir   string
+		pool  *store.Pool
+		paths []string
+		st    *store.Store
+	)
+
+	BeforeEach(func() {
+		ctx = context.Background()
+		dir = GinkgoT().TempDir()
+		pool = store.NewPool(time.Minute)
+		DeferCleanup(pool.Close)
+		mainDB, err := pool.NewDatabase(store.MainDatabaseID, filepath.Join(dir, "agent.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(mainDB.Migrate(ctx, migrations.RunMain)).To(Succeed())
+		pool.Add(mainDB)
+
+		paths = nil
+		for _, source := range []struct {
+			vcenter string
+			vm      []string
+			disk    []string
+		}{
+			{"vc-1", []string{"vm-1", "first", "cluster1"}, []string{"vm-1", "/first", "100", "40"}},
+			{"vc-2", []string{"vm-2", "second", "cluster2"}, []string{"vm-2", "/second", "200", "0"}},
+		} {
+			book := excelize.NewFile()
+			DeferCleanup(book.Close)
+			Expect(book.SetSheetName("Sheet1", "vInfo")).To(Succeed())
+			Expect(book.SetSheetRow("vInfo", "A1", &[]string{"VM ID", "VM", "Cluster", "VI SDK UUID"})).To(Succeed())
+			vm := append(source.vm, source.vcenter)
+			Expect(book.SetSheetRow("vInfo", "A2", &vm)).To(Succeed())
+			_, err := book.NewSheet("vPartition")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(book.SetSheetRow("vPartition", "A1", &[]string{"VM ID", "Disk", "Capacity MiB", "Free MiB"})).To(Succeed())
+			Expect(book.SetSheetRow("vPartition", "A2", &source.disk)).To(Succeed())
+			path := filepath.Join(dir, source.vcenter+".xlsx")
+			Expect(book.SaveAs(path)).To(Succeed())
+			paths = append(paths, path)
+		}
+	})
+
+	JustBeforeEach(func() {
+		validator, err := opa.NewValidator(map[string]string{"test.rego": "package io.konveyor.forklift.vmware\nconcerns := []"})
+		Expect(err).NotTo(HaveOccurred())
+		factory, err := newRvtoolWorkFactory(pool, paths, false, dir, validator)
+		Expect(err).NotTo(HaveOccurred())
+		collector := NewCollectorService(factory)
+		DeferCleanup(collector.Stop)
+		Expect(collector.Start(ctx)).To(Succeed())
+		Eventually(collector.done, 30*time.Second).Should(BeClosed())
+		Expect(collector.GetStatus().Error).NotTo(HaveOccurred())
+
+		db, err := pool.Latest()
+		Expect(err).NotTo(HaveOccurred())
+		st, err = db.Store()
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("imports guest disks from both RVTools Excel files", func() {
+		first, err := st.VM().Get(ctx, "vm-1")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(first.GuestDisks).To(HaveLen(1))
+		Expect(first.GuestDisks[0].DiskPath).To(Equal("/first"))
+		Expect(first.GuestDisks[0].Capacity).To(HaveValue(Equal(int64(100))))
+		Expect(first.GuestDisks[0].FreeSpace).To(HaveValue(Equal(int64(40))))
+		Expect(first.GuestDisks[0].UsedSpace).To(HaveValue(Equal(int64(60))))
+
+		second, err := st.VM().Get(ctx, "vm-2")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(second.GuestDisks).To(HaveLen(1))
+		Expect(second.GuestDisks[0].DiskPath).To(Equal("/second"))
+		Expect(second.GuestDisks[0].FreeSpace).To(HaveValue(BeZero()))
+	})
+	It("exports guest disks from both RVTools Excel files", func() {
+		path := filepath.Join(dir, "guest_disks.csv")
+		Expect(st.Export().CopyScope(ctx, "guest_disks", path)).To(Succeed())
+		file, err := os.Open(path)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(file.Close)
+		rows, err := csv.NewReader(file).ReadAll()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(rows).To(HaveLen(3))
+		Expect(rows[1][0:2]).To(Equal([]string{"first", "vm-1"}))
+		Expect(rows[1][5]).To(Equal("/first"))
+		Expect(rows[2][0:2]).To(Equal([]string{"second", "vm-2"}))
+		Expect(rows[2][5]).To(Equal("/second"))
 	})
 })

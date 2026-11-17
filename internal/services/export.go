@@ -148,6 +148,7 @@ var sheetNames = map[string]string{
 	"vms":              "VMs",
 	"network":          "Networks",
 	"disks":            "Virtual Disks",
+	"guest_disks":      "Guest Disks",
 	"applications":     "Applications",
 	"processes":        "Processes",
 	"groups":           "Groups",

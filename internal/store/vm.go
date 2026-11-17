@@ -285,7 +285,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		&pvm.MigrationExcluded, &pvm.Labels, &groups,
 		&pvm.CpuHotAddEnabled, &pvm.CpuHotRemoveEnabled, &pvm.CpuSockets,
 		&pvm.CoresPerSocket, &pvm.MemoryHotAddEnabled, &pvm.BalloonedMemory,
-		&vmDisks, &pvm.NICs, &pvm.Networks, &pvm.Concerns,
+		&pvm.GuestDisks, &vmDisks, &pvm.NICs, &pvm.Networks, &pvm.Concerns,
 		&uMoid, &uVmName, &uProvCpus, &uProvMemMb, &uProvDiskKb,
 		&uCpuAvg, &uCpuP95, &uCpuMax, &uCpuLatest,
 		&uMemAvg, &uMemP95, &uMemMax, &uMemLatest,
@@ -495,6 +495,7 @@ func (s *VMStore) Delete(ctx context.Context, filter sq.Sqlizer) error {
 		{name: "vcpu", vmIDColumn: `"VM ID"`},
 		{name: "vmemory", vmIDColumn: `"VM ID"`},
 		{name: "vdisk", vmIDColumn: `"VM ID"`},
+		{name: "vpartition", vmIDColumn: `"VM ID"`},
 		{name: "vnetwork", vmIDColumn: `"VM ID"`},
 		{name: "concerns", vmIDColumn: `"VM_ID"`},
 		{name: "vm_inspection_status", vmIDColumn: `"VM ID"`},
@@ -709,6 +710,11 @@ func fromDB(pvm duckdb_models.VM, vmDisks vmDetailDisks) models.VM {
 		})
 	}
 
+	guestDisks := make([]models.GuestDisk, 0, len(pvm.GuestDisks))
+	for _, d := range pvm.GuestDisks {
+		guestDisks = append(guestDisks, models.GuestDisk{DiskPath: d.DiskPath, FilesystemType: d.FilesystemType, Capacity: d.Capacity, FreeSpace: d.FreeSpace, UsedSpace: d.UsedSpace})
+	}
+
 	guestApps := make([]models.GuestApp, 0, len(pvm.GuestApps))
 	for _, g := range pvm.GuestApps {
 		guestApps = append(guestApps, models.GuestApp{
@@ -739,6 +745,7 @@ func fromDB(pvm duckdb_models.VM, vmDisks vmDetailDisks) models.VM {
 		IsMigratable:          criticalCount == 0,
 		MigrationExcluded:     pvm.MigrationExcluded,
 		FaultToleranceEnabled: pvm.FaultToleranceEnabled,
+		GuestDisks:            guestDisks,
 		Disks:                 disks,
 		NICs:                  nics,
 		Issues:                issues,

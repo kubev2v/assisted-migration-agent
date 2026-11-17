@@ -169,6 +169,31 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 	}
 	details.Metadata = &metadata
 
+	if len(vm.GuestDisks) > 0 {
+		guestDisks := make([]GuestDisk, 0, len(vm.GuestDisks))
+		for _, d := range vm.GuestDisks {
+			disk := GuestDisk{DiskPath: d.DiskPath}
+			if d.FilesystemType != "" {
+				filesystem := d.FilesystemType
+				disk.FilesystemType = &filesystem
+			}
+			if d.Capacity != nil {
+				capacity := *d.Capacity * 1048576
+				disk.Capacity = &capacity
+			}
+			if d.FreeSpace != nil {
+				free := *d.FreeSpace * 1048576
+				disk.FreeSpace = &free
+			}
+			if d.UsedSpace != nil {
+				used := *d.UsedSpace * 1048576
+				disk.UsedSpace = &used
+			}
+			guestDisks = append(guestDisks, disk)
+		}
+		details.GuestDisks = &guestDisks
+	}
+
 	for _, d := range vm.Disks {
 		capacityBytes := d.Capacity * 1024 * 1024
 		disk := VirtualMachineDisk{

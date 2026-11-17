@@ -24,7 +24,6 @@ var _ = Describe("Collector work collection time", func() {
 		dataDir         string
 		sqlitePath      string
 		pool            *store.Pool
-		credentials     *CredentialsService
 		result          models.CollectorResult
 		files           []string
 		beforeProvision time.Time
@@ -38,111 +37,10 @@ var _ = Describe("Collector work collection time", func() {
 		pool = store.NewPool(time.Minute)
 		DeferCleanup(pool.Close)
 
-		mainDB, err := pool.NewDatabase(store.MainDatabaseID, filepath.Join(dataDir, "agent.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
-		Expect(err).NotTo(HaveOccurred())
-		pool.Add(mainDB)
-		Expect(mainDB.Migrate(ctx, migrations.RunMain)).NotTo(HaveOccurred())
-
-		mainStore, err := mainDB.Store()
-		Expect(err).NotTo(HaveOccurred())
-
-		key, err := crypto.NewKeyManager("")
-		Expect(err).NotTo(HaveOccurred())
-
-		credentials = NewCredentialsService(mainStore).WithKeyManager(key)
-		Expect(credentials.Save(ctx, key.Key(), credentialsRecordID, models.Credentials{
-			URL:      "https://vcenter.local/sdk",
-			Username: "user",
-			Password: "password",
-		})).To(Succeed())
-
-		By("preparing a SQLite export with one virtual machine")
-		sqlitePath = filepath.Join(dataDir, "source.db")
-		_, err = mainStore.Querier().ExecContext(ctx, "ATTACH '"+sqlitePath+"' AS fixture (TYPE sqlite)")
-		Expect(err).NotTo(HaveOccurred())
-
-		statements := []string{
-			`CREATE TABLE fixture.About (APIVersion VARCHAR, Product VARCHAR, InstanceUuid VARCHAR)`,
-			`INSERT INTO fixture.About (APIVersion, Product, InstanceUuid)
-			VALUES ('8.0', 'vCenter', 'vc-1')`,
-			`CREATE TABLE fixture.Datacenter (ID VARCHAR, Name VARCHAR)`,
-			`CREATE TABLE fixture.Folder (ID VARCHAR, Datacenter VARCHAR)`,
-			`CREATE TABLE fixture.Cluster (
-			ID VARCHAR, Name VARCHAR, Parent VARCHAR, Variant VARCHAR,
-			DasEnabled BOOLEAN, DrsEnabled BOOLEAN, DrsBehavior VARCHAR
-		)`,
-			`INSERT INTO fixture.Cluster (ID, Name, Parent, Variant, DasEnabled, DrsEnabled, DrsBehavior)
-			VALUES ('cluster-1', 'cluster1', '{}', 'ClusterComputeResource', false, false, '')`,
-			`CREATE TABLE fixture.Host (
-			ID VARCHAR, Cluster VARCHAR, CpuCores INTEGER, CpuSockets INTEGER,
-			MemoryBytes BIGINT, Model VARCHAR, Vendor VARCHAR, Datastores VARCHAR,
-			VMotionSupported BOOLEAN, StorageVMotionSupported BOOLEAN,
-			CpuModel VARCHAR, SerialNumber VARCHAR, ServiceTag VARCHAR,
-			HbaDiskInfo VARCHAR, HostScsiDisks VARCHAR, HostScsiTopology VARCHAR
-		)`,
-			`INSERT INTO fixture.Host (
-			ID, Cluster, CpuCores, CpuSockets, MemoryBytes, Model, Vendor,
-			Datastores, VMotionSupported, StorageVMotionSupported,
-			CpuModel, SerialNumber, ServiceTag,
-			HbaDiskInfo, HostScsiDisks, HostScsiTopology
-		) VALUES (
-			'host-1', 'cluster-1', 8, 2, 34359738368, 'ESXi', 'VMware', '[{"id":"ds-1"}]', true, true,
-			' Xeon Gold 6338 ', ' SN-1 ', ' TAG-1 ',
-			'[{"key":"hba-1","hbaDevice":"vmhba1","protocol":"FibreChannel","nodeWorldWideName":"000123","portWorldWideName":"000456"}]',
-			'[{"key":"lun-1","canonicalName":"naa.001","vendor":"NETAPP","model":"LUN"}]',
-			'[{"key":"hba-1","scsiDiskKeys":["lun-1"]}]'
-		)`,
-			`CREATE TABLE fixture.Datastore (
-			ID VARCHAR, Name VARCHAR, Free BIGINT, Capacity BIGINT, MaintenanceMode VARCHAR,
-			Type VARCHAR, BackingDevicesNames VARCHAR, IORMEnabled BOOLEAN, IORMCongestionThreshold INTEGER,
-			IORMCongestionThresholdMode VARCHAR, IORMPercentOfPeakThroughput INTEGER,
-			StorageArrays VARCHAR, StorageContainerID VARCHAR
-		)`,
-			`INSERT INTO fixture.Datastore VALUES (
-			'ds-1', 'vvol', 1073741824, 2147483648, '', 'VVOL', '["naa.001"]', false, 30, 'automatic', 90,
-			'[{"uuid":" array-1 ","vendorId":" vendor ","modelId":"model"},{"name":"partial"}]', ' container '
-		)`,
-			`CREATE TABLE fixture.VM (
-			ID VARCHAR, Name VARCHAR, Folder VARCHAR, Host VARCHAR, UUID VARCHAR, Firmware VARCHAR,
-			PowerState VARCHAR, ConnectionState VARCHAR, FaultToleranceEnabled INTEGER,
-			CpuCount INTEGER, MemoryMB INTEGER, GuestName VARCHAR, GuestNameFromVmwareTools VARCHAR,
-			HostName VARCHAR, IpAddress VARCHAR, StorageUsed BIGINT, IsTemplate INTEGER,
-			ChangeTrackingEnabled INTEGER, DiskEnableUuid INTEGER, Disks VARCHAR, NICs VARCHAR,
-			CpuHotAddEnabled INTEGER, CpuHotRemoveEnabled INTEGER, CoresPerSocket INTEGER,
-			MemoryHotAddEnabled INTEGER, BalloonedMemory INTEGER, GuestApps VARCHAR, GuestNetworks VARCHAR
-		)`,
-			`INSERT INTO fixture.VM (
-			ID, Name, Folder, Host, UUID, Firmware,
-			PowerState, ConnectionState, FaultToleranceEnabled,
-			CpuCount, MemoryMB, GuestName, GuestNameFromVmwareTools,
-			HostName, IpAddress, StorageUsed, IsTemplate,
-			ChangeTrackingEnabled, DiskEnableUuid, Disks, NICs,
-			CpuHotAddEnabled, CpuHotRemoveEnabled, CoresPerSocket,
-			MemoryHotAddEnabled, BalloonedMemory, GuestApps, GuestNetworks
-		) VALUES (
-			'vm-1', 'vm1', '/', 'host-1', 'uuid-1', 'efi',
-			'poweredOn', 'connected', 0,
-			2, 4096, 'Linux', 'Linux',
-			'', '', 0, 0,
-			0, 0, '[]', '[]',
-			0, 0, 2,
-			0, 0, '[]', '[]'
-		)`,
-			`DETACH fixture`,
-		}
-
-		for _, statement := range statements {
-			_, err := mainStore.Querier().ExecContext(ctx, statement)
-			Expect(err).NotTo(HaveOccurred())
-		}
+		var factory *vCenterCollectorWorkFactory
+		factory, sqlitePath = setupCollectorWork(ctx, pool, dataDir)
 
 		By("provisioning the collection database and capturing its start time")
-		validator, err := opa.NewValidator(map[string]string{"test.rego": "package io.konveyor.forklift.vmware\nconcerns := []"})
-		Expect(err).NotTo(HaveOccurred())
-
-		factory, err := newVCenterCollectorWorkFactory(credentials, pool, dataDir, validator)
-		Expect(err).NotTo(HaveOccurred())
-
 		builder := factory.Build()
 		DeferCleanup(builder.Finalize, ctx, models.CollectorResult{})
 
@@ -150,6 +48,7 @@ var _ = Describe("Collector work collection time", func() {
 		Expect(ok).To(BeTrue())
 
 		beforeProvision = time.Now().UTC().Truncate(time.Microsecond)
+		var err error
 		result, err = provision.Work(ctx, models.CollectorResult{})
 		Expect(err).NotTo(HaveOccurred())
 		afterProvision = time.Now().UTC()
@@ -262,3 +161,113 @@ var _ = Describe("Collector work collection time", func() {
 		}
 	})
 })
+
+func setupCollectorWork(ctx context.Context, pool *store.Pool, dataDir string) (*vCenterCollectorWorkFactory, string) {
+	mainDB, err := pool.NewDatabase(store.MainDatabaseID, filepath.Join(dataDir, "agent.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+	Expect(err).NotTo(HaveOccurred())
+	pool.Add(mainDB)
+	Expect(mainDB.Migrate(ctx, migrations.RunMain)).NotTo(HaveOccurred())
+
+	mainStore, err := mainDB.Store()
+	Expect(err).NotTo(HaveOccurred())
+
+	key, err := crypto.NewKeyManager("")
+	Expect(err).NotTo(HaveOccurred())
+
+	credentials := NewCredentialsService(mainStore).WithKeyManager(key)
+	Expect(credentials.Save(ctx, key.Key(), credentialsRecordID, models.Credentials{
+		URL:      "https://vcenter.local/sdk",
+		Username: "user",
+		Password: "password",
+	})).To(Succeed())
+
+	By("preparing a SQLite export with one virtual machine")
+	sqlitePath := filepath.Join(dataDir, "source.db")
+	_, err = mainStore.Querier().ExecContext(ctx, "ATTACH '"+sqlitePath+"' AS fixture (TYPE sqlite)")
+	Expect(err).NotTo(HaveOccurred())
+
+	statements := []string{
+		`CREATE TABLE fixture.About (APIVersion VARCHAR, Product VARCHAR, InstanceUuid VARCHAR)`,
+		`INSERT INTO fixture.About (APIVersion, Product, InstanceUuid)
+			VALUES ('8.0', 'vCenter', 'vc-1')`,
+		`CREATE TABLE fixture.Datacenter (ID VARCHAR, Name VARCHAR)`,
+		`CREATE TABLE fixture.Folder (ID VARCHAR, Datacenter VARCHAR)`,
+		`CREATE TABLE fixture.Cluster (
+			ID VARCHAR, Name VARCHAR, Parent VARCHAR, Variant VARCHAR,
+			DasEnabled BOOLEAN, DrsEnabled BOOLEAN, DrsBehavior VARCHAR
+		)`,
+		`INSERT INTO fixture.Cluster (ID, Name, Parent, Variant, DasEnabled, DrsEnabled, DrsBehavior)
+			VALUES ('cluster-1', 'cluster1', '{}', 'ClusterComputeResource', false, false, '')`,
+		`CREATE TABLE fixture.Host (
+			ID VARCHAR, Cluster VARCHAR, CpuCores INTEGER, CpuSockets INTEGER,
+			MemoryBytes BIGINT, Model VARCHAR, Vendor VARCHAR, Datastores VARCHAR,
+			VMotionSupported BOOLEAN, StorageVMotionSupported BOOLEAN,
+			CpuModel VARCHAR, SerialNumber VARCHAR, ServiceTag VARCHAR,
+			HbaDiskInfo VARCHAR, HostScsiDisks VARCHAR, HostScsiTopology VARCHAR
+		)`,
+		`INSERT INTO fixture.Host (
+			ID, Cluster, CpuCores, CpuSockets, MemoryBytes, Model, Vendor,
+			Datastores, VMotionSupported, StorageVMotionSupported,
+			CpuModel, SerialNumber, ServiceTag,
+			HbaDiskInfo, HostScsiDisks, HostScsiTopology
+		) VALUES (
+			'host-1', 'cluster-1', 8, 2, 34359738368, 'ESXi', 'VMware', '[{"id":"ds-1"}]', true, true,
+			' Xeon Gold 6338 ', ' SN-1 ', ' TAG-1 ',
+			'[{"key":"hba-1","hbaDevice":"vmhba1","protocol":"FibreChannel","nodeWorldWideName":"000123","portWorldWideName":"000456"}]',
+			'[{"key":"lun-1","canonicalName":"naa.001","vendor":"NETAPP","model":"LUN"}]',
+			'[{"key":"hba-1","scsiDiskKeys":["lun-1"]}]'
+		)`,
+		`CREATE TABLE fixture.Datastore (
+			ID VARCHAR, Name VARCHAR, Free BIGINT, Capacity BIGINT, MaintenanceMode VARCHAR,
+			Type VARCHAR, BackingDevicesNames VARCHAR, IORMEnabled BOOLEAN, IORMCongestionThreshold INTEGER,
+			IORMCongestionThresholdMode VARCHAR, IORMPercentOfPeakThroughput INTEGER,
+			StorageArrays VARCHAR, StorageContainerID VARCHAR
+		)`,
+		`INSERT INTO fixture.Datastore VALUES (
+			'ds-1', 'vvol', 1073741824, 2147483648, '', 'VVOL', '["naa.001"]', false, 30, 'automatic', 90,
+			'[{"uuid":" array-1 ","vendorId":" vendor ","modelId":"model"},{"name":"partial"}]', ' container '
+		)`,
+		`CREATE TABLE fixture.VM (
+			ID VARCHAR, Name VARCHAR, Folder VARCHAR, Host VARCHAR, UUID VARCHAR, Firmware VARCHAR,
+			PowerState VARCHAR, ConnectionState VARCHAR, FaultToleranceEnabled INTEGER,
+			CpuCount INTEGER, MemoryMB INTEGER, GuestName VARCHAR, GuestNameFromVmwareTools VARCHAR,
+			HostName VARCHAR, IpAddress VARCHAR, StorageUsed BIGINT, IsTemplate INTEGER,
+			ChangeTrackingEnabled INTEGER, DiskEnableUuid INTEGER, Disks VARCHAR, NICs VARCHAR,
+			CpuHotAddEnabled INTEGER, CpuHotRemoveEnabled INTEGER, CoresPerSocket INTEGER,
+			MemoryHotAddEnabled INTEGER, BalloonedMemory INTEGER, GuestApps VARCHAR, GuestNetworks VARCHAR,
+			GuestDisks VARCHAR
+		)`,
+		`INSERT INTO fixture.VM (
+			ID, Name, Folder, Host, UUID, Firmware,
+			PowerState, ConnectionState, FaultToleranceEnabled,
+			CpuCount, MemoryMB, GuestName, GuestNameFromVmwareTools,
+			HostName, IpAddress, StorageUsed, IsTemplate,
+			ChangeTrackingEnabled, DiskEnableUuid, Disks, NICs,
+			CpuHotAddEnabled, CpuHotRemoveEnabled, CoresPerSocket,
+			MemoryHotAddEnabled, BalloonedMemory, GuestApps, GuestNetworks
+		) VALUES (
+			'vm-1', 'vm1', '/', 'host-1', 'uuid-1', 'efi',
+			'poweredOn', 'connected', 0,
+			2, 4096, 'Linux', 'Linux',
+			'', '', 0, 0,
+			0, 0, '[]', '[]',
+			0, 0, 2,
+			0, 0, '[]', '[]'
+		)`,
+	}
+
+	for _, statement := range statements {
+		_, err := mainStore.Querier().ExecContext(ctx, statement)
+		Expect(err).NotTo(HaveOccurred())
+	}
+
+	_, err = mainStore.Querier().ExecContext(ctx, `DETACH fixture`)
+	Expect(err).NotTo(HaveOccurred())
+
+	validator, err := opa.NewValidator(map[string]string{"test.rego": "package io.konveyor.forklift.vmware\nconcerns := []"})
+	Expect(err).NotTo(HaveOccurred())
+
+	factory, err := newVCenterCollectorWorkFactory(credentials, pool, dataDir, validator)
+	Expect(err).NotTo(HaveOccurred())
+	return factory, sqlitePath
+}

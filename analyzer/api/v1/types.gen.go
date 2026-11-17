@@ -348,6 +348,24 @@ type GroupResponse struct {
 	Vms       []VirtualMachine        `json:"vms"`
 }
 
+// GuestDisk defines model for GuestDisk.
+type GuestDisk struct {
+	// Capacity Capacity in bytes; omitted when unavailable.
+	Capacity *int64 `json:"capacity,omitempty"`
+
+	// DiskPath Guest mount path or drive reported by the source.
+	DiskPath string `json:"diskPath"`
+
+	// FilesystemType Filesystem type; omitted when unavailable.
+	FilesystemType *string `json:"filesystemType,omitempty"`
+
+	// FreeSpace Free space in bytes; omitted when unavailable.
+	FreeSpace *int64 `json:"freeSpace,omitempty"`
+
+	// UsedSpace Capacity minus free space, clamped at zero, in bytes; omitted unless both source values are available.
+	UsedSpace *int64 `json:"usedSpace,omitempty"`
+}
+
 // HostPhysicalNIC defines model for HostPhysicalNIC.
 type HostPhysicalNIC struct {
 	// Id Source physical NIC identity, scoped to the VM's host and collection.
@@ -807,6 +825,9 @@ type VirtualMachineDetail struct {
 
 	// Folder Inventory folder reference
 	Folder *string `json:"folder,omitempty"`
+
+	// GuestDisks Guest filesystem usage reported by VMware Tools or RVTools. Omitted when unavailable; capacity, freeSpace, and usedSpace are bytes.
+	GuestDisks *[]GuestDisk `json:"guestDisks,omitempty"`
 
 	// GuestId VMware guest OS identifier
 	GuestId *string `json:"guestId,omitempty"`

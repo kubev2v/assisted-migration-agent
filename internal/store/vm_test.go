@@ -311,6 +311,10 @@ var _ = Describe("VMStore", func() {
 					insertSQL: `INSERT INTO vmemory ("VM ID") VALUES ('vm-delete-1'), ('vm-delete-2')`,
 				},
 				{
+					table: "vpartition", column: `"VM ID"`,
+					insertSQL: `INSERT INTO vpartition ("VM ID", "Disk Path") VALUES ('vm-delete-1','/'), ('vm-delete-2','/')`,
+				},
+				{
 					table: "vdisk", column: `"VM ID"`,
 					insertSQL: `INSERT INTO vdisk ("VM ID") VALUES ('vm-delete-1'), ('vm-delete-2')`,
 				},

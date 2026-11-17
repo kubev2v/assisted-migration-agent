@@ -67,6 +67,7 @@ type VM struct {
 	ToolsStatus        string
 	ToolsRunningStatus string
 
+	GuestDisks             []GuestDisk
 	Disks                  []Disk
 	HostPhysicalNICs       []HostPhysicalNIC
 	HostVMkernelInterfaces []VMkernelInterface
@@ -86,6 +87,15 @@ type VM struct {
 	Metadata    map[string][]string
 	GuestApps   []GuestApp
 	AppProducts []AppProduct
+}
+
+// GuestDisk contains guest filesystem usage in MiB; nil numbers are unknown.
+type GuestDisk struct {
+	DiskPath       string
+	FilesystemType string
+	Capacity       *int64
+	FreeSpace      *int64
+	UsedSpace      *int64
 }
 
 type GuestApp struct {
