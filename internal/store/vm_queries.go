@@ -105,6 +105,18 @@ vm_datastores AS (
     )
 ),
 ` + vmDatastoreBackingInfoQuery + `,
+guest_disks AS (
+    SELECT p."VM ID", LIST({
+        'DiskPath': p."Disk Path",
+        'FilesystemType': p."Filesystem Type",
+        'Capacity': p."Capacity MiB",
+        'FreeSpace': p."Free MiB"
+    } ORDER BY p."Disk Path", p.rowid) AS guest_disks
+    FROM vpartition p
+    JOIN filtered_vm fv ON p."VM ID" = fv."VM ID"
+    WHERE NULLIF(TRIM(p."Disk Path"), '') IS NOT NULL
+    GROUP BY p."VM ID"
+),
 disks AS (
     SELECT
         dk."VM ID",
@@ -273,6 +285,7 @@ SELECT
     COALESCE(c."Cores p/s", 0) AS "CoresPerSocket",
     COALESCE(m."Hot Add", false) AS "MemoryHotAddEnabled",
     COALESCE(m."Ballooned", 0) AS "BalloonedMemory",
+    COALESCE(gd.guest_disks, []) AS "GuestDisks",
     COALESCE(d.disks, []) AS "Disks",
     COALESCE(n.nics, []) AS "NICs",
     LIST_FILTER(
@@ -311,6 +324,7 @@ LEFT JOIN host_nics hn ON hn."Host ID" = i."Host ID"
 LEFT JOIN (` + hostVMkernelInterfacesQuery + `) hv ON hv.host_id = i."Host ID"
 LEFT JOIN vcpu c ON i."VM ID" = c."VM ID"
 LEFT JOIN vmemory m ON i."VM ID" = m."VM ID"
+LEFT JOIN guest_disks gd ON i."VM ID" = gd."VM ID"
 LEFT JOIN disks d ON i."VM ID" = d."VM ID"
 LEFT JOIN nics n ON i."VM ID" = n."VM ID"
 LEFT JOIN concerns_agg con ON i."VM ID" = con."VM_ID"

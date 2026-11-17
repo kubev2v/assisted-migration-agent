@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,21 @@ import (
 func TestMigrations(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Migrations Suite")
+}
+
+// collectionMigrationVersion resolves a collection migration's version from its
+// numbered up file, so adding or renumbering migrations does not break specs
+// that target a specific one.
+func collectionMigrationVersion(name string) int {
+	GinkgoHelper()
+
+	matches, err := filepath.Glob(filepath.Join("collection", "up", "*_"+name+".sql"))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(matches).To(HaveLen(1), "expected exactly one %q collection up migration", name)
+
+	version, err := strconv.Atoi(strings.SplitN(filepath.Base(matches[0]), "_", 2)[0])
+	Expect(err).NotTo(HaveOccurred())
+	return version
 }
 
 var _ = Describe("Application catalog migration", func() {
@@ -281,7 +297,7 @@ var _ = Describe("RDM backing collection migration", func() {
 
 var _ = DescribeTableSubtree("Network topology collection migration",
 	func(legacy bool) {
-		const networkTopologyVersion = 9
+		networkTopologyVersion := collectionMigrationVersion("network_topology")
 
 		var ctx context.Context
 		var db *sql.DB
@@ -297,7 +313,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			DeferCleanup(db.Close)
 			Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version >= ?`, networkTopologyVersion)
 			Expect(err).NotTo(HaveOccurred())
 
 			if legacy {
@@ -435,7 +451,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
 			_, err := db.Exec(string(downSQL))
 			Expect(err).NotTo(HaveOccurred())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version >= ?`, networkTopologyVersion)
 			Expect(err).NotTo(HaveOccurred())
 
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())

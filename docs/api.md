@@ -1061,3 +1061,14 @@ curl -X DELETE http://localhost:8000/api/v1/groups/1
 #### Response
 
 **204 No Content**
+
+
+### Guest disk usage (OMA-2506)
+
+Agent v2 and Analyzer v1 VM detail optionally include `guestDisks`, one record per collected guest filesystem. Each record reports `diskPath` and, when available, `filesystemType`, `capacity`, `freeSpace`, and `usedSpace`. API numeric values are bytes. Unknown fields are omitted; reported zero remains zero. Used space is capacity minus free space, clamped to zero, and is absent unless both operands were collected.
+
+Forklift supplies VMware Tools guest filesystem records, independently of virtual disks. Missing guest records (including unavailable VMware Tools data) produce no guest disks and do not change virtual disk counts or capacities. RVTools supports the verified `vPartition` `Disk`, `Capacity MiB`, and `Free MiB` columns; missing sheets or optional fields remain unavailable. Filesystem type is absent when the source does not report it. Guest records are never inferred from virtual disks.
+
+The `guest_disks` export scope produces `guest_disks.csv` or the **Guest Disks** Excel tab. Its capacity/free/used columns use MiB, with unknown numbers blank. Collection migration 010 creates an empty `vpartition` table if the collection lacks one. Rolling back migration 010 removes its entry from the collection migration history and preserves the `vpartition` table and its rows.
+
+Live vSphere validation with VMware Tools running/stopped and representative RVTools workbook provenance remain outstanding; synthetic fixtures establish parsing and propagation behavior only. This feature must not be marked runtime-validated until that evidence is recorded.

@@ -797,6 +797,26 @@ const latestRightsizingReportIDQuery = `
 		LIMIT 1
 	`
 
+const guestDisksQuery = `
+COPY (
+ SELECT COALESCE(v."VM", '') AS vm_name,
+        p."VM ID" AS vm_id,
+        COALESCE(v."Datacenter", '') AS datacenter,
+        COALESCE(v."Cluster", '') AS cluster,
+        COALESCE(v."Host", '') AS host,
+        p."Disk Path" AS disk_path,
+        p."Filesystem Type" AS filesystem_type,
+        p."Capacity MiB" AS capacity_mib,
+        p."Free MiB" AS free_mib,
+        CASE WHEN p."Capacity MiB" IS NOT NULL AND p."Free MiB" IS NOT NULL
+             THEN GREATEST(p."Capacity MiB" - p."Free MiB", 0) END AS used_mib
+ FROM vpartition p
+ JOIN vinfo v ON p."VM ID" = v."VM ID"
+ WHERE NULLIF(TRIM(p."Disk Path"), '') IS NOT NULL
+ ORDER BY p."VM ID", p."Disk Path", p.rowid
+) TO ? (FORMAT CSV, HEADER TRUE)
+`
+
 var exportScopes = map[string]exportScopeSpec{
 	"overview":         {filename: "overview.csv", query: overviewQuery},
 	"hosts":            {filename: "hosts.csv", query: hostsQuery},
@@ -807,6 +827,7 @@ var exportScopes = map[string]exportScopeSpec{
 	"vms":              {filename: "vms.csv", query: vmsQuery},
 	"network":          {filename: "networks.csv", query: networkQuery},
 	"disks":            {filename: "disks.csv", query: disksQuery},
+	"guest_disks":      {filename: "guest_disks.csv", query: guestDisksQuery},
 	"applications":     {filename: "applications.csv", query: applicationsQuery},
 	"processes":        {filename: "processes.csv", query: processesQuery},
 	"groups":           {filename: "groups.csv", query: groupsQuery},

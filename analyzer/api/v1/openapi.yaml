@@ -1972,6 +1972,11 @@ components:
         toolsRunningStatus:
           type: string
           description: Whether VMware Tools is running
+        guestDisks:
+          type: array
+          description: Guest filesystem usage reported by VMware Tools or RVTools. Omitted when unavailable; capacity, freeSpace, and usedSpace are bytes.
+          items:
+            $ref: '#/components/schemas/GuestDisk'
         disks:
           type: array
           items:
@@ -2047,6 +2052,29 @@ components:
           type: integer
           description: Total number of pages
 
+    GuestDisk:
+      type: object
+      required:
+        - diskPath
+      properties:
+        diskPath:
+          type: string
+          description: Guest mount path or drive reported by the source.
+        filesystemType:
+          type: string
+          description: Filesystem type; omitted when unavailable.
+        capacity:
+          type: integer
+          format: int64
+          description: Capacity in bytes; omitted when unavailable.
+        freeSpace:
+          type: integer
+          format: int64
+          description: Free space in bytes; omitted when unavailable.
+        usedSpace:
+          type: integer
+          format: int64
+          description: Capacity minus free space, clamped at zero, in bytes; omitted unless both source values are available.
     VirtualMachineDisk:
       type: object
       properties:

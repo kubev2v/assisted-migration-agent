@@ -230,3 +230,21 @@ var _ = Describe("Inventory schema", func() {
 		}
 	})
 })
+
+var _ = DescribeTable("Guest disks retain optional source facts in bytes", func(capacity, free, used *int64, want map[string]any) {
+	vm := models.VM{GuestDisks: []models.GuestDisk{{DiskPath: "/", Capacity: capacity, FreeSpace: free, UsedSpace: used}}}
+	raw, err := json.Marshal(v1.NewVirtualMachineDetailFromModel(vm))
+	Expect(err).NotTo(HaveOccurred())
+	var fields map[string]any
+	Expect(json.Unmarshal(raw, &fields)).To(Succeed())
+	disks := fields["guestDisks"].([]any)
+	Expect(disks).To(HaveLen(1))
+	Expect(disks[0]).To(Equal(want))
+},
+	Entry("unknown", nil, nil, nil, map[string]any{"diskPath": "/"}),
+	Entry("reported zero", guestMiB(0), guestMiB(0), guestMiB(0), map[string]any{"diskPath": "/", "capacity": float64(0), "freeSpace": float64(0), "usedSpace": float64(0)}),
+	Entry("reported usage", guestMiB(100), guestMiB(40), guestMiB(60), map[string]any{"diskPath": "/", "capacity": float64(100 * 1048576), "freeSpace": float64(40 * 1048576), "usedSpace": float64(60 * 1048576)}),
+	Entry("partial", guestMiB(100), nil, nil, map[string]any{"diskPath": "/", "capacity": float64(100 * 1048576)}),
+)
+
+func guestMiB(value int64) *int64 { return &value }
