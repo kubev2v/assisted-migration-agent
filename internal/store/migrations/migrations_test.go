@@ -449,6 +449,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 
 		DescribeTable("restores the old table shape and records on downgrade", func(table, expected string) {
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			resetNetworkTopologyHistory()
 			_, err := db.Exec(string(downSQL))
 			Expect(err).NotTo(HaveOccurred())
 
@@ -469,6 +470,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 
 		It("removes only the new tables on downgrade", func() {
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			resetNetworkTopologyHistory()
 			_, err := db.Exec(string(downSQL))
 			Expect(err).NotTo(HaveOccurred())
 
