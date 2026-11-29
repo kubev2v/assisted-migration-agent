@@ -32,6 +32,7 @@ type ServiceProvider interface {
 	LatestInventoryService() (*svc.InventoryService, error)
 	LatestRightsizingService() (*svc.RightsizingService, error)
 	LatestApplicationService() (*svc.ApplicationService, error)
+	LatestEstimationService() (*svc.EstimationService, error)
 
 	GetCollectorStatus() models.CollectorStatus
 	StartCollecting(ctx context.Context) (models.CollectorStatus, error)
