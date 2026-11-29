@@ -71,7 +71,7 @@ var _ = Describe("VMStore", func() {
 						INSERT INTO dvport ("Port", "Switch", "Key", "Switch ID")
 						VALUES ('management', 'vSwitch0', 'management', 'switch-key');
 
-						INSERT INTO dvswitch
+						INSERT INTO dvswitch ("Name", "Switch", "Object ID", "Max MTU")
 						VALUES ('vSwitch0', 'vSwitch0', 'switch-key', %s);
 
 						UPDATE vsc_vmk SET "Type" = 'distributed';
