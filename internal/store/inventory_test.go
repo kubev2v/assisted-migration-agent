@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -88,6 +89,120 @@ var _ = Describe("InventoryStore", func() {
 			err := s.Querier().QueryRowContext(ctx, `SELECT count(*) FROM inventory`).Scan(&count)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(count).To(BeZero())
+		})
+	})
+
+	Context("DeleteVCenterInfra", func() {
+		BeforeEach(func() {
+			_, err := s.Querier().ExecContext(ctx, `
+				INSERT INTO vhost ("Object ID", "Host", "VI SDK UUID") VALUES
+					('host-one', 'esx-one', ' VC-ONE '),
+					('host-two', 'esx-two', 'vc-two'),
+					('host-unknown', 'esx-unknown', NULL);
+				INSERT INTO vnic ("Host ID") VALUES ('host-one'), ('host-two'), ('host-unknown');
+				INSERT INTO vhba ("Host ID") VALUES ('host-one'), ('host-two'), ('host-unknown');
+				INSERT INTO vhostscsi ("Host ID") VALUES ('host-one'), ('host-two'), ('host-unknown');
+				INSERT INTO vport ("Host") VALUES ('esx-one'), ('esx-two'), ('esx-unknown');
+				INSERT INTO dvswitch ("Name", "VI SDK UUID") VALUES
+					('switch-one', ' VC-ONE '), ('switch-two', 'vc-two'), ('switch-unknown', NULL);
+				INSERT INTO dvport ("Switch") VALUES ('switch-one'), ('switch-two'), ('switch-unknown');
+				INSERT INTO vdatastore ("Object ID", "Name", "VI SDK UUID") VALUES
+					('ds-one', 'shared-name', ' VC-ONE '),
+					('ds-two', 'shared-name', 'vc-two'),
+					('ds-unknown', 'shared-name', NULL);
+				INSERT INTO vcluster ("Object ID", "Name", "VI SDK UUID") VALUES
+					('cluster-one', 'shared-name', ' VC-ONE '),
+					('cluster-two', 'shared-name', 'vc-two'),
+					('cluster-unknown', 'shared-name', NULL);
+				INSERT INTO about ("InstanceUuid") VALUES (' VC-ONE '), ('vc-two'), (NULL);
+				INSERT INTO vinfo ("VM ID", "VI SDK UUID") VALUES ('vm-one', 'vc-one');
+				INSERT INTO vnetwork ("VM ID") VALUES ('vm-one');
+			`)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(s.Inventory().SaveSubset(ctx, []byte(`{"vcenter_id":"vc-one"}`))).To(Succeed())
+		})
+
+		It("deletes only owned infrastructure including resources without VMs", func() {
+			Expect(s.Inventory().DeleteVCenterInfra(ctx, "  VC-ONE  ")).To(Succeed())
+
+			for _, target := range []struct {
+				table    string
+				column   string
+				retained []string
+			}{
+				{table: "vhost", column: `"Object ID"`, retained: []string{"host-two", "host-unknown"}},
+				{table: "vnic", column: `"Host ID"`, retained: []string{"host-two", "host-unknown"}},
+				{table: "vhba", column: `"Host ID"`, retained: []string{"host-two", "host-unknown"}},
+				{table: "vhostscsi", column: `"Host ID"`, retained: []string{"host-two", "host-unknown"}},
+				{table: "vport", column: `"Host"`, retained: []string{"esx-two", "esx-unknown"}},
+				{table: "dvswitch", column: `"Name"`, retained: []string{"switch-two", "switch-unknown"}},
+				{table: "dvport", column: `"Switch"`, retained: []string{"switch-two", "switch-unknown"}},
+				{table: "vdatastore", column: `"Object ID"`, retained: []string{"ds-two", "ds-unknown"}},
+				{table: "vcluster", column: `"Object ID"`, retained: []string{"cluster-two", "cluster-unknown"}},
+			} {
+				rows, err := s.Querier().QueryContext(ctx, "SELECT "+target.column+" FROM "+target.table)
+				Expect(err).NotTo(HaveOccurred(), target.table)
+				var ids []string
+				for rows.Next() {
+					var id string
+					Expect(rows.Scan(&id)).To(Succeed())
+					ids = append(ids, id)
+				}
+				Expect(rows.Err()).NotTo(HaveOccurred())
+				Expect(rows.Close()).To(Succeed())
+				Expect(ids).To(ConsistOf(target.retained), target.table)
+			}
+
+			var count int
+			Expect(s.Querier().QueryRowContext(ctx, `SELECT count(*) FROM about WHERE "InstanceUuid" = 'vc-two' OR "InstanceUuid" IS NULL`).Scan(&count)).To(Succeed())
+			Expect(count).To(Equal(2))
+			Expect(s.Querier().QueryRowContext(ctx, `SELECT count(*) FROM about`).Scan(&count)).To(Succeed())
+			Expect(count).To(Equal(2))
+			Expect(s.Querier().QueryRowContext(ctx, `SELECT count(*) FROM vinfo`).Scan(&count)).To(Succeed())
+			Expect(count).To(Equal(1))
+			Expect(s.Querier().QueryRowContext(ctx, `SELECT count(*) FROM vnetwork`).Scan(&count)).To(Succeed())
+			Expect(count).To(Equal(1))
+			_, err := s.Inventory().GetByID(ctx, "vc-one")
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("is safe to retry and ignores unknown vCenters", func() {
+			Expect(s.Inventory().DeleteVCenterInfra(ctx, "vc-one")).To(Succeed())
+			Expect(s.Inventory().DeleteVCenterInfra(ctx, "vc-one")).To(Succeed())
+			Expect(s.Inventory().DeleteVCenterInfra(ctx, "missing")).To(Succeed())
+
+			var count int
+			Expect(s.Querier().QueryRowContext(ctx, `SELECT count(*) FROM vhost`).Scan(&count)).To(Succeed())
+			Expect(count).To(Equal(2))
+		})
+
+		DescribeTable("rejects an empty vCenter ID without deleting data", func(id string) {
+			err := s.Inventory().DeleteVCenterInfra(ctx, id)
+			Expect(srvErrors.IsValidationError(err)).To(BeTrue())
+
+			var count int
+			Expect(s.Querier().QueryRowContext(ctx, `SELECT count(*) FROM vhost`).Scan(&count)).To(Succeed())
+			Expect(count).To(Equal(3))
+		},
+			Entry("empty", ""),
+			Entry("whitespace", " \t\n "),
+		)
+
+		It("participates in the caller's transaction", func() {
+			rollback := errors.New("rollback inventory deletion")
+			err := s.WithTx(ctx, func(txCtx context.Context) error {
+				if err := s.Inventory().DeleteVCenterInfra(txCtx, "vc-one"); err != nil {
+					return err
+				}
+				return rollback
+			})
+			Expect(err).To(MatchError(rollback))
+
+			for _, table := range []string{"vhost", "vnic", "vhba", "vhostscsi", "vport", "dvswitch", "dvport", "vdatastore", "vcluster", "about"} {
+				var count int
+				Expect(s.Querier().QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count)).To(Succeed())
+				Expect(count).To(Equal(3), table)
+			}
 		})
 	})
 
