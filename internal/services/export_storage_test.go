@@ -691,3 +691,168 @@ var _ = Describe("Storage export", func() {
 		}
 	})
 })
+
+var _ = Describe("Host multipath collection export", func() {
+	var (
+		ctx context.Context
+		st  *store.Store
+		svc *services.ExportService
+	)
+
+	scopes := []string{"multipath-luns", "multipath-paths", "nvme-topology"}
+	exports := []struct {
+		filename string
+		sheet    string
+		rows     [][]string
+	}{
+		{
+			filename: "multipath-luns.csv",
+			sheet:    "Multipath LUNs",
+			rows: [][]string{
+				{"vcenter_id", "host_id", "lun_id", "logical_unit_key", "logical_unit_id", "scsi_disk_key", "canonical_name", "lun_uuid", "path_selection_policy", "preferred_path", "storage_array_type_policy", "path_source", "reported_path_count"},
+				{"vc-a", "host-1", "lun-1", "logical-key", "logical-id", "scsi-1", "naa.1", "uuid-1", "VMW_PSP_RR", "path-a", "VMW_SATP_ALUA", "vsphereMultipathInfo", "2"},
+				{"vc-a", "host-1", "lun-2", "", "", "", "naa.2", "", "fixed", "", "", "rvtoolsSlots", ""},
+				{"vc-a", "host-1", "lun-3", "", "", "", "naa.3", "", "", "", "", "vsphereMultipathInfo", "0"},
+				{"vc-b", "host-1", "lun-1", "", "", "", "naa.1", "", "", "", "", "rvtoolsSlots", "1"},
+			},
+		},
+		{
+			filename: "multipath-paths.csv",
+			sheet:    "Multipath Paths",
+			rows: [][]string{
+				{"vcenter_id", "host_id", "lun_id", "path_key", "path_name", "path_lun_ref", "hba_key", "hba_device", "path_slot", "path_source", "state", "system_state", "legacy_state", "is_working_path", "target_transport_type", "target_protocol", "target_node_wwn", "target_port_wwn", "target_vlan_id"},
+				{"vc-a", "host-1", "lun-1", "path-a", "'=path-name", "logical-id", "key-1", "vmhba1", "", "vsphereMultipathInfo", "active", "active", "standby", "false", "FCoE", "fcoe", "0011223344556677", "0011223344556699", "0"},
+				{"vc-a", "host-1", "lun-1", "path-b", "", "", "key-1", "vmhba1", "", "vsphereMultipathInfo", "standby", "", "standby", "", "", "", "", "", ""},
+				{"vc-b", "host-1", "lun-1", "", "", "", "", "vmhba1", "1", "rvtoolsSlots", "dead", "dead", "", "", "", "", "", "", ""},
+			},
+		},
+		{
+			filename: "nvme-topology.csv",
+			sheet:    "NVMe Topology",
+			rows: [][]string{
+				{"vcenter_id", "host_id", "record_type", "interface_key", "interface_adapter_key", "controller_key", "controller_adapter_key", "controller_number", "controller_name", "transport_type", "vendor_id", "model", "firmware_version", "namespace_key", "namespace_id", "namespace_name", "namespace_block_size", "namespace_capacity_in_blocks"},
+				{"vc-a", "host-1", "namespace", "if-1", "key-1", "ctrl-1", "key-1", "0", "controller-1", "fibreChannel", "0012", "model-1", "001", "ns-1", "1", "namespace-1", "4096", "0"},
+				{"vc-a", "host-1", "namespace", "if-1", "key-1", "ctrl-1", "key-1", "0", "controller-1", "fibreChannel", "0012", "model-1", "001", "ns-2", "2", "namespace-2", "512", "8"},
+				{"vc-a", "host-1", "controller", "if-1", "key-1", "ctrl-2", "", "", "", "tcp", "", "", "", "", "", "", "", ""},
+				{"vc-a", "host-1", "namespace", "if-1", "key-1", "ctrl-3", "", "", "", "rdma", "", "", "", "ns-1", "1", "", "", ""},
+				{"vc-a", "host-1", "interface", "if-2", "key-2", "", "", "", "", "", "", "", "", "", "", "", "", ""},
+			},
+		},
+	}
+
+	BeforeEach(func() {
+		ctx = context.Background()
+		pool := store.NewPool(5 * time.Minute)
+		DeferCleanup(pool.Close)
+		dir := GinkgoT().TempDir()
+		extension := os.Getenv("DUCKDB_TEST_EXTENSION")
+		if extension != "" {
+			Expect(os.Symlink(extension, filepath.Join(dir, "sqlite_scanner.duckdb_extension"))).To(Succeed())
+		}
+
+		db, err := pool.NewDatabase("export", filepath.Join(dir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		pool.Add(db)
+		st, err = db.Store()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(duckdb_parser.New(st.Querier(), nil).Init()).To(Succeed())
+		Expect(db.Migrate(ctx, func(ctx context.Context, sqlDB *sql.DB) error {
+			return migrations.RunCollection(ctx, sqlDB, "collection")
+		})).To(Succeed())
+		svc = services.NewExportService(st)
+	})
+
+	It("writes CSV headers for an empty collection", func() {
+		var output bytes.Buffer
+		Expect(svc.WriteZip(ctx, scopes, &output)).To(Succeed())
+		archive, err := zip.NewReader(bytes.NewReader(output.Bytes()), int64(output.Len()))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(archive.File).To(HaveLen(len(exports)))
+
+		for _, export := range exports {
+			file, err := archive.Open(export.filename)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(file.Close)
+			rows, err := csv.NewReader(file).ReadAll()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(rows).To(Equal(export.rows[:1]), export.filename)
+		}
+	})
+
+	When("the collection contains paths and NVMe topology", func() {
+		BeforeEach(func() {
+			const seed = `
+INSERT INTO vhostmultipath (
+    "VI SDK UUID", "Host ID", "LUN ID", "Logical Unit Key", "Logical Unit ID", "SCSI Disk Key", "Canonical Name",
+    "LUN UUID", "Policy", "Preferred Path", "Storage Array Type Policy", "Path Source", "Paths Reported"
+) VALUES
+    ('vc-b', 'host-1', 'lun-1', NULL, NULL, NULL, 'naa.1', NULL, NULL, NULL, NULL, 'rvtoolsSlots', TRUE),
+    ('vc-a', 'host-1', 'lun-1', 'logical-key', 'logical-id', 'scsi-1', 'naa.1', 'uuid-1', 'VMW_PSP_RR', 'path-a', 'VMW_SATP_ALUA', 'vsphereMultipathInfo', TRUE),
+    ('vc-a', 'host-1', 'lun-2', NULL, NULL, NULL, 'naa.2', NULL, 'fixed', NULL, NULL, 'rvtoolsSlots', FALSE),
+    ('vc-a', 'host-1', 'lun-3', NULL, NULL, NULL, 'naa.3', NULL, NULL, NULL, NULL, 'vsphereMultipathInfo', TRUE);
+INSERT INTO vhostpath (
+    "VI SDK UUID", "Host ID", "LUN ID", "Path ID", "Path Key", "Path Name", "Path LUN Reference", "HBA Key", "HBA Device",
+    "Path Slot", "Path Source", "State", "System State", "Legacy State", "Is Working Path", "Target Transport"
+) VALUES
+    ('vc-a', 'host-1', 'lun-1', 'path-b', 'path-b', NULL, NULL, 'key-1', 'vmhba1', NULL, 'vsphereMultipathInfo', 'standby', NULL, 'standby', NULL, NULL),
+    ('vc-a', 'host-1', 'lun-1', 'path-a', 'path-a', '=path-name', 'logical-id', 'key-1', 'vmhba1', NULL, 'vsphereMultipathInfo', 'active', 'active', 'standby', FALSE,
+      '{"type":"FCoE","protocol":"fcoe","nodeWorldWideName":"0011223344556677","portWorldWideName":"0011223344556699","vlanId":0,"addresses":["192.0.2.1"],"iscsiName":"private-iqn","vnportMac":"00:00:00:00:00:01"}'),
+    ('vc-b', 'host-1', 'lun-1', 'slot-1', NULL, NULL, NULL, NULL, 'vmhba1', 1, 'rvtoolsSlots', 'dead', 'dead', NULL, NULL, NULL);
+INSERT INTO vhostnvme ("VI SDK UUID", "Host ID", "Interface Key", "Adapter Key", "Controllers") VALUES
+    ('vc-a', 'host-1', 'if-2', 'key-2', '[]'),
+    ('vc-a', 'host-1', 'if-1', 'key-1', '[
+        {"key":"ctrl-1","name":"controller-1","associatedAdapter":"key-1","controllerNumber":0,"transportType":"fibreChannel","vendorId":"0012","model":"model-1","firmwareVersion":"001","serialNumber":"private-serial","subnqn":"private-nqn","attachedNamespace":[
+            {"key":"ns-2","id":2,"name":"namespace-2","blockSize":512,"capacityInBlocks":8},
+            {"key":"ns-1","id":1,"name":"namespace-1","blockSize":4096,"capacityInBlocks":0}
+        ]},
+        {"key":"ctrl-2","transportType":"tcp"},
+        {"key":"ctrl-3","transportType":"rdma","attachedNamespace":[{"key":"ns-1","id":1}]}
+    ]');`
+			_, err := st.Querier().ExecContext(ctx, seed)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("exports source-scoped multipath and NVMe rows in CSV ZIP", func() {
+			var output bytes.Buffer
+			Expect(svc.WriteZip(ctx, scopes, &output)).To(Succeed())
+			archive, err := zip.NewReader(bytes.NewReader(output.Bytes()), int64(output.Len()))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(archive.File).To(HaveLen(len(exports)))
+
+			for _, export := range exports {
+				file, err := archive.Open(export.filename)
+				Expect(err).NotTo(HaveOccurred())
+				DeferCleanup(file.Close)
+				rows, err := csv.NewReader(file).ReadAll()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(rows).To(Equal(export.rows), export.filename)
+			}
+		})
+
+		It("exports source-scoped multipath and NVMe rows in Excel", func() {
+			var output bytes.Buffer
+			Expect(svc.WriteExcel(ctx, scopes, &output)).To(Succeed())
+			workbook, err := excelize.OpenReader(bytes.NewReader(output.Bytes()))
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(workbook.Close)
+			Expect(workbook.GetSheetList()).To(Equal([]string{"Multipath LUNs", "Multipath Paths", "NVMe Topology"}))
+
+			for _, export := range exports {
+				rows, err := workbook.GetRows(export.sheet)
+				Expect(err).NotTo(HaveOccurred())
+				for i := range rows {
+					// Excelize drops trailing blank cells in each row.
+					missing := len(export.rows[0]) - len(rows[i])
+					if missing > 0 {
+						rows[i] = append(rows[i], make([]string, missing)...)
+					}
+				}
+				Expect(rows).To(Equal(export.rows), export.sheet)
+			}
+
+			cellType, err := workbook.GetCellType("Multipath Paths", "Q2")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(cellType).To(Equal(excelize.CellTypeSharedString))
+		})
+	})
+})

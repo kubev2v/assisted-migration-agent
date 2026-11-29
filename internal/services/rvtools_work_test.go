@@ -317,8 +317,8 @@ var rvtoolsStorageSheets = []rvtoolsSheet{
 	},
 	{
 		name:    "vHost",
-		headers: []string{"Datacenter", "Cluster", "# Cores", "# CPU", "Object ID", "# Memory", "Model", "Vendor", "Host", "Config status", "VMotion support", "Storage VMotion support", "CPU Model", "Serial number", "Service tag"},
-		row:     []string{"dc1", "cluster1", "8", "2", "host-1", "32768", "ESXi", "VMware", "esxi1", "green", "true", "true", " Xeon Gold 6338 ", " SN-1 ", "TAG-1"},
+		headers: []string{"Datacenter", "Cluster", "# Cores", "# CPU", "Object ID", "# Memory", "Model", "Vendor", "Host", "Config status", "VMotion support", "Storage VMotion support", "CPU Model", "Serial number", "Service tag", "VI SDK UUID"},
+		row:     []string{"dc1", "cluster1", "8", "2", "host-1", "32768", "ESXi", "VMware", "esxi1", "green", "true", "true", " Xeon Gold 6338 ", " SN-1 ", "TAG-1", "vc-1"},
 	},
 	{
 		name:    "vHBA",
@@ -327,8 +327,8 @@ var rvtoolsStorageSheets = []rvtoolsSheet{
 	},
 	{
 		name:    "vMultiPath",
-		headers: []string{"Host", "Disk", "Vendor", "Model", "UUID", "Path 1", "Path 2"},
-		row:     []string{"esxi1", "naa.001", "NETAPP", "LUN", "000lun-uuid", "vmhba1", "vmhba1"},
+		headers: []string{"Host", "Disk", "Vendor", "Model", "UUID", "Policy", "Path 1", "Path 1 state", "Path 2", "Path 2 state"},
+		row:     []string{"esxi1", "naa.001", "NETAPP", "LUN", "000lun-uuid", "VMW_PSP_RR", "vmhba1", "active", "vmhba1", "dead"},
 	},
 }
 
@@ -389,7 +389,11 @@ var _ = Describe("RVTools work", func() {
 		Expect(stored.Data).To(Equal(result.Inventory))
 
 		const adapters = `[{"device":"vmhba1","type":"Fibre Channel","protocol":"FibreChannel","model":"adapter","driver":"driver","nodeWwn":"0000000000000123","portWwn":"0000000000000456"}]`
-		const luns = `[{"canonicalName":"naa.001","lunUuid":"000lun-uuid","vendor":"NETAPP","model":"LUN","adapterDevices":["vmhba1"]}]`
+		const luns = `[{"canonicalName":"naa.001","lunUuid":"000lun-uuid","vendor":"NETAPP","model":"LUN","adapterDevices":["vmhba1"],
+		"multipath":{"policy":"VMW_PSP_RR","pathSource":"rvtoolsSlots","reportedPathCount":2,"paths":[
+			{"adapterDevice":"vmhba1","slot":1,"state":"active","systemState":"active"},
+			{"adapterDevice":"vmhba1","slot":2,"state":"dead","systemState":"dead"}
+		]}}]`
 		var inventory struct {
 			VCenter struct {
 				Infra struct {

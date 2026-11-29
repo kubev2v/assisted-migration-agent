@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -386,6 +387,84 @@ var _ = Describe("Analyzer storage array inventory", func() {
 	}, Entry("latest", "/api/v1/inventory"), Entry("collection", "/api/v1/collections/collection/inventory"),
 		Entry("vCenter", "/api/v1/inventory/vcenters/46f19dd0-a83a-4b13-a310-30ce5d4c1a92"),
 		Entry("JSON bundle", "/api/v1/inventory?scope=all"))
+})
+
+var _ = Describe("Analyzer host storage export", func() {
+	var router *gin.Engine
+
+	BeforeEach(func() {
+		ctx := context.Background()
+		dir := GinkgoT().TempDir()
+		extension := os.Getenv("DUCKDB_TEST_EXTENSION")
+		if extension != "" {
+			Expect(os.Symlink(extension, filepath.Join(dir, "sqlite_scanner.duckdb_extension"))).To(Succeed())
+		}
+
+		pool := store.NewPool(time.Minute)
+		DeferCleanup(pool.Close)
+		for index, id := range []string{"older", "newer"} {
+			collected := time.Now().Add(time.Duration(index) * time.Minute)
+			db, err := pool.NewDatabase(id, filepath.Join(dir, id+".duckdb"), collected, store.EagerConnectionInitilization, store.ReadWriteDatabase)
+			Expect(err).NotTo(HaveOccurred())
+			pool.Add(db)
+
+			st, err := db.Store()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(duckdb_parser.New(st.Querier(), nil).Init()).To(Succeed())
+			Expect(db.Migrate(ctx, func(ctx context.Context, sqlDB *sql.DB) error {
+				return migrations.RunCollection(ctx, sqlDB, id)
+			})).To(Succeed())
+
+			if id == "newer" {
+				_, err = st.Querier().ExecContext(ctx, `
+						INSERT INTO vhostmultipath ("VI SDK UUID", "Host ID", "LUN ID", "Policy", "Paths Reported")
+						VALUES ('vc-1', 'host-1', 'lun-1', 'fixed', TRUE);
+						INSERT INTO vhostpath ("VI SDK UUID", "Host ID", "LUN ID", "Path ID", "Path Source", "Path Key")
+						VALUES ('vc-1', 'host-1', 'lun-1', 'path-1', 'vsphereMultipathInfo', 'newer-path');
+						INSERT INTO vhostnvme ("VI SDK UUID", "Host ID", "Interface Key")
+						VALUES ('vc-1', 'host-1', 'newer-interface');
+					`)
+				Expect(err).NotTo(HaveOccurred())
+			}
+		}
+
+		gin.SetMode(gin.TestMode)
+		router = gin.New()
+		manager := services.NewServiceManager(dir, services.WithPool(pool))
+		v1.RegisterHandlers(router.Group("/api/v1"), analyzer.NewHandler(config.Configuration{}, manager))
+	})
+
+	DescribeTable("exports host topology from the requested collection", func(id string, hasTopology bool) {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/collections/"+id+"/export?scope=multipath-luns,multipath-paths,nvme-topology", nil)
+		router.ServeHTTP(response, request)
+		Expect(response.Code).To(Equal(http.StatusOK))
+		Expect(response.Header().Get("Content-Type")).To(Equal("application/zip"))
+
+		archive, err := zip.NewReader(bytes.NewReader(response.Body.Bytes()), int64(response.Body.Len()))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(archive.File).To(HaveLen(3))
+		for _, expected := range []struct{ filename, value string }{
+			{"multipath-luns.csv", "lun-1"},
+			{"multipath-paths.csv", "newer-path"},
+			{"nvme-topology.csv", "newer-interface"},
+		} {
+			file, err := archive.Open(expected.filename)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(file.Close)
+			rows, err := csv.NewReader(file).ReadAll()
+			Expect(err).NotTo(HaveOccurred())
+			if hasTopology {
+				Expect(rows).To(HaveLen(2), expected.filename)
+				Expect(rows[1]).To(ContainElement(expected.value), expected.filename)
+				continue
+			}
+			Expect(rows).To(HaveLen(1), expected.filename)
+		}
+	},
+		Entry("older collection has only headers", "older", false),
+		Entry("newer collection has topology rows", "newer", true),
+	)
 })
 
 type rvtoolsUpload struct {

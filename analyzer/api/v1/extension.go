@@ -15,6 +15,7 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/pkg/converters"
+	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
 
 func NewVirtualMachineFromSummary(vm models.VirtualMachineSummary) VirtualMachine {
@@ -404,6 +405,7 @@ func NewCollectorStatus(status models.CollectorStatus) CollectorStatus {
 
 		var processing *duckdb_parser.RVToolsProcessingError
 		var validation *duckdb_parser.SchemaValidationError
+		var input *srvErrors.ValidationError
 		var workbook *duckdb_parser.XLSXError
 
 		stage := duckdb_parser.RVToolsStageParsing
@@ -420,6 +422,8 @@ func NewCollectorStatus(status models.CollectorStatus) CollectorStatus {
 				if text := validation.Error(); text != "" {
 					message = text
 				}
+			case errors.As(status.Error, &input):
+				message = input.Error()
 			case errors.As(status.Error, &workbook):
 				message = workbook.Error()
 			}

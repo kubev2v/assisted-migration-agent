@@ -483,6 +483,89 @@ const lunsQuery = `
     ) TO ? (FORMAT CSV, HEADER TRUE)
 `
 
+const multipathLUNsQuery = `
+    COPY (
+        WITH path_counts AS (
+            SELECT "VI SDK UUID", "Host ID", "LUN ID", COUNT(*) AS path_count
+            FROM vhostpath
+            GROUP BY "VI SDK UUID", "Host ID", "LUN ID"
+        )
+        SELECT lun."VI SDK UUID" AS vcenter_id,
+            lun."Host ID" AS host_id,
+            lun."LUN ID" AS lun_id,
+            lun."Logical Unit Key" AS logical_unit_key,
+            lun."Logical Unit ID" AS logical_unit_id,
+            lun."SCSI Disk Key" AS scsi_disk_key,
+            lun."Canonical Name" AS canonical_name,
+            lun."LUN UUID" AS lun_uuid,
+            lun."Policy" AS path_selection_policy,
+            lun."Preferred Path" AS preferred_path,
+            lun."Storage Array Type Policy" AS storage_array_type_policy,
+            lun."Path Source" AS path_source,
+            CASE WHEN lun."Paths Reported" THEN COALESCE(path_counts.path_count, 0) END AS reported_path_count
+        FROM vhostmultipath lun
+        LEFT JOIN path_counts USING ("VI SDK UUID", "Host ID", "LUN ID")
+        ORDER BY vcenter_id, host_id, lun_id
+    ) TO ? (FORMAT CSV, HEADER TRUE)
+`
+
+const multipathPathsQuery = `
+    COPY (
+        SELECT "VI SDK UUID" AS vcenter_id,
+            "Host ID" AS host_id,
+            "LUN ID" AS lun_id,
+            "Path Key" AS path_key,
+            "Path Name" AS path_name,
+            "Path LUN Reference" AS path_lun_ref,
+            "HBA Key" AS hba_key,
+            "HBA Device" AS hba_device,
+            "Path Slot" AS path_slot,
+            "Path Source" AS path_source,
+            "State" AS state,
+            "System State" AS system_state,
+            "Legacy State" AS legacy_state,
+            "Is Working Path" AS is_working_path,
+            json_extract_string("Target Transport", '$.type') AS target_transport_type,
+            json_extract_string("Target Transport", '$.protocol') AS target_protocol,
+            json_extract_string("Target Transport", '$.nodeWorldWideName') AS target_node_wwn,
+            json_extract_string("Target Transport", '$.portWorldWideName') AS target_port_wwn,
+            CAST(json_extract("Target Transport", '$.vlanId') AS INTEGER) AS target_vlan_id
+        FROM vhostpath
+        ORDER BY vcenter_id, host_id, lun_id, path_slot NULLS LAST, "Path ID"
+    ) TO ? (FORMAT CSV, HEADER TRUE)
+`
+
+const nvmeTopologyQuery = `
+    COPY (
+        SELECT iface."VI SDK UUID" AS vcenter_id,
+            iface."Host ID" AS host_id,
+            CASE
+                WHEN controller IS NULL THEN 'interface'
+                WHEN namespace IS NULL THEN 'controller'
+                ELSE 'namespace'
+            END AS record_type,
+            iface."Interface Key" AS interface_key,
+            iface."Adapter Key" AS interface_adapter_key,
+            json_extract_string(controller, '$.key') AS controller_key,
+            json_extract_string(controller, '$.associatedAdapter') AS controller_adapter_key,
+            CAST(json_extract(controller, '$.controllerNumber') AS INTEGER) AS controller_number,
+            json_extract_string(controller, '$.name') AS controller_name,
+            json_extract_string(controller, '$.transportType') AS transport_type,
+            json_extract_string(controller, '$.vendorId') AS vendor_id,
+            json_extract_string(controller, '$.model') AS model,
+            json_extract_string(controller, '$.firmwareVersion') AS firmware_version,
+            json_extract_string(namespace, '$.key') AS namespace_key,
+            CAST(json_extract(namespace, '$.id') AS INTEGER) AS namespace_id,
+            json_extract_string(namespace, '$.name') AS namespace_name,
+            CAST(json_extract(namespace, '$.blockSize') AS INTEGER) AS namespace_block_size,
+            CAST(json_extract(namespace, '$.capacityInBlocks') AS BIGINT) AS namespace_capacity_in_blocks
+        FROM vhostnvme iface
+        LEFT JOIN LATERAL UNNEST(json_extract(iface."Controllers", '$[*]')) AS controllers(controller) ON TRUE
+        LEFT JOIN LATERAL UNNEST(json_extract(controller, '$.attachedNamespace[*]')) AS namespaces(namespace) ON TRUE
+        ORDER BY vcenter_id, host_id, interface_key, controller_key, controller_number, namespace_key, namespace_id
+    ) TO ? (FORMAT CSV, HEADER TRUE)
+`
+
 // networkQuery — scope "network": one row per NIC from vnetwork with stable nic_index ordering per VM.
 const networkQuery = `
 
@@ -824,6 +907,9 @@ var exportScopes = map[string]exportScopeSpec{
 	"datastores":       {filename: "datastores.csv", query: datastoresQuery},
 	"hbas":             {filename: "hbas.csv", query: hbasQuery},
 	"luns":             {filename: "luns.csv", query: lunsQuery},
+	"multipath-luns":   {filename: "multipath-luns.csv", query: multipathLUNsQuery},
+	"multipath-paths":  {filename: "multipath-paths.csv", query: multipathPathsQuery},
+	"nvme-topology":    {filename: "nvme-topology.csv", query: nvmeTopologyQuery},
 	"vms":              {filename: "vms.csv", query: vmsQuery},
 	"network":          {filename: "networks.csv", query: networkQuery},
 	"disks":            {filename: "disks.csv", query: disksQuery},
