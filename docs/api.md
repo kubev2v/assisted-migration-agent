@@ -160,11 +160,12 @@ Returns the collected inventory data.
 Host records under `vcenter.infra.hosts` and `clusters[*].infra.hosts` can include:
 
 - `storageAdapters`: device name, source key/type/protocol, model, driver, and node/port WWNs. WWNs are strings and retain leading zeros.
-- `storageLuns`: canonical name, source SCSI key, source-provided LUN UUID, vendor/model, and distinct sorted `adapterDevices` associations. LUNs can appear without adapter metadata.
+- `storageLuns`: canonical name, source SCSI key, source-provided LUN UUID, vendor/model, and distinct sorted `adapterDevices` associations. The optional `multipath` field describes a LUN on that host. It includes the source policy, the reported paths and their states, and working status when supplied. `reportedPathCount` counts explicit paths regardless of state. Zero represents a reported empty list. An omitted count represents unavailable path data. RVTools reports up to eight slots per LUN and can report the same adapter more than once.
+- `nvmeTopology`: interfaces with adapter references, connected controllers and their transport types, and attached namespaces. Namespace IDs are scoped to their controller.
 
 These optional fields also apply to v2 latest/collection inventory and group inventory responses. Missing or conflicting facts are omitted. An absent array does not establish that collection was complete or that the host has no storage. Existing cached inventories remain unchanged until rebuilt. Group host membership follows the existing inventory behavior.
 
-LUN records describe storage visible to the host. They do not provide per-path health, array UUIDs, or ordinary VMDK-to-LUN placement. Host LUN UUIDs are exposed only when retained by the source; datastore backing IDs and VM disk RDM LUN UUIDs remain separate fields.
+LUN records describe storage visible to the host. Host LUN UUIDs, datastore backing IDs, and VM disk RDM LUN UUIDs are separate source facts. Published target transport can include FC WWNs and an FCoE VLAN ID. Raw network addresses, MACs, iSCSI names or aliases, NVMe subsystem NQNs, and NVMe controller serials stay in collection storage.
 
 Datastore records under `vcenter.infra.datastores` and `clusters[*].infra.datastores` can also include `storageArrays`, a list of source VASA records with optional `uuid`, `name`, `vendorId`, and `modelId`, and a separate optional `storageContainerId`. These fields propagate through Agent v2 and Analyzer v1 inventory responses and existing JSON bundles. Array UUIDs and vendor/model IDs remain separate from device inquiry vendor/model, backing-device NAA values, host/RDM LUN UUIDs, containers, and protocol endpoints.
 
@@ -188,6 +189,22 @@ curl http://localhost:8000/api/v1/inventory
 | Status | Condition |
 |--------|-----------|
 | 404 | Inventory not available (collection hasn't run yet) |
+
+---
+
+## Collection storage exports
+
+Use `GET /api/v2/collections/{id}/export` in Agent or `GET /api/v1/collections/{id}/export` in Analyzer. Pass the requested scopes as a comma-separated `scope` value. Use `format=zip` for CSV files in a ZIP archive or `format=xlsx` for an Excel workbook.
+
+| Scope | CSV file | Excel sheet | Rows |
+|-------|----------|-------------|------|
+| `multipath-luns` | `multipath-luns.csv` | Multipath LUNs | One row per vCenter, host, and LUN with multipath observations, including policy-only observations. |
+| `multipath-paths` | `multipath-paths.csv` | Multipath Paths | One row per reported path, including multiple paths through the same adapter. |
+| `nvme-topology` | `nvme-topology.csv` | NVMe Topology | One row per namespace under its interface and controller. Interfaces without controllers and controllers without namespaces have their own rows. `record_type` identifies which object the row represents. |
+
+Join the two multipath exports using `vcenter_id`, `host_id`, and `lun_id` together. `reported_path_count` includes all retained paths for that LUN. The `path_source` column identifies the source, including RVTools numbered slots where available. A blank means the source supplied no usable value. `0` denotes an explicitly empty path list, and `false` denotes a reported non-working path. Collections without storage observations return headers with no data rows. Workbook identifiers and WWNs are written as text.
+
+The exported target fields are transport type, protocol, node/port WWNs, and VLAN ID. The NVMe export includes reported interface, adapter, controller, and namespace references plus transport, vendor, model, firmware, and namespace block metadata.
 
 ---
 

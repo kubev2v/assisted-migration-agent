@@ -19,7 +19,7 @@ require (
 	github.com/jzelinskie/cobrautil/v2 v2.0.0-20260922163232-4fb24ed00480
 	github.com/klauspost/compress v1.20.5
 	github.com/kubev2v/forklift v0.0.0-20261110114915-def3d784a934
-	github.com/kubev2v/migration-planner v0.33.1-0.20261130144410-616bbb55ca36
+	github.com/kubev2v/migration-planner v0.33.1-0.20261202145825-af4d87f2656d
 	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346
 	github.com/kubev2v/vm-migration-detective v0.0.0-20261124153838-859bc76ef369
 	github.com/oapi-codegen/gin-middleware v1.2.1
@@ -209,7 +209,7 @@ require (
 	github.com/opencontainers/cgroups v0.1.0 // indirect
 	github.com/opencontainers/runtime-tools v0.9.1-0.20261017090856-bd3b0bd00f44 // indirect
 	github.com/opencontainers/selinux v1.15.1 // indirect
-	github.com/openshift/api v0.0.0-20261126211652-889c1f5c276a // indirect
+	github.com/openshift/api v0.0.0-20261201194038-3fb08047bd22 // indirect
 	github.com/openshift/client-go v0.0.0-20261109191322-505de3dc15d7 // indirect
 	github.com/openshift/custom-resource-status v1.1.2 // indirect
 	github.com/openshift/imagebuilder v1.2.22 // indirect

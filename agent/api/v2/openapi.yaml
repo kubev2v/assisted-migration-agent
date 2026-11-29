@@ -842,7 +842,7 @@ paths:
         - name: scope
           in: query
           required: false
-          description: Comma-separated export scopes (e.g., "overview,vms,groups"). Defaults to "overview".
+          description: Comma-separated export scopes (e.g., "overview,multipath-luns,multipath-paths,nvme-topology"). Defaults to "overview".
           schema:
             type: string
         - name: format
@@ -2070,7 +2070,7 @@ components:
         - inventory
       properties:
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/af4d87f2656d643896e87fb98e370f38f14a3340/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
 
     # ── VCenter Credentials ──────────────────────────────────────────────
     VcenterCredentials:
@@ -2629,7 +2629,7 @@ components:
           type: array
           description: Source-reported VASA arrays associated with this datastore, when available
           items:
-            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
+            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/af4d87f2656d643896e87fb98e370f38f14a3340/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
         storageContainerId:
           type: string
           description: Source-reported storage container identifier, when available
@@ -2878,7 +2878,7 @@ components:
         group:
           $ref: '#/components/schemas/Group'
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/af4d87f2656d643896e87fb98e370f38f14a3340/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
         vms:
           type: array
           items:

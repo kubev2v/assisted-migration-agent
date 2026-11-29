@@ -59,6 +59,10 @@ var _ = Describe("Collection sync", func() {
 		var err error
 		tmpDir, err = os.MkdirTemp("", "sync-test-*")
 		Expect(err).NotTo(HaveOccurred())
+		extension := os.Getenv("DUCKDB_TEST_EXTENSION")
+		if extension != "" {
+			Expect(os.Symlink(extension, filepath.Join(tmpDir, "sqlite_scanner.duckdb_extension"))).To(Succeed())
+		}
 
 		pool = store.NewPool(5 * time.Minute)
 		prevDB, prevSt = newSyncTestDB(pool, tmpDir, "prev")
@@ -83,6 +87,40 @@ var _ = Describe("Collection sync", func() {
 	// Suppress unused-variable warning: prevDB is used only to confirm the DB
 	// was created; the attach machinery accesses it via newDB.
 	_ = &prevDB
+
+	It("copies RVTools VM settings only when both IDs match", func() {
+		_, err := prevSt.Querier().ExecContext(ctx, `
+			INSERT INTO vinfo ("VM ID", "VM", "VI SDK UUID", labels, migration_excluded) VALUES
+				('vm-matches', 'same-vm', ' VC-1 ', '[local-label]', true),
+				('vm-shared', 'old-vm', 'vc-2', '[other-label]', true);
+		`)
+		Expect(err).NotTo(HaveOccurred())
+
+		newSt, err := newDB.Store()
+		Expect(err).NotTo(HaveOccurred())
+		_, err = newSt.Querier().ExecContext(ctx, `
+			INSERT INTO vinfo ("VM ID", "VM", "VI SDK UUID") VALUES
+				('vm-matches', 'same-vm', 'vc-1'),
+				('vm-shared', 'different-vm', 'vc-1');
+		`)
+		Expect(err).NotTo(HaveOccurred())
+
+		DeferCleanup(attachNew())
+		Expect(prevSt.VM().CopyRVToolsVMSettingsToAttached(ctx, attachedSchema)).To(Succeed())
+
+		var matchedLabels, sharedLabels string
+		var matchedExcluded, sharedExcluded bool
+		err = prevSt.Querier().QueryRowContext(ctx, `
+			SELECT same_vm.labels, same_vm.migration_excluded, shared_id.labels, shared_id.migration_excluded
+			FROM new_col.vinfo same_vm, new_col.vinfo shared_id
+			WHERE same_vm."VM ID" = 'vm-matches' AND shared_id."VM ID" = 'vm-shared'
+		`).Scan(&matchedLabels, &matchedExcluded, &sharedLabels, &sharedExcluded)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(matchedLabels).To(Equal("[local-label]"))
+		Expect(matchedExcluded).To(BeTrue())
+		Expect(sharedLabels).To(Equal("[]"))
+		Expect(sharedExcluded).To(BeFalse())
+	})
 
 	Describe("syncAttached", func() {
 		Context("groups", func() {

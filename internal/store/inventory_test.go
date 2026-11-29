@@ -32,6 +32,11 @@ var _ = Describe("InventoryStore", func() {
 		var err error
 		tmpDir, err = os.MkdirTemp("", "inventory-store-test-*")
 		Expect(err).NotTo(HaveOccurred())
+		extension := os.Getenv("DUCKDB_TEST_EXTENSION")
+		if extension != "" {
+			Expect(os.Symlink(extension, filepath.Join(tmpDir, "sqlite_scanner.duckdb_extension"))).To(Succeed())
+		}
+
 		pool = store.NewPool(5 * time.Minute)
 		collDB, dbErr := pool.NewDatabase("coll", filepath.Join(tmpDir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
 		Expect(dbErr).NotTo(HaveOccurred())
@@ -90,6 +95,47 @@ var _ = Describe("InventoryStore", func() {
 			Expect(count).To(BeZero())
 		})
 	})
+
+	It("removes storage only for the selected RVTools source", func() {
+		_, err := s.Querier().ExecContext(ctx, `
+			INSERT INTO vhost ("VI SDK UUID", "Object ID", "Host") VALUES
+				('vc-1', 'host-a', 'a'), ('vc-2', 'host-b', 'b');
+			INSERT INTO vhostmultipath ("VI SDK UUID", "Host ID", "LUN ID", "Paths Reported") VALUES
+				(' VC-1 ', 'host-a', 'old-lun', true), ('vc-2', 'host-b', 'other-lun', true);
+			INSERT INTO vhostpath ("VI SDK UUID", "Host ID", "LUN ID", "Path ID", "Path Source")
+			SELECT "VI SDK UUID", "Host ID", "LUN ID", 'slot:1', 'rvtoolsSlots' FROM vhostmultipath;
+			INSERT INTO vhba ("Host ID", "Device") VALUES
+				('host-a', 'old-adapter'), ('host-b', 'other-adapter');
+			INSERT INTO vhostscsi ("Host ID", "Canonical Name") VALUES
+				('host-a', 'old-device'), ('host-b', 'other-device');
+		`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(s.Inventory().SaveSubset(ctx, []byte(`{"vcenter_id":"vc-1"}`))).To(Succeed())
+		Expect(s.Inventory().SaveSubset(ctx, []byte(`{"vcenter_id":"vc-2"}`))).To(Succeed())
+		Expect(s.Inventory().DeleteRVToolsSource(ctx, "vc-1")).To(Succeed())
+
+		for _, remaining := range []struct{ query, value string }{
+			{`SELECT list("LUN ID") FROM vhostmultipath`, "other-lun"},
+			{`SELECT list("LUN ID") FROM vhostpath`, "other-lun"},
+			{`SELECT list("Device") FROM vhba`, "other-adapter"},
+			{`SELECT list("Canonical Name") FROM vhostscsi`, "other-device"},
+		} {
+			var values []any
+			Expect(s.Querier().QueryRowContext(ctx, remaining.query).Scan(&values)).To(Succeed())
+			Expect(values).To(ConsistOf(remaining.value), remaining.query)
+		}
+	})
+
+	DescribeTable("rejects a second vCenter in an RVTools file", func(insert string) {
+		_, err := s.Querier().ExecContext(ctx, insert)
+		Expect(err).NotTo(HaveOccurred())
+
+		err = s.Inventory().ScopeRVToolsSource(ctx, "vc-1")
+		Expect(srvErrors.IsValidationError(err)).To(BeTrue())
+	},
+		Entry("from VM source metadata", `INSERT INTO about ("InstanceUuid") VALUES ('VC-2')`),
+		Entry("from a host", `INSERT INTO vhost ("VI SDK UUID", "Object ID", "Host") VALUES (' VC-2 ', 'host-b', 'b')`),
+	)
 
 	Context("Save", func() {
 		// Given inventory data with a vCenter ID

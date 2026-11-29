@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,34 @@ import (
 func TestMigrations(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Migrations Suite")
+}
+
+// collectionMigrationVersion resolves a collection migration's version from its
+// numbered up file, so adding or renumbering migrations does not break specs
+// that target a specific one.
+func collectionMigrationVersion(name string) int {
+	GinkgoHelper()
+
+	matches, err := filepath.Glob(filepath.Join("collection", "up", "*_"+name+".sql"))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(matches).To(HaveLen(1), "expected exactly one %q collection up migration", name)
+
+	version, err := strconv.Atoi(strings.SplitN(filepath.Base(matches[0]), "_", 2)[0])
+	Expect(err).NotTo(HaveOccurred())
+	return version
+}
+
+// collectionMigrationDownSQL reads a named collection migration's down SQL.
+func collectionMigrationDownSQL(name string) string {
+	GinkgoHelper()
+
+	matches, err := filepath.Glob(filepath.Join("collection", "down", "*_"+name+".sql"))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(matches).To(HaveLen(1), "expected exactly one %q collection down migration", name)
+
+	data, err := os.ReadFile(matches[0])
+	Expect(err).NotTo(HaveOccurred())
+	return string(data)
 }
 
 var _ = Describe("Application catalog migration", func() {
@@ -77,6 +106,10 @@ var _ = Describe("Migrations", func() {
 		var err error
 		tmpDir, err = os.MkdirTemp("", "migrations-test-*")
 		Expect(err).NotTo(HaveOccurred())
+		extension := os.Getenv("DUCKDB_TEST_EXTENSION")
+		if extension != "" {
+			Expect(os.Symlink(extension, filepath.Join(tmpDir, "sqlite_scanner.duckdb_extension"))).To(Succeed())
+		}
 
 		pool = store.NewPool(5 * time.Minute)
 
@@ -281,7 +314,7 @@ var _ = Describe("RDM backing collection migration", func() {
 
 var _ = DescribeTableSubtree("Network topology collection migration",
 	func(legacy bool) {
-		const networkTopologyVersion = 9
+		networkTopologyVersion := collectionMigrationVersion("network_topology")
 
 		var ctx context.Context
 		var db *sql.DB
@@ -297,7 +330,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			DeferCleanup(db.Close)
 			Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version >= ?`, networkTopologyVersion)
 			Expect(err).NotTo(HaveOccurred())
 
 			if legacy {
@@ -396,7 +429,9 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 
 		DescribeTable("restores the old table shape and records on downgrade", func(table, expected string) {
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
-			_, err := db.Exec(string(downSQL))
+			_, err := db.ExecContext(ctx, collectionMigrationDownSQL("host_storage_multipath"))
+			Expect(err).NotTo(HaveOccurred())
+			_, err = db.Exec(string(downSQL))
 			Expect(err).NotTo(HaveOccurred())
 
 			var record string
@@ -435,7 +470,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
 			_, err := db.Exec(string(downSQL))
 			Expect(err).NotTo(HaveOccurred())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version >= ?`, networkTopologyVersion)
 			Expect(err).NotTo(HaveOccurred())
 
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
@@ -608,5 +643,58 @@ var _ = Describe("Storage array identity collection migration", func() {
 		Expect(capacity).To(Equal(int64(2048)))
 		Expect(arrays.Valid).To(BeFalse())
 		Expect(containerID.Valid).To(BeFalse())
+	})
+})
+
+var _ = Describe("Host multipath collection migration", func() {
+	It("adds storage tables and ownership metadata without changing existing rows", func() {
+		ctx := context.Background()
+		version := collectionMigrationVersion("host_storage_multipath")
+		down := collectionMigrationDownSQL("host_storage_multipath")
+		db, err := sql.Open("duckdb", "")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+		Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+
+		_, err = db.ExecContext(ctx, down)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, `DELETE FROM collection_schema_migrations WHERE version >= ?`, version)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, `
+			INSERT INTO vhost ("Object ID", "Host") VALUES ('host-1', 'legacy-host');
+			INSERT INTO vhba ("Host ID", "Device") VALUES ('host-1', 'legacy-adapter');
+		`)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+
+		var empty int
+		Expect(db.QueryRowContext(ctx, `
+			SELECT (SELECT COUNT(*) FROM vhostmultipath)
+			     + (SELECT COUNT(*) FROM vhostpath)
+			     + (SELECT COUNT(*) FROM vhostnvme)
+		`).Scan(&empty)).To(Succeed())
+		Expect(empty).To(BeZero())
+		var adapter string
+		var owner sql.NullString
+		Expect(db.QueryRowContext(ctx, `SELECT "Device", rvtools_source_id FROM vhba WHERE "Host ID" = 'host-1'`).Scan(&adapter, &owner)).To(Succeed())
+		Expect(adapter).To(Equal("legacy-adapter"))
+		Expect(owner.Valid).To(BeFalse())
+
+		_, err = db.ExecContext(ctx, down)
+		Expect(err).NotTo(HaveOccurred())
+		var host string
+		Expect(db.QueryRowContext(ctx, `SELECT "Host" FROM vhost WHERE "Object ID" = 'host-1'`).Scan(&host)).To(Succeed())
+		Expect(host).To(Equal("legacy-host"))
+		Expect(db.QueryRowContext(ctx, `SELECT "Device" FROM vhba WHERE "Host ID" = 'host-1'`).Scan(&adapter)).To(Succeed())
+		Expect(adapter).To(Equal("legacy-adapter"))
+
+		var remaining int
+		Expect(db.QueryRowContext(ctx, `SELECT COUNT(*) FROM duckdb_tables() WHERE table_name IN ('vhostmultipath', 'vhostpath', 'vhostnvme')`).Scan(&remaining)).To(Succeed())
+		Expect(remaining).To(BeZero())
+		Expect(db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE column_name = 'rvtools_source_id'`).Scan(&remaining)).To(Succeed())
+		Expect(remaining).To(BeZero())
 	})
 })

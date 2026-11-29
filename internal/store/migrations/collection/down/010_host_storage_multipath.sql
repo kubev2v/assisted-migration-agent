@@ -1,0 +1,6 @@
+DROP TABLE IF EXISTS vhostpath;
+DROP TABLE IF EXISTS vhostnvme;
+DROP TABLE IF EXISTS vhostmultipath;
+
+ALTER TABLE IF EXISTS vhba DROP COLUMN IF EXISTS rvtools_source_id;
+ALTER TABLE IF EXISTS vhostscsi DROP COLUMN IF EXISTS rvtools_source_id;
