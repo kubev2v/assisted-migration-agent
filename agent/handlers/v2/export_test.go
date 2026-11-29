@@ -77,8 +77,10 @@ var _ = Describe("Collection storage export", func() {
 	},
 		Entry("default", "", http.StatusOK, []string{"overview.csv"}, false),
 		Entry("mixed and duplicate", "?scope=hbas,luns,hbas", http.StatusOK, []string{"hbas.csv", "luns.csv"}, false),
+		Entry("mixed and duplicate with host paths", "?scope=luns,multipath-paths,multipath-paths", http.StatusOK, []string{"luns.csv", "multipath-paths.csv"}, false),
 		Entry("invalid", "?scope=hbas,invalid", http.StatusBadRequest, nil, false),
 		Entry("all storage ZIP", "?scope=overview,disks,datastores,hbas,luns,hosts", http.StatusOK, []string{"overview.csv", "disks.csv", "datastores.csv", "hbas.csv", "luns.csv", "hosts.csv"}, false),
 		Entry("all storage workbook", "?scope=overview,disks,datastores,hbas,luns,hosts&format=xlsx", http.StatusOK, []string{"Overview", "Virtual Disks", "Datastores", "Host Storage Adapters", "Host Storage LUNs", "Hosts"}, true),
+		Entry("host storage topology workbook", "?scope=multipath-luns,multipath-paths,nvme-topology&format=xlsx", http.StatusOK, []string{"Multipath LUNs", "Multipath Paths", "NVMe Topology"}, true),
 	)
 })

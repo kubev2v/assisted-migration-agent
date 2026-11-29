@@ -1059,7 +1059,7 @@ type VmUtilizationDetails struct {
 
 // ExportCollectionParams defines parameters for ExportCollection.
 type ExportCollectionParams struct {
-	// Scope Comma-separated export scopes (e.g., "overview,vms,groups"). Defaults to "overview".
+	// Scope Comma-separated export scopes (e.g., "overview,multipath-luns,multipath-paths,nvme-topology"). Defaults to "overview".
 	Scope *string `form:"scope,omitempty" json:"scope,omitempty"`
 
 	// Format Output format: zip (CSV files in a ZIP archive) or xlsx (Excel workbook with one sheet per scope)

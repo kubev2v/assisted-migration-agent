@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/csv"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,6 +41,10 @@ func collectionMigrationVersion(name string) int {
 	return version
 }
 
+func collectionMigrationDownPath(name string) string {
+	return filepath.Join("collection", "down", fmt.Sprintf("%03d_%s.sql", collectionMigrationVersion(name), name))
+}
+
 var _ = Describe("Application catalog migration", func() {
 	It("preserves existing applications on upgrade", func() {
 		ctx := context.Background()
@@ -49,7 +54,6 @@ var _ = Describe("Application catalog migration", func() {
 
 		_, err = db.ExecContext(ctx, `
 			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
-			INSERT INTO collection_schema_migrations VALUES (1), (2);
 			CREATE TABLE vm_applications (
 				app_name VARCHAR NOT NULL, app_desc VARCHAR NOT NULL,
 				vm_id VARCHAR NOT NULL, vm_name VARCHAR NOT NULL,
@@ -61,7 +65,8 @@ var _ = Describe("Application catalog migration", func() {
 			CREATE TABLE dvport ("Port" VARCHAR);
 			CREATE TABLE vport ("Host" VARCHAR);
 			CREATE TABLE dvswitch ("Name" VARCHAR);
-		`)
+			INSERT INTO collection_schema_migrations SELECT version FROM range(?, ?) AS r(version);
+		`, collectionMigrationVersion("initial"), collectionMigrationVersion("application_catalog"))
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
@@ -93,6 +98,10 @@ var _ = Describe("Migrations", func() {
 		var err error
 		tmpDir, err = os.MkdirTemp("", "migrations-test-*")
 		Expect(err).NotTo(HaveOccurred())
+		extension := os.Getenv("DUCKDB_TEST_EXTENSION")
+		if extension != "" {
+			Expect(os.Symlink(extension, filepath.Join(tmpDir, "sqlite_scanner.duckdb_extension"))).To(Succeed())
+		}
 
 		pool = store.NewPool(5 * time.Minute)
 
@@ -171,7 +180,7 @@ var _ = Describe("Migrations", func() {
 				versions = append(versions, v)
 			}
 			Expect(rows.Err()).NotTo(HaveOccurred())
-			Expect(versions).To(ContainElement(1))
+			Expect(versions).NotTo(BeEmpty())
 
 			for i, v := range versions {
 				Expect(v).To(Equal(i + 1))
@@ -215,7 +224,10 @@ var _ = Describe("Migrations", func() {
 				versions = append(versions, v)
 			}
 			Expect(rows.Err()).NotTo(HaveOccurred())
-			Expect(versions).To(ContainElement(1))
+			Expect(versions).NotTo(BeEmpty())
+			for i, version := range versions {
+				Expect(version).To(Equal(i + 1))
+			}
 		})
 	})
 
@@ -246,14 +258,13 @@ var _ = Describe("RDM backing collection migration", func() {
 		Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
 
-		downSQL, err := os.ReadFile("collection/down/003_application_catalog.sql")
+		downSQL, err := os.ReadFile(collectionMigrationDownPath("application_catalog"))
 		Expect(err).NotTo(HaveOccurred())
 		_, err = db.ExecContext(ctx, string(downSQL))
 		Expect(err).NotTo(HaveOccurred())
 
 		By("migrating a legacy disk with no RDM backing columns")
 		_, err = db.ExecContext(ctx, `
-			DELETE FROM collection_schema_migrations WHERE version > 1;
 			ALTER TABLE vdisk DROP COLUMN "RDM Device Name";
 			ALTER TABLE vdisk DROP COLUMN "RDM Backing UUID";
 			ALTER TABLE vdisk DROP COLUMN "RDM Compatibility Mode";
@@ -263,7 +274,8 @@ var _ = Describe("RDM backing collection migration", func() {
 			INSERT INTO vinfo ("VM ID", "VM") VALUES ('vm-1', 'legacy-vm');
 			INSERT INTO vdisk ("VM ID", "Raw", "Capacity MiB", "Disk UUID", "RDM LUN UUID")
 			VALUES ('vm-1', true, 100, 'not-a-lun-uuid', 'lun-uuid-A');
-		`)
+			DELETE FROM collection_schema_migrations WHERE version > ?;
+		`, collectionMigrationVersion("initial"))
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
@@ -285,8 +297,8 @@ var _ = Describe("RDM backing collection migration", func() {
 
 		_, err = db.ExecContext(ctx, `
 			UPDATE vdisk SET "RDM Device Name" = 'collected-device-name';
-			DELETE FROM collection_schema_migrations WHERE version > 1;
-		`)
+			DELETE FROM collection_schema_migrations WHERE version > ?;
+		`, collectionMigrationVersion("initial"))
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
@@ -378,7 +390,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			`)
 			Expect(err).NotTo(HaveOccurred())
 
-			downSQL, err = os.ReadFile("collection/down/009_network_topology.sql")
+			downSQL, err = os.ReadFile(collectionMigrationDownPath("network_topology"))
 			Expect(err).NotTo(HaveOccurred())
 		})
 
@@ -509,13 +521,13 @@ var _ = Describe("Network topology upgrade before vport existed", func() {
 
 		_, err = db.ExecContext(ctx, `
 			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
-			INSERT INTO collection_schema_migrations SELECT version FROM range(1, 9) AS r(version);
 			CREATE TABLE vnetwork ("VM ID" VARCHAR);
 			CREATE TABLE dvport ("Port" VARCHAR);
 			CREATE TABLE dvswitch ("Name" VARCHAR);
 			CREATE TABLE vhost ("Object ID" VARCHAR);
 			INSERT INTO vhost VALUES ('host-1');
-		`)
+			INSERT INTO collection_schema_migrations SELECT version FROM range(?, ?) AS r(version);
+		`, collectionMigrationVersion("initial"), collectionMigrationVersion("network_topology"))
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
@@ -529,7 +541,7 @@ var _ = Describe("Network topology upgrade before vport existed", func() {
 		Expect(db.QueryRowContext(ctx, `SELECT "VI SDK UUID" FROM vhost WHERE "Object ID" = 'host-1'`).Scan(&source)).To(Succeed())
 		Expect(source.Valid).To(BeFalse())
 
-		downSQL, err := os.ReadFile("collection/down/009_network_topology.sql")
+		downSQL, err := os.ReadFile(collectionMigrationDownPath("network_topology"))
 		Expect(err).NotTo(HaveOccurred())
 		_, err = db.ExecContext(ctx, string(downSQL))
 		Expect(err).NotTo(HaveOccurred())
@@ -553,7 +565,7 @@ var _ = Describe("RDM LUN UUID collection migration", func() {
 		Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
 
-		downSQL, err := os.ReadFile("collection/down/003_application_catalog.sql")
+		downSQL, err := os.ReadFile(collectionMigrationDownPath("application_catalog"))
 		Expect(err).NotTo(HaveOccurred())
 
 		By("migrating a legacy disk with no LUN UUID column")
@@ -561,12 +573,12 @@ var _ = Describe("RDM LUN UUID collection migration", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		_, err = db.ExecContext(ctx, `
-			DELETE FROM collection_schema_migrations WHERE version > 1;
 			ALTER TABLE vdisk DROP COLUMN "RDM LUN UUID";
 			INSERT INTO vinfo ("VM ID", "VM") VALUES ('vm-1', 'legacy-vm');
 			INSERT INTO vdisk ("VM ID", "Raw", "Capacity MiB", "Disk UUID")
 			VALUES ('vm-1', true, 100, 'not-a-lun-uuid');
-		`)
+			DELETE FROM collection_schema_migrations WHERE version > ?;
+		`, collectionMigrationVersion("initial"))
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
@@ -584,8 +596,8 @@ var _ = Describe("RDM LUN UUID collection migration", func() {
 
 		_, err = db.ExecContext(ctx, `
 			UPDATE vdisk SET "RDM LUN UUID" = 'collected-lun-uuid';
-			DELETE FROM collection_schema_migrations WHERE version > 1;
-		`)
+			DELETE FROM collection_schema_migrations WHERE version > ?;
+		`, collectionMigrationVersion("initial"))
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
@@ -624,5 +636,92 @@ var _ = Describe("Storage array identity collection migration", func() {
 		Expect(capacity).To(Equal(int64(2048)))
 		Expect(arrays.Valid).To(BeFalse())
 		Expect(containerID.Valid).To(BeFalse())
+	})
+})
+
+var _ = Describe("Host multipath collection migration", func() {
+	It("creates empty storage tables for older collections", func() {
+		ctx := context.Background()
+		db, err := sql.Open("duckdb", "")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+		Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+
+		version := collectionMigrationVersion("host_storage_multipath")
+		_, err = db.ExecContext(ctx, `
+			DROP TABLE vhostpath;
+			DROP TABLE vhostnvme;
+			DROP TABLE vhostmultipath;
+			DELETE FROM collection_schema_migrations WHERE version >= ?;
+		`, version)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+		for _, table := range []string{"vhostmultipath", "vhostpath", "vhostnvme"} {
+			var count int
+			Expect(db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&count)).To(Succeed())
+			Expect(count).To(BeZero(), table)
+		}
+	})
+
+	It("preserves collected storage rows through offline rollback", func() {
+		ctx := context.Background()
+		dir := GinkgoT().TempDir()
+		main, err := sql.Open("duckdb", filepath.Join(dir, "agent.duckdb"))
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(main.Close)
+		Expect(migrations.RunMain(ctx, main)).To(Succeed())
+		Expect(main.Close()).To(Succeed())
+
+		path := filepath.Join(dir, "collection_100.duckdb")
+		db, err := sql.Open("duckdb", path)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+		Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
+		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+		version := collectionMigrationVersion("host_storage_multipath")
+		_, err = db.ExecContext(ctx, `
+			INSERT INTO vhostmultipath ("VI SDK UUID", "Host ID", "LUN ID", "Paths Reported")
+			VALUES ('vc-1', 'host-1', 'lun-1', true);
+			INSERT INTO vhostpath ("VI SDK UUID", "Host ID", "LUN ID", "Path ID", "Path Source")
+			VALUES ('vc-1', 'host-1', 'lun-1', 'path-1', 'vsphereMultipathInfo');
+			INSERT INTO vhostnvme ("VI SDK UUID", "Host ID", "Interface Key")
+			VALUES ('vc-1', 'host-1', 'nvme-1');
+			DELETE FROM collection_schema_migrations WHERE version >= ?;
+		`, version)
+		Expect(err).NotTo(HaveOccurred())
+		var startingVersion int
+		Expect(db.QueryRowContext(ctx, "SELECT MAX(version) FROM collection_schema_migrations").Scan(&startingVersion)).To(Succeed())
+		Expect(db.Close()).To(Succeed())
+
+		recovery, err := migrations.NewRecovery(dir)
+		Expect(err).NotTo(HaveOccurred())
+		request := migrations.Request{
+			Operation: "prepare", AttemptID: "multipath-upgrade",
+			PreviousImage:  "sha256:" + strings.Repeat("a", 64),
+			CandidateImage: "sha256:" + strings.Repeat("b", 64),
+		}
+		for _, operation := range []string{"prepare", "apply", "rollback", "verify"} {
+			request.Operation = operation
+			_, err = recovery.Run(ctx, request)
+			Expect(err).NotTo(HaveOccurred(), operation)
+		}
+
+		restored, err := sql.Open("duckdb", path)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(restored.Close)
+		var latestVersion int
+		Expect(restored.QueryRowContext(ctx, "SELECT MAX(version) FROM collection_schema_migrations").Scan(&latestVersion)).To(Succeed())
+		Expect(latestVersion).To(Equal(startingVersion))
+		for _, observation := range []struct{ query, expected string }{
+			{`SELECT "LUN ID" FROM vhostmultipath`, "lun-1"},
+			{`SELECT "Path ID" FROM vhostpath`, "path-1"},
+			{`SELECT "Interface Key" FROM vhostnvme`, "nvme-1"},
+		} {
+			var value string
+			Expect(restored.QueryRowContext(ctx, observation.query).Scan(&value)).To(Succeed())
+			Expect(value).To(Equal(observation.expected))
+		}
 	})
 })

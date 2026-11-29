@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"uuid"
@@ -39,6 +40,10 @@ var _ = Describe("InventoryService", func() {
 		var err error
 		tmpDir, err = os.MkdirTemp("", "inventory-test-*")
 		Expect(err).NotTo(HaveOccurred())
+		extension := os.Getenv("DUCKDB_TEST_EXTENSION")
+		if extension != "" {
+			Expect(os.Symlink(extension, filepath.Join(tmpDir, "sqlite_scanner.duckdb_extension"))).To(Succeed())
+		}
 
 		pool = store.NewPool(5 * time.Minute)
 		database, err := pool.NewDatabase("test", filepath.Join(tmpDir, "test.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
@@ -202,7 +207,7 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 	})
 
 	Context("DeleteVCenterInventory", func() {
-		vcenterOne := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+		vcenterOne := uuid.MustParse("aaaaaaaa-1111-1111-1111-111111111111")
 		vcenterTwo := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 
 		BeforeEach(func() {
@@ -229,6 +234,47 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 			err = st.Querier().QueryRowContext(ctx, `SELECT "VM ID" FROM vinfo`).Scan(&vmID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(vmID).To(Equal("vm-two"))
+		})
+
+		It("removes only the selected vCenter storage topology without deleting hosts", func() {
+			for _, source := range []struct{ id, name string }{
+				{strings.ToUpper(vcenterOne.String()), "removed"},
+				{vcenterTwo.String(), "retained"},
+			} {
+				_, err := st.Querier().ExecContext(ctx, `INSERT INTO vhost ("Object ID", "Host", "VI SDK UUID") VALUES ('host-1', ?, ?)`, source.name, source.id)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = st.Querier().ExecContext(ctx, `INSERT INTO vhostmultipath ("VI SDK UUID", "Host ID", "LUN ID", "Policy", "Paths Reported") VALUES (?, 'host-1', 'lun-1', ?, true)`, source.id, source.name+"-policy")
+				Expect(err).NotTo(HaveOccurred())
+				_, err = st.Querier().ExecContext(ctx, `INSERT INTO vhostpath ("VI SDK UUID", "Host ID", "LUN ID", "Path ID", "Path Source", "Path Key") VALUES (?, 'host-1', 'lun-1', 'path-1', 'vsphereMultipathInfo', ?)`, source.id, source.name+"-path")
+				Expect(err).NotTo(HaveOccurred())
+				_, err = st.Querier().ExecContext(ctx, `INSERT INTO vhostnvme ("VI SDK UUID", "Host ID", "Interface Key") VALUES (?, 'host-1', ?)`, source.id, source.name+"-nvme")
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			Expect(srv.DeleteVCenterInventory(ctx, vcenterOne)).To(Succeed())
+
+			for _, table := range []string{"vhostmultipath", "vhostpath", "vhostnvme"} {
+				var count int
+				var source string
+				query := `SELECT COUNT(*), COALESCE(MIN("VI SDK UUID"), '') FROM ` + table
+				Expect(st.Querier().QueryRowContext(ctx, query).Scan(&count, &source)).To(Succeed())
+				Expect(count).To(Equal(1), table)
+				Expect(source).To(Equal(vcenterTwo.String()), table)
+			}
+
+			var hostSources []any
+			err := st.Querier().QueryRowContext(ctx, `SELECT list("VI SDK UUID") FROM vhost`).Scan(&hostSources)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(hostSources).To(ConsistOf(strings.ToUpper(vcenterOne.String()), vcenterTwo.String()))
+
+			rebuilt, err := srv.GetInventory(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(rebuilt.Data)).To(ContainSubstring("retained-policy"))
+			Expect(string(rebuilt.Data)).To(ContainSubstring("retained-path"))
+			Expect(string(rebuilt.Data)).To(ContainSubstring("retained-nvme"))
+			Expect(string(rebuilt.Data)).NotTo(ContainSubstring("removed-policy"))
+			Expect(string(rebuilt.Data)).NotTo(ContainSubstring("removed-path"))
+			Expect(string(rebuilt.Data)).NotTo(ContainSubstring("removed-nvme"))
 		})
 
 		It("rebuilds the main inventory from the remaining VMs", func() {

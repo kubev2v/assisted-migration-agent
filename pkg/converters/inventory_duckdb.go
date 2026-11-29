@@ -288,10 +288,13 @@ func infraFromDuckDB(i *inventory.InfraData) api.Infra {
 					adapterDevices := append([]string(nil), storageLun.AdapterDevices...)
 					lun.AdapterDevices = &adapterDevices
 				}
+				lun.Multipath = multipathFromDuckDB(storageLun.Multipath)
 				luns = append(luns, lun)
 			}
 			host.StorageLuns = &luns
 		}
+		host.VcenterId = optionalString(h.SourceID)
+		host.NvmeTopology = nvmeTopologyFromDuckDB(h.NvmeTopology)
 		hosts = append(hosts, host)
 	}
 
@@ -396,6 +399,105 @@ func infraFromDuckDB(i *inventory.InfraData) api.Infra {
 	}
 
 	return infra
+}
+
+func multipathFromDuckDB(m *inventory.HostStorageMultipath) *api.HostStorageMultipath {
+	if m == nil {
+		return nil
+	}
+
+	result := &api.HostStorageMultipath{
+		LogicalUnitId:          optionalString(m.LogicalUnitID),
+		LogicalUnitKey:         optionalString(m.LogicalUnitKey),
+		Policy:                 optionalString(m.Policy),
+		PreferredPath:          optionalString(m.PreferredPath),
+		StorageArrayTypePolicy: optionalString(m.StorageArrayTypePolicy),
+		PathSource:             optionalString(m.PathSource),
+	}
+	if m.Paths == nil {
+		return result
+	}
+
+	paths := make([]api.HostStoragePath, 0, len(m.Paths))
+	for _, p := range m.Paths {
+		path := api.HostStoragePath{
+			Key:           optionalString(p.Key),
+			Name:          optionalString(p.Name),
+			LunRef:        optionalString(p.LUNRef),
+			AdapterKey:    optionalString(p.AdapterKey),
+			AdapterDevice: optionalString(p.AdapterDevice),
+			State:         optionalString(p.State),
+			SystemState:   optionalString(p.SystemState),
+			LegacyState:   optionalString(p.LegacyState),
+			IsWorkingPath: p.IsWorkingPath,
+		}
+		if p.Slot > 0 {
+			path.Slot = &p.Slot
+		}
+		target := p.TargetTransport
+		if target != nil {
+			// The published inventory is also uploaded to Planner. IP addresses,
+			// initiator/target names and MACs stay in the collection database.
+			path.TargetTransport = &api.HostStorageTarget{
+				Type:     optionalString(target.Type),
+				Protocol: optionalString(target.Protocol),
+				NodeWwn:  optionalString(target.NodeWWN),
+				PortWwn:  optionalString(target.PortWWN),
+				VlanId:   target.VLANID,
+			}
+		}
+		paths = append(paths, path)
+	}
+	count := len(paths)
+	result.Paths = &paths
+	result.ReportedPathCount = &count
+	return result
+}
+
+func nvmeTopologyFromDuckDB(interfaces []inventory.HostNvmeInterface) *[]api.HostNvmeInterface {
+	if len(interfaces) == 0 {
+		return nil
+	}
+
+	result := make([]api.HostNvmeInterface, 0, len(interfaces))
+	for _, iface := range interfaces {
+		mapped := api.HostNvmeInterface{
+			Key:        optionalString(iface.Key),
+			AdapterKey: optionalString(iface.AdapterKey),
+		}
+		if iface.ConnectedControllers != nil {
+			controllers := make([]api.HostNvmeController, 0, len(iface.ConnectedControllers))
+			for _, c := range iface.ConnectedControllers {
+				controller := api.HostNvmeController{
+					Key:              optionalString(c.Key),
+					Name:             optionalString(c.Name),
+					AdapterKey:       optionalString(c.AdapterKey),
+					ControllerNumber: &c.ControllerNumber,
+					TransportType:    optionalString(c.TransportType),
+					VendorId:         optionalString(c.VendorID),
+					Model:            optionalString(c.Model),
+					FirmwareVersion:  optionalString(c.FirmwareVersion),
+				}
+				if c.Namespaces != nil {
+					namespaces := make([]api.HostNvmeNamespace, 0, len(c.Namespaces))
+					for _, n := range c.Namespaces {
+						namespaces = append(namespaces, api.HostNvmeNamespace{
+							Key:              optionalString(n.Key),
+							Name:             optionalString(n.Name),
+							Id:               &n.ID,
+							BlockSize:        &n.BlockSize,
+							CapacityInBlocks: &n.CapacityInBlocks,
+						})
+					}
+					controller.Namespaces = &namespaces
+				}
+				controllers = append(controllers, controller)
+			}
+			mapped.ConnectedControllers = &controllers
+		}
+		result = append(result, mapped)
+	}
+	return &result
 }
 
 // anonymizeNFSDatastore redacts NFS datastore identifiers that carry a server

@@ -5,12 +5,21 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
+)
+
+const (
+	hostStorageOwnerSource = `LOWER(TRIM("VI SDK UUID"))`
+	hostMultipathTable     = "vhostmultipath"
+	hostPathTable          = "vhostpath"
+	hostNVMeTable          = "vhostnvme"
 )
 
 type InventoryStore struct {
@@ -123,6 +132,24 @@ func (s *InventoryStore) Delete(ctx context.Context, filter sq.Sqlizer) error {
 		return err
 	}
 
+	return nil
+}
+
+// DeleteHostStorage removes multipath and NVMe observations for a vCenter.
+func (s *InventoryStore) DeleteHostStorage(ctx context.Context, vcenterID string) error {
+	source := strings.ToLower(strings.TrimSpace(vcenterID))
+	for _, table := range []string{hostPathTable, hostMultipathTable, hostNVMeTable} {
+		scope := sq.Eq{hostStorageOwnerSource: source}
+		query, args, err := sq.Delete(table).Where(scope).ToSql()
+		if err != nil {
+			return err
+		}
+
+		_, err = s.db.ExecContext(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("deleting inventory rows from %s: %w", table, err)
+		}
+	}
 	return nil
 }
 
