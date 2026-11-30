@@ -529,7 +529,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ApplianceListResponse'
+                $ref: '#/components/schemas/ApplianceEvidenceListResponse'
         '404':
           description: No collections or group not found
         '500':
@@ -916,7 +916,36 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ApplianceListResponse'
+                $ref: '#/components/schemas/ApplianceEvidenceListResponse'
+        '404':
+          description: Collection not found
+        '500':
+          description: Internal server error
+    post:
+      tags: [Appliances]
+      summary: Start appliances detection
+      operationId: detectAppliances
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplianceDetectionRequest'
+      responses:
+        '200':
+          description: Appliance detection result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplianceDetectionResponse'
+        '400':
+          description: Rules are missing
         '404':
           description: Collection not found
         '500':
@@ -2875,24 +2904,37 @@ components:
           description: VM name
 
     # ── Appliances ──────────────────────────────────────────────────────
-    ApplianceListResponse:
+    ApplianceEvidenceListResponse:
+      type: array
+      items:
+        $ref: '#/components/schemas/ApplianceEvidence'
+
+    ApplianceDetectionResponse:
       type: object
       required:
-        - appliances
+        - detected
+        - undetectedVmCount
+        - undetectedVms
       properties:
-        appliances:
+        detected:
+          $ref: '#/components/schemas/ApplianceEvidenceListResponse'
+        undetectedVmCount:
+          type: integer
+          minimum: 0
+          description: Number of VMs for which no rule produced a detection
+        undetectedVms:
           type: array
           items:
-            $ref: '#/components/schemas/Appliance'
+            $ref: '#/components/schemas/VirtualMachineIdentity'
 
-    Appliance:
+    ApplianceEvidence:
       type: object
       required:
         - name
         - vendor
         - version
         - vmCount
-        - confidence
+        - ruleConfidence
         - vms
       properties:
         name:
@@ -2904,17 +2946,39 @@ components:
         version:
           type: string
           description: Appliance product version; defaults to empty when not reported
-        confidence:
+        ruleConfidence:
           type: integer
           minimum: 0
-          maximum: 100
+          maximum: 3
+          description: >
+            Rule confidence cap: 0 none, 1 low, 2 medium, 3 high.
         vmCount:
           type: integer
           description: Number of VMs running this appliance
         vms:
           type: array
           items:
-            $ref: '#/components/schemas/VirtualMachineIdentity'
+            $ref: '#/components/schemas/ApplianceVM'
+
+    ApplianceVM:
+      type: object
+      required:
+        - id
+        - name
+        - computedConfidence
+      properties:
+        id:
+          type: string
+          description: VM ID
+        name:
+          type: string
+          description: VM name
+        computedConfidence:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: >
+            Detection confidence for this VM: 1 low, 2 medium, 3 high.
 
     VirtualMachineIdentity:
       type: object
@@ -3661,10 +3725,10 @@ components:
         - name
         - vendor
         - category
-        - osv_verdict
-        - max_confidence
+        - osvVerdict
+        - confidence
         - kind
-        - min_matched
+        - minMatched
         - conditions
       properties:
         id:
@@ -3679,7 +3743,7 @@ components:
         category:
           type: string
           description: Appliance category
-        osv_verdict:
+        osvVerdict:
           type: string
           enum:
             - blocked
@@ -3687,7 +3751,7 @@ components:
             - supported
             - unknown
           description: OSV migration verdict
-        max_confidence:
+        confidence:
           type: string
           enum:
             - high
@@ -3700,7 +3764,7 @@ components:
             - default
             - custom
           description: Kind of rules either default or custom
-        min_matched:
+        minMatched:
           type: integer
           x-go-type: json.Number
           description: Number of conditions that must match before the rule fires
@@ -3716,9 +3780,9 @@ components:
         - name
         - vendor
         - category
-        - osv_verdict
-        - max_confidence
-        - min_matched
+        - osvVerdict
+        - confidence
+        - minMatched
         - conditions
       properties:
         name:
@@ -3739,7 +3803,7 @@ components:
           maxLength: 200
           x-oapi-codegen-extra-tags:
             binding: "required,min=1,max=200"
-        osv_verdict:
+        osvVerdict:
           type: string
           enum:
             - blocked
@@ -3748,7 +3812,7 @@ components:
             - unknown
           x-oapi-codegen-extra-tags:
             binding: "required,oneof=blocked conditional supported unknown"
-        max_confidence:
+        confidence:
           type: string
           enum:
             - high
@@ -3756,7 +3820,7 @@ components:
             - low
           x-oapi-codegen-extra-tags:
             binding: "required,oneof=high medium low"
-        min_matched:
+        minMatched:
           type: integer
           x-go-type: json.Number
           x-oapi-codegen-extra-tags:
@@ -3776,7 +3840,7 @@ components:
         One condition. Either a filter expression over VM attributes or a call to
         a registered predicate function carrying its own payload. Exactly one of
         expression or function must be set. Condition names must be unique within
-        a rule, and min_matched may not exceed the number of conditions.
+        a rule, and minMatched may not exceed the number of conditions.
       required:
         - name
       properties:
@@ -3813,7 +3877,7 @@ components:
           description: >
             Predicate name. disk_geometry is the only one defined; any other
             name is rejected.
-        disk_geometry:
+        diskGeometry:
           $ref: '#/components/schemas/DiskGeometryCondition'
 
     DiskGeometryCondition:
@@ -3821,7 +3885,7 @@ components:
       required:
         - disks
         - mode
-        - tolerance_mib
+        - toleranceMib
       properties:
         disks:
           type: array
@@ -3837,7 +3901,7 @@ components:
             - superset
           x-oapi-codegen-extra-tags:
             binding: "required,oneof=exact superset"
-        tolerance_mib:
+        toleranceMib:
           type: integer
           x-go-type: json.Number
           x-oapi-codegen-extra-tags:
@@ -3845,6 +3909,20 @@ components:
           description: >
             Largest difference in MiB allowed between a required disk size and
             the size of a VM disk. Zero requires the sizes to match exactly.
+    
+    ApplianceDetectionRequest:
+      type: object
+      required:
+        - filterExpression
+      properties:
+        filterExpression:
+          type: string
+          minLength: 1
+          x-oapi-codegen-extra-tags:
+            binding: "required,min=1"
+          description: >
+            Filter expression selecting VMs for detection.
+            Required when a request body is provided; omit the body to detect all VMs.
 
     # ── Complexity Estimation ──────────────────────────────────────────
     MigrationComplexityRequest:

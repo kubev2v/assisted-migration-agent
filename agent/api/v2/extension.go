@@ -1,11 +1,13 @@
 package v2
 
 import (
+	"cmp"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -821,27 +823,91 @@ func NewApplicationList(apps []models.ApplicationOverview) []ApplicationOverview
 	return apiApps
 }
 
-func NewApplianceList(appliances []models.Appliance) []Appliance {
-	apiAppliances := make([]Appliance, 0, len(appliances))
+func NewApplianceList(appliances []models.Appliance) ApplianceEvidenceListResponse {
+	apiAppliances := make(ApplianceEvidenceListResponse, 0, len(appliances))
 
 	for _, appliance := range appliances {
-		vms := make([]VirtualMachineIdentity, 0, len(appliance.VirtualMachines))
+		vms := make([]ApplianceVM, 0, len(appliance.VirtualMachines))
 
-		for id, name := range appliance.VirtualMachines {
-			vms = append(vms, VirtualMachineIdentity{Id: id, Name: name})
+		for id, vm := range appliance.VirtualMachines {
+			vms = append(vms, ApplianceVM{Id: id, Name: vm.Name, ComputedConfidence: int(vm.Confidence)})
 		}
 
-		apiAppliances = append(apiAppliances, Appliance{
-			Name:       appliance.Name,
-			Vendor:     appliance.Vendor,
-			Version:    appliance.Version,
-			Confidence: appliance.Confidence,
-			VmCount:    len(vms),
-			Vms:        vms,
+		slices.SortFunc(vms, func(a, b ApplianceVM) int {
+			return cmp.Compare(a.Id, b.Id)
+		})
+
+		apiAppliances = append(apiAppliances, ApplianceEvidence{
+			Name:           appliance.Name,
+			Vendor:         appliance.Vendor,
+			Version:        appliance.Version,
+			RuleConfidence: int(appliance.Confidence),
+			VmCount:        len(vms),
+			Vms:            vms,
 		})
 	}
 
 	return apiAppliances
+}
+
+// NewApplianceDetectionResponse groups detection results by rule name. Each
+// detected rule becomes an appliance whose VMs keep their own confidence. A VM
+// is undetected when no rule classified it.
+func NewApplianceDetectionResponse(detected, notDetected []models.DetectionResult) ApplianceDetectionResponse {
+	appliancesByName := make(map[string]models.Appliance, len(detected))
+	detectedVMIDs := make(map[string]struct{}, len(detected))
+
+	for _, result := range detected {
+		detectedVMIDs[result.VirtualMachineID] = struct{}{}
+
+		appliance, found := appliancesByName[result.RuleName]
+		if !found {
+			appliance = models.Appliance{
+				Name:            result.RuleName,
+				Vendor:          result.RuleVendor,
+				Confidence:      result.RuleConfidence,
+				VirtualMachines: models.VirtualMachinesIdentites{},
+			}
+		}
+
+		appliance.VirtualMachines[result.VirtualMachineID] = models.ApplianceVM{
+			Name:       result.VirtualMachineName,
+			Confidence: result.Confidence,
+		}
+
+		appliancesByName[result.RuleName] = appliance
+	}
+
+	appliances := make([]models.Appliance, 0, len(appliancesByName))
+	for _, appliance := range appliancesByName {
+		appliances = append(appliances, appliance)
+	}
+
+	undetected := make([]VirtualMachineIdentity, 0)
+	seenUndetected := make(map[string]struct{}, len(notDetected))
+
+	for _, result := range notDetected {
+		if _, detected := detectedVMIDs[result.VirtualMachineID]; detected {
+			continue
+		}
+
+		if _, seen := seenUndetected[result.VirtualMachineID]; seen {
+			continue
+		}
+
+		seenUndetected[result.VirtualMachineID] = struct{}{}
+		undetected = append(undetected, VirtualMachineIdentity{Id: result.VirtualMachineID, Name: result.VirtualMachineName})
+	}
+
+	slices.SortFunc(undetected, func(a, b VirtualMachineIdentity) int {
+		return cmp.Compare(a.Id, b.Id)
+	})
+
+	return ApplianceDetectionResponse{
+		Detected:          NewApplianceList(appliances),
+		UndetectedVmCount: len(undetected),
+		UndetectedVms:     undetected,
+	}
 }
 
 // NewApplianceRuleFromModel converts a stored rule into its API shape. The rule
@@ -868,12 +934,12 @@ func NewApplianceRuleFromModel(rule models.Rule) (ApplianceRule, error) {
 		osvVerdict = ApplianceRuleOsvVerdictSupported
 	}
 
-	maxConfidence := ApplianceRuleMaxConfidenceLow
+	confidence := ApplianceRuleConfidenceLow
 	switch rule.Confidence {
 	case models.ConfidenceHighLevel:
-		maxConfidence = ApplianceRuleMaxConfidenceHigh
+		confidence = ApplianceRuleConfidenceHigh
 	case models.ConfidenceMediumLevel:
-		maxConfidence = ApplianceRuleMaxConfidenceMedium
+		confidence = ApplianceRuleConfidenceMedium
 	}
 
 	conditions := make([]ApplianceRuleCondition, 0, len(rule.Conditions))
@@ -911,15 +977,15 @@ func NewApplianceRuleFromModel(rule models.Rule) (ApplianceRule, error) {
 	}
 
 	return ApplianceRule{
-		Id:            &id,
-		Name:          rule.Name,
-		Vendor:        rule.Vendor,
-		Category:      rule.Category,
-		Kind:          kind,
-		OsvVerdict:    osvVerdict,
-		MaxConfidence: maxConfidence,
-		MinMatched:    json.Number(strconv.Itoa(rule.MinMatches)),
-		Conditions:    conditions,
+		Id:         &id,
+		Name:       rule.Name,
+		Vendor:     rule.Vendor,
+		Category:   rule.Category,
+		Kind:       kind,
+		OsvVerdict: osvVerdict,
+		Confidence: confidence,
+		MinMatched: json.Number(strconv.Itoa(rule.MinMatches)),
+		Conditions: conditions,
 	}, nil
 }
 
@@ -929,7 +995,7 @@ func NewApplianceRuleFromModel(rule models.Rule) (ApplianceRule, error) {
 func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 	minMatched, err := req.MinMatched.Int64()
 	if err != nil {
-		return models.Rule{}, fmt.Errorf("min_matched must be an integer, got %q", req.MinMatched)
+		return models.Rule{}, fmt.Errorf("minMatched must be an integer, got %q", req.MinMatched)
 	}
 
 	osvVerdict := models.OsvBlocked
@@ -942,12 +1008,12 @@ func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 		osvVerdict = models.OsvUnknown
 	}
 
-	maxConfidence := models.ConfidenceLowerLevel
-	switch req.MaxConfidence {
-	case ApplianceRuleRequestMaxConfidenceHigh:
-		maxConfidence = models.ConfidenceHighLevel
-	case ApplianceRuleRequestMaxConfidenceMedium:
-		maxConfidence = models.ConfidenceMediumLevel
+	confidence := models.ConfidenceLowerLevel
+	switch req.Confidence {
+	case ApplianceRuleRequestConfidenceHigh:
+		confidence = models.ConfidenceHighLevel
+	case ApplianceRuleRequestConfidenceMedium:
+		confidence = models.ConfidenceMediumLevel
 	}
 
 	conditions := make([]any, 0, len(req.Conditions))
@@ -975,7 +1041,7 @@ func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 
 				tolerance, err := geometry.ToleranceMib.Int64()
 				if err != nil {
-					return models.Rule{}, fmt.Errorf("tolerance_mib must be an integer, got %q", geometry.ToleranceMib)
+					return models.Rule{}, fmt.Errorf("toleranceMib must be an integer, got %q", geometry.ToleranceMib)
 				}
 
 				input.Function.DiskGeometry = &models.DiskGeometry{
@@ -993,8 +1059,9 @@ func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 		Name:       req.Name,
 		Vendor:     req.Vendor,
 		Category:   req.Category,
+		RuleKind:   models.CustomRule,
 		OsvVerdict: osvVerdict,
-		Confidence: maxConfidence,
+		Confidence: confidence,
 		MinMatches: int(minMatched),
 		Conditions: conditions,
 	}, nil

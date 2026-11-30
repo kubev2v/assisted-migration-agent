@@ -29,17 +29,17 @@ const (
 	AgentStatusModeDisconnected AgentStatusMode = "disconnected"
 )
 
+// Defines values for ApplianceRuleConfidence.
+const (
+	ApplianceRuleConfidenceHigh   ApplianceRuleConfidence = "high"
+	ApplianceRuleConfidenceLow    ApplianceRuleConfidence = "low"
+	ApplianceRuleConfidenceMedium ApplianceRuleConfidence = "medium"
+)
+
 // Defines values for ApplianceRuleKind.
 const (
 	Custom  ApplianceRuleKind = "custom"
 	Default ApplianceRuleKind = "default"
-)
-
-// Defines values for ApplianceRuleMaxConfidence.
-const (
-	ApplianceRuleMaxConfidenceHigh   ApplianceRuleMaxConfidence = "high"
-	ApplianceRuleMaxConfidenceLow    ApplianceRuleMaxConfidence = "low"
-	ApplianceRuleMaxConfidenceMedium ApplianceRuleMaxConfidence = "medium"
 )
 
 // Defines values for ApplianceRuleOsvVerdict.
@@ -50,11 +50,11 @@ const (
 	ApplianceRuleOsvVerdictUnknown     ApplianceRuleOsvVerdict = "unknown"
 )
 
-// Defines values for ApplianceRuleRequestMaxConfidence.
+// Defines values for ApplianceRuleRequestConfidence.
 const (
-	ApplianceRuleRequestMaxConfidenceHigh   ApplianceRuleRequestMaxConfidence = "high"
-	ApplianceRuleRequestMaxConfidenceLow    ApplianceRuleRequestMaxConfidence = "low"
-	ApplianceRuleRequestMaxConfidenceMedium ApplianceRuleRequestMaxConfidence = "medium"
+	ApplianceRuleRequestConfidenceHigh   ApplianceRuleRequestConfidence = "high"
+	ApplianceRuleRequestConfidenceLow    ApplianceRuleRequestConfidence = "low"
+	ApplianceRuleRequestConfidenceMedium ApplianceRuleRequestConfidence = "medium"
 )
 
 // Defines values for ApplianceRuleRequestOsvVerdict.
@@ -206,12 +206,28 @@ type AgentStatusConsoleConnectionStatus string
 // AgentStatusMode Target mode for the agent
 type AgentStatusMode string
 
-// Appliance defines model for Appliance.
-type Appliance struct {
-	Confidence int `json:"confidence"`
+// ApplianceDetectionRequest defines model for ApplianceDetectionRequest.
+type ApplianceDetectionRequest struct {
+	// FilterExpression Filter expression selecting VMs for detection. Required when a request body is provided; omit the body to detect all VMs.
+	FilterExpression string `binding:"required,min=1" json:"filterExpression"`
+}
 
+// ApplianceDetectionResponse defines model for ApplianceDetectionResponse.
+type ApplianceDetectionResponse struct {
+	Detected ApplianceEvidenceListResponse `json:"detected"`
+
+	// UndetectedVmCount Number of VMs for which no rule produced a detection
+	UndetectedVmCount int                      `json:"undetectedVmCount"`
+	UndetectedVms     []VirtualMachineIdentity `json:"undetectedVms"`
+}
+
+// ApplianceEvidence defines model for ApplianceEvidence.
+type ApplianceEvidence struct {
 	// Name Appliance product name
 	Name string `json:"name"`
+
+	// RuleConfidence Rule confidence cap: 0 none, 1 low, 2 medium, 3 high.
+	RuleConfidence int `json:"ruleConfidence"`
 
 	// Vendor Appliance vendor; defaults to Unknown when not reported
 	Vendor string `json:"vendor"`
@@ -220,14 +236,12 @@ type Appliance struct {
 	Version string `json:"version"`
 
 	// VmCount Number of VMs running this appliance
-	VmCount int                      `json:"vmCount"`
-	Vms     []VirtualMachineIdentity `json:"vms"`
+	VmCount int           `json:"vmCount"`
+	Vms     []ApplianceVM `json:"vms"`
 }
 
-// ApplianceListResponse defines model for ApplianceListResponse.
-type ApplianceListResponse struct {
-	Appliances []Appliance `json:"appliances"`
-}
+// ApplianceEvidenceListResponse defines model for ApplianceEvidenceListResponse.
+type ApplianceEvidenceListResponse = []ApplianceEvidence
 
 // ApplianceRule defines model for ApplianceRule.
 type ApplianceRule struct {
@@ -235,38 +249,38 @@ type ApplianceRule struct {
 	Category   string                   `json:"category"`
 	Conditions []ApplianceRuleCondition `json:"conditions"`
 
+	// Confidence Confidence ceiling for this rule
+	Confidence ApplianceRuleConfidence `json:"confidence"`
+
 	// Id Rule ID
 	Id *string `json:"id,omitempty"`
 
 	// Kind Kind of rules either default or custom
 	Kind ApplianceRuleKind `json:"kind"`
 
-	// MaxConfidence Confidence ceiling for this rule
-	MaxConfidence ApplianceRuleMaxConfidence `json:"max_confidence"`
-
 	// MinMatched Number of conditions that must match before the rule fires
-	MinMatched json.Number `json:"min_matched"`
+	MinMatched json.Number `json:"minMatched"`
 
 	// Name Appliance product name
 	Name string `json:"name"`
 
 	// OsvVerdict OSV migration verdict
-	OsvVerdict ApplianceRuleOsvVerdict `json:"osv_verdict"`
+	OsvVerdict ApplianceRuleOsvVerdict `json:"osvVerdict"`
 
 	// Vendor Appliance vendor
 	Vendor string `json:"vendor"`
 }
 
+// ApplianceRuleConfidence Confidence ceiling for this rule
+type ApplianceRuleConfidence string
+
 // ApplianceRuleKind Kind of rules either default or custom
 type ApplianceRuleKind string
-
-// ApplianceRuleMaxConfidence Confidence ceiling for this rule
-type ApplianceRuleMaxConfidence string
 
 // ApplianceRuleOsvVerdict OSV migration verdict
 type ApplianceRuleOsvVerdict string
 
-// ApplianceRuleCondition One condition. Either a filter expression over VM attributes or a call to a registered predicate function carrying its own payload. Exactly one of expression or function must be set. Condition names must be unique within a rule, and min_matched may not exceed the number of conditions.
+// ApplianceRuleCondition One condition. Either a filter expression over VM attributes or a call to a registered predicate function carrying its own payload. Exactly one of expression or function must be set. Condition names must be unique within a rule, and minMatched may not exceed the number of conditions.
 type ApplianceRuleCondition struct {
 	// Expression Filter DSL expression over the VM attributes appliance rules can match on, e.g. Name ~ /^ORA-/ or NICCount > 3.
 	Expression *string `binding:"required_without=Function,excluded_with=Function" json:"expression,omitempty"`
@@ -280,7 +294,7 @@ type ApplianceRuleCondition struct {
 
 // ApplianceRuleFunction A registered predicate selected by name. Exactly one payload field, the one matching name, must be set; the payload is validated server-side against the predicate the name resolves to.
 type ApplianceRuleFunction struct {
-	DiskGeometry *DiskGeometryCondition `json:"disk_geometry,omitempty"`
+	DiskGeometry *DiskGeometryCondition `json:"diskGeometry,omitempty"`
 
 	// Name Predicate name. disk_geometry is the only one defined; any other name is rejected.
 	Name string `json:"name"`
@@ -293,20 +307,32 @@ type ApplianceRuleListResponse struct {
 
 // ApplianceRuleRequest defines model for ApplianceRuleRequest.
 type ApplianceRuleRequest struct {
-	Category      string                            `binding:"required,min=1,max=200" json:"category"`
-	Conditions    []ApplianceRuleCondition          `binding:"required,min=1,dive" json:"conditions"`
-	MaxConfidence ApplianceRuleRequestMaxConfidence `binding:"required,oneof=high medium low" json:"max_confidence"`
-	MinMatched    json.Number                       `binding:"required" json:"min_matched"`
-	Name          string                            `binding:"required,min=1,max=200" json:"name"`
-	OsvVerdict    ApplianceRuleRequestOsvVerdict    `binding:"required,oneof=blocked conditional supported unknown" json:"osv_verdict"`
-	Vendor        string                            `binding:"required,min=1,max=200" json:"vendor"`
+	Category   string                         `binding:"required,min=1,max=200" json:"category"`
+	Conditions []ApplianceRuleCondition       `binding:"required,min=1,dive" json:"conditions"`
+	Confidence ApplianceRuleRequestConfidence `binding:"required,oneof=high medium low" json:"confidence"`
+	MinMatched json.Number                    `binding:"required" json:"minMatched"`
+	Name       string                         `binding:"required,min=1,max=200" json:"name"`
+	OsvVerdict ApplianceRuleRequestOsvVerdict `binding:"required,oneof=blocked conditional supported unknown" json:"osvVerdict"`
+	Vendor     string                         `binding:"required,min=1,max=200" json:"vendor"`
 }
 
-// ApplianceRuleRequestMaxConfidence defines model for ApplianceRuleRequest.MaxConfidence.
-type ApplianceRuleRequestMaxConfidence string
+// ApplianceRuleRequestConfidence defines model for ApplianceRuleRequest.Confidence.
+type ApplianceRuleRequestConfidence string
 
 // ApplianceRuleRequestOsvVerdict defines model for ApplianceRuleRequest.OsvVerdict.
 type ApplianceRuleRequestOsvVerdict string
+
+// ApplianceVM defines model for ApplianceVM.
+type ApplianceVM struct {
+	// ComputedConfidence Detection confidence for this VM: 1 low, 2 medium, 3 high.
+	ComputedConfidence int `json:"computedConfidence"`
+
+	// Id VM ID
+	Id string `json:"id"`
+
+	// Name VM name
+	Name string `json:"name"`
+}
 
 // ApplicationListResponse defines model for ApplicationListResponse.
 type ApplicationListResponse struct {
@@ -577,7 +603,7 @@ type DiskGeometryCondition struct {
 	Mode  DiskGeometryConditionMode `binding:"required,oneof=exact superset" json:"mode"`
 
 	// ToleranceMib Largest difference in MiB allowed between a required disk size and the size of a VM disk. Zero requires the sizes to match exactly.
-	ToleranceMib json.Number `binding:"required" json:"tolerance_mib"`
+	ToleranceMib json.Number `binding:"required" json:"toleranceMib"`
 }
 
 // DiskGeometryConditionMode defines model for DiskGeometryCondition.Mode.
@@ -1624,6 +1650,9 @@ type CreateApplianceRuleJSONRequestBody = ApplianceRuleRequest
 
 // UpdateApplianceRuleJSONRequestBody defines body for UpdateApplianceRule for application/json ContentType.
 type UpdateApplianceRuleJSONRequestBody = ApplianceRuleRequest
+
+// DetectAppliancesJSONRequestBody defines body for DetectAppliances for application/json ContentType.
+type DetectAppliancesJSONRequestBody = ApplianceDetectionRequest
 
 // CalculateMigrationComplexityJSONRequestBody defines body for CalculateMigrationComplexity for application/json ContentType.
 type CalculateMigrationComplexityJSONRequestBody = MigrationComplexityRequest

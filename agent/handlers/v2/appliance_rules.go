@@ -194,7 +194,7 @@ func (h *Handler) DeleteApplianceRule(c *gin.Context, ruleId string) {
 // validateApplianceRuleRequest checks the request against the rules the API can
 // express: no blank text, unique condition names, a parseable expression, a disk
 // geometry payload with whole numbers and a non negative tolerance, and a
-// min_matched inside the condition count. What a condition or function name means
+// minMatched inside the condition count. What a condition or function name means
 // stays in the service.
 func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 	if strings.TrimSpace(req.Name) == "" {
@@ -248,15 +248,15 @@ func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 
 	minMatched, err := req.MinMatched.Int64()
 	if err != nil {
-		return fmt.Errorf("min_matched must be an integer, got %q", req.MinMatched)
+		return fmt.Errorf("minMatched must be an integer, got %q", req.MinMatched)
 	}
 
 	if minMatched < 1 {
-		return fmt.Errorf("min_matched must be at least 1")
+		return fmt.Errorf("minMatched must be at least 1")
 	}
 
 	if minMatched > int64(len(req.Conditions)) {
-		return fmt.Errorf("min_matched is %d but the rule has %d conditions", minMatched, len(req.Conditions))
+		return fmt.Errorf("minMatched is %d but the rule has %d conditions", minMatched, len(req.Conditions))
 	}
 
 	return nil
@@ -284,7 +284,7 @@ func validateConditionFunction(index int, function *v2.ApplianceRuleFunction) er
 
 	tolerance, err := geometry.ToleranceMib.Int64()
 	if err != nil {
-		return fmt.Errorf("condition[%d]: tolerance_mib must be an integer, got %q", index, geometry.ToleranceMib)
+		return fmt.Errorf("condition[%d]: toleranceMib must be an integer, got %q", index, geometry.ToleranceMib)
 	}
 
 	if tolerance < 0 {

@@ -542,8 +542,14 @@ var _ = Describe("GroupService", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(appliances).To(HaveLen(1))
 			Expect(appliances[0].Name).To(Equal("DataSync"))
-			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-001", "web-server-1"))
-			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-002", "web-server-2"))
+			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-001", models.ApplianceVM{
+				Name:       "web-server-1",
+				Confidence: models.ConfidenceHighLevel,
+			}))
+			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-002", models.ApplianceVM{
+				Name:       "web-server-2",
+				Confidence: models.ConfidenceHighLevel,
+			}))
 		})
 
 		It("should return appliance metadata and the matching VM", func() {
@@ -562,8 +568,11 @@ var _ = Describe("GroupService", func() {
 			Expect(appliances[0].Name).To(Equal("BIG-IP"))
 			Expect(appliances[0].Vendor).To(Equal("F5"))
 			Expect(appliances[0].Version).To(Equal("17.1"))
-			Expect(appliances[0].Confidence).To(Equal(100))
-			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-005", "app-server-1"))
+			Expect(appliances[0].Confidence).To(Equal(models.ConfidenceHighLevel))
+			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-005", models.ApplianceVM{
+				Name:       "app-server-1",
+				Confidence: models.ConfidenceHighLevel,
+			}))
 		})
 
 		It("should return all appliances across the group's VMs", func() {

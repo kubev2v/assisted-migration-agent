@@ -1,12 +1,17 @@
 package models
 
-type VirtualMachinesIdentites map[string]string
+type VirtualMachinesIdentites map[string]ApplianceVM
+
+type ApplianceVM struct {
+	Name       string
+	Confidence ConfidenceLevel
+}
 
 type Appliance struct {
 	Name            string
 	Vendor          string
 	Version         string
-	Confidence      int
+	Confidence      ConfidenceLevel
 	FullVersion     string
 	VendorUrl       string
 	ProductUrl      string
@@ -78,10 +83,13 @@ type Evidence struct {
 }
 
 type DetectionResult struct {
-	VirtualMachineID  string
-	RuleName          string
-	MatchedConditions []string
-	Confidence        ConfidenceLevel
+	VirtualMachineID   string
+	VirtualMachineName string
+	RuleName           string
+	RuleVendor         string
+	RuleConfidence     ConfidenceLevel
+	MatchedConditions  []string
+	Confidence         ConfidenceLevel
 }
 
 type DetectionError struct {

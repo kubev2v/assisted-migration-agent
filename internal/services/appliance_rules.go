@@ -82,7 +82,8 @@ func (s *ApplianceRulesService) Create(ctx context.Context, rule models.Rule) (m
 
 // UpdateRule replaces a rule and its conditions, or creates the rule when its
 // id does not exist. The second return value reports which of the two happened.
-// The kind of an existing rule is never changed.
+// The kind of an existing rule is never changed; a new rule keeps the kind the
+// caller supplied.
 func (s *ApplianceRulesService) Update(ctx context.Context, r models.Rule) (rule models.Rule, created bool, err error) {
 	resolved, err := s.resolveRule(r)
 	if err != nil {
@@ -103,7 +104,6 @@ func (s *ApplianceRulesService) Update(ctx context.Context, r models.Rule) (rule
 		case errors.IsResourceNotFoundError(err):
 			// The id is assigned by the store, so the client id is dropped.
 			resolved.ID = 0
-			resolved.RuleKind = models.CustomRule
 
 			stored, err := s.store.Appliance().CreateRule(txCtx, resolved)
 			if err != nil {

@@ -479,3 +479,20 @@ func IsInvalidRuleError(err error) bool {
 	var e *InvalidRuleError
 	return errors.As(err, &e)
 }
+
+// NoRulesError indicates appliance detection was requested but no rules are
+// configured, so no VM can be classified.
+type NoRulesError struct{}
+
+func NewNoRulesError() *NoRulesError {
+	return &NoRulesError{}
+}
+
+func (e *NoRulesError) Error() string {
+	return "appliance rules are missing"
+}
+
+func IsNoRulesError(err error) bool {
+	var e *NoRulesError
+	return errors.As(err, &e)
+}
