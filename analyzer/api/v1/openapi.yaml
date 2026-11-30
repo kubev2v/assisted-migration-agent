@@ -49,7 +49,7 @@ paths:
       - name: sort
         in: query
         description: Sort fields with direction (e.g., "name:asc", "cluster:desc"). Valid fields are name, vCenterState,
-          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg.
+          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg, guestOs.
         schema:
           type: array
           items:
@@ -357,7 +357,7 @@ paths:
       - name: sort
         in: query
         description: Sort fields with direction (e.g., "name:asc", "cluster:desc"). Valid fields are name, vCenterState,
-          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg.
+          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg, guestOs.
         schema:
           type: array
           items:
@@ -688,7 +688,7 @@ paths:
       - name: sort
         in: query
         description: Sort fields with direction (e.g., "name:asc", "cluster:desc"). Valid fields are name, vCenterState,
-          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg.
+          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg, guestOs.
         schema:
           type: array
           items:
@@ -958,7 +958,7 @@ paths:
       - name: sort
         in: query
         description: Sort fields with direction (e.g., "name:asc", "cluster:desc"). Valid fields are name, vCenterState,
-          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg.
+          cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg, guestOs.
         schema:
           type: array
           items:
