@@ -172,39 +172,6 @@ func (a *AgentSvc) StoreCredentials(vcenterURL, username, password string) (*v2.
 	return &result, nil
 }
 
-func (a *AgentSvc) GetCredentials() (*v2.CredentialStatus, error) {
-	resp, err := a.doGet("/api/v2/credentials")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	var result v2.CredentialStatus
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decoding response: %w", err)
-	}
-	return &result, nil
-}
-
-func (a *AgentSvc) DeleteCredentials() error {
-	resp, err := a.doRequest(http.MethodDelete, "/api/v2/credentials", nil)
-	if err != nil {
-		return err
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-	return nil
-}
-
 // --- Collector ---
 
 func (a *AgentSvc) StartCollector() (*v2.CollectorStatus, error) {
@@ -224,33 +191,6 @@ func (a *AgentSvc) StartCollector() (*v2.CollectorStatus, error) {
 		return nil, fmt.Errorf("decoding response: %w", err)
 	}
 	return &result, nil
-}
-
-func (a *AgentSvc) GetCollectorStatus() (*v2.CollectorStatus, error) {
-	resp, err := a.doGet("/api/v2/collector")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	var result v2.CollectorStatus
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decoding response: %w", err)
-	}
-	return &result, nil
-}
-
-func (a *AgentSvc) StopCollector() error {
-	resp, err := a.doRequest(http.MethodDelete, "/api/v2/collector", nil)
-	if err != nil {
-		return err
-	}
-	_ = resp.Body.Close()
-	return nil
 }
 
 // --- Collections ---
@@ -335,18 +275,6 @@ func (a *AgentSvc) CompareCollectionsDiff(aId, bId string, dimension v2.CompareC
 
 func (a *AgentSvc) DeleteCollections() error {
 	resp, err := a.doRequest(http.MethodDelete, "/api/v2/collections", nil)
-	if err != nil {
-		return err
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-	return nil
-}
-
-func (a *AgentSvc) DeleteCollection(id string) error {
-	resp, err := a.doRequest(http.MethodDelete, "/api/v2/collections/"+url.PathEscape(id), nil)
 	if err != nil {
 		return err
 	}
@@ -820,28 +748,6 @@ func (a *AgentSvc) ListLatestVMs(params *VMListParams) (*v2.VirtualMachineListRe
 	return &result, nil
 }
 
-func (a *AgentSvc) GetLatestVM(vmID string) (*v2.VirtualMachineDetail, error) {
-	path := "/api/v2/virtualmachines/" + url.PathEscape(vmID)
-	resp, err := a.doGet(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("VM not found: %s", vmID)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	var result v2.VirtualMachineDetail
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decoding response: %w", err)
-	}
-	return &result, nil
-}
-
 func (a *AgentSvc) UpdateVM(vmID string, body v2.VirtualMachineUpdateRequest) error {
 	path := "/api/v2/virtualmachines/" + url.PathEscape(vmID)
 	resp, err := a.doJSON(http.MethodPatch, path, body)
@@ -866,24 +772,6 @@ func (a *AgentSvc) UpdateVMLabels(vmID string, labels []string) error {
 
 func (a *AgentSvc) UpdateVMMigrationExclusion(vmID string, excluded bool) error {
 	return a.UpdateVM(vmID, v2.VirtualMachineUpdateRequest{MigrationExcluded: &excluded})
-}
-
-func (a *AgentSvc) BatchUpdateVMExclusion(vmIds []string, excluded bool) error {
-	body := v2.BatchUpdateExclusionRequest{
-		VmIds:             vmIds,
-		MigrationExcluded: excluded,
-	}
-	resp, err := a.doJSON(http.MethodPost, "/api/v2/virtualmachines/batch-update-exclusion", body)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("unexpected status code: %d, body: %s", resp.StatusCode, string(bodyBytes))
-	}
-	return nil
 }
 
 // --- Labels (latest-collection shortcuts) ---

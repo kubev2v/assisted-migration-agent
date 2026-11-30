@@ -3,17 +3,8 @@ package backend
 import (
 	"bytes"
 	"fmt"
-	"io"
-	"mime/multipart"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
-
-	"github.com/kubev2v/migration-planner/test/e2e/config"
-
-	e2eModel "github.com/kubev2v/assisted-migration-agent/pkg/e2e/model"
-	e2eUtils "github.com/kubev2v/assisted-migration-agent/pkg/e2e/utils"
 
 	"go.uber.org/zap"
 )
@@ -22,20 +13,6 @@ type ServiceApi struct {
 	baseURL    string
 	httpClient *http.Client
 	jwtToken   string
-}
-
-// NewServiceApi creates and returns a new ServiceApi instance, initializing the base URL
-// and HTTP client for making requests to the service API
-func NewServiceApi(cred *e2eModel.User) (*ServiceApi, error) {
-	token, err := e2eUtils.GetToken(cred)
-	if err != nil {
-		return nil, fmt.Errorf("error getting token: %v", err)
-	}
-	return &ServiceApi{
-		baseURL:    config.Cfg.ServiceUrl(),
-		httpClient: &http.Client{},
-		jwtToken:   token,
-	}, nil
 }
 
 // NewServiceApiWithToken creates a ServiceApi using a pre-generated JWT token and explicit base URL.
@@ -117,44 +94,4 @@ func (api *ServiceApi) request(method string, path string, body []byte) (*http.R
 	}
 
 	return res, nil
-}
-
-// MultipartRequest uploads a file and optional fields using multipart/form-data
-func (api *ServiceApi) MultipartRequest(path, filepathStr, assessmentName string) (*http.Response, error) {
-	file, err := os.Open(filepathStr)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = file.Close()
-	}()
-
-	var buf bytes.Buffer
-	writer := multipart.NewWriter(&buf)
-
-	if err := writer.WriteField("name", assessmentName); err != nil {
-		return nil, err
-	}
-
-	part, err := writer.CreateFormFile("file", filepath.Base(filepathStr))
-	if err != nil {
-		return nil, err
-	}
-
-	if _, err := io.Copy(part, file); err != nil {
-		return nil, err
-	}
-
-	if err := writer.Close(); err != nil {
-		return nil, err
-	}
-
-	req, err := api.prepareRequest(http.MethodPost, path, buf.Bytes())
-	if err != nil {
-		return nil, fmt.Errorf("error preparing request: %v", err)
-	}
-
-	req.Header.Add("Content-Type", writer.FormDataContentType())
-
-	return api.httpClient.Do(req)
 }
