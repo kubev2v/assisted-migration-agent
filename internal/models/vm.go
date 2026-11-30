@@ -72,7 +72,6 @@ type VM struct {
 	HostVMkernelInterfaces []VMkernelInterface
 	NICs                   []NIC
 	Devices                []Device
-	GuestNetworks          []GuestNetwork
 
 	Issues []Issue
 
@@ -207,14 +206,6 @@ type VMkernelInterface struct {
 
 type Device struct {
 	Kind string
-}
-
-type GuestNetwork struct {
-	Device       string
-	MAC          string
-	IP           string
-	PrefixLength int32
-	Network      string
 }
 
 // VMFilterOptions holds the distinct values available for filtering VMs.

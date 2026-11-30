@@ -1999,10 +1999,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VirtualMachineDevice'
-        guestNetworks:
-          type: array
-          items:
-            $ref: '#/components/schemas/GuestNetwork'
         issues:
           type: array
           items:
@@ -2271,26 +2267,6 @@ components:
         kind:
           type: string
           description: Device type (cdrom, floppy, usb, serial, parallel)
-
-    GuestNetwork:
-      type: object
-      properties:
-        device:
-          type: string
-          description: Network device name inside the guest
-        mac:
-          type: string
-          description: MAC address as seen by the guest
-        ip:
-          type: string
-          description: IP address
-        prefixLength:
-          type: integer
-          format: int32
-          description: Network prefix length (CIDR)
-        network:
-          type: string
-          description: Network name from the guest
 
     VirtualMachineIssue:
       type: object
