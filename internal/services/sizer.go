@@ -128,7 +128,7 @@ func (s *SizerService) computeClusterRequirements(ctx context.Context, form mode
 	}
 
 	if err := cluster.PostValidations(response); err != nil {
-		return nil, err
+		return nil, srvErrors.NewValidationError(err.Error())
 	}
 
 	return buildResult(response), nil
@@ -562,7 +562,7 @@ func (h *haCluster) PostValidations(response *sizer.SizerResponse) error {
 
 	if h.compactMode {
 		if response.NodeCount > *h.form.ControlPlaneNodeCount {
-			return fmt.Errorf("workload does not fit in compact mode: requires %d nodes, maximum is %d", response.NodeCount, *h.form.ControlPlaneNodeCount)
+			return fmt.Errorf("workload does not fit in compact mode: requires %d nodes, maximum is %d. Use a standard HA cluster with dedicated worker nodes", response.NodeCount, *h.form.ControlPlaneNodeCount)
 		}
 		return nil
 	}
