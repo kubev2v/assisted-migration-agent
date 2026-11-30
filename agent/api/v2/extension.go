@@ -68,6 +68,11 @@ func (a *AgentStatus) FromModel(m models.AgentStatus) {
 		Upload:         ImageUploadStatus{State: ImageUploadStatusState(s.Upload.State), LastError: s.Upload.LastError},
 		UpgradeError:   s.UpgradeError,
 	}
+	if l := s.Latest; l != nil {
+		a.ImageUpgradeStatus.Latest = &ImageUpgradeLatest{
+			UpdateAvailable: l.UpdateAvailable, LatestVersion: l.LatestVersion, MeetsMinimumVersion: l.MeetsMinimumVersion, Reason: l.Reason,
+		}
+	}
 	if s.Upgrade != nil {
 		r := s.Upgrade
 		a.ImageUpgradeStatus.Upgrade = &ImageUpgradeResult{

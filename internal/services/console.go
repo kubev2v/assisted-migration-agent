@@ -278,6 +278,15 @@ func (c *Console) createPipeline(s *scheduler.Scheduler[any]) (*work.Pipeline[st
 				return nil, c.client.UpdateAgentStatus(ctx, c.agentID, c.sourceID, c.version, c.mgr.GetCollectorStatus())
 			},
 		}}
+	if imageUpgrade := c.mgr.ImageUpgradeService(); imageUpgrade != nil {
+		units = append(units, consoleWorkUnit{
+			Status: func() string { return "image-upgrade-check" },
+			Work: func(ctx context.Context, _ any) (any, error) {
+				imageUpgrade.Refresh(ctx)
+				return nil, nil
+			},
+		})
+	}
 
 	eventSrv, err := c.mgr.LatestEventService()
 	if err != nil && !errors.IsResourceNotFoundError(err) {
