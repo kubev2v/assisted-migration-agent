@@ -357,41 +357,6 @@ var ClusterMapper filter.MapFunc = func(name string) (string, filter.FieldType, 
 	}
 }
 
-// CollectionMapper maps collection DSL field names to SQL column names.
-// Column name strings must stay in sync with constants in internal/store/collection.go.
-//
-// Supported fields:
-//   - id: collection ID (numeric)
-//   - vcenter_id: vCenter identifier
-//   - vcenter: vCenter name
-//   - state: collection state
-//   - active: whether collection is active
-//   - started_at, finished_at, created_at, updated_at: timestamp fields
-//   - error: error message
-var CollectionMapper filter.MapFunc = func(name string) (string, filter.FieldType, error) {
-	switch strings.ToLower(name) {
-	case "id":
-		// BIGINT column — NumericField allows range comparisons (>, <, >=, <=).
-		return "id", filter.NumericField, nil
-	case "vcenter_id":
-		return "vcenter_id", filter.StringField, nil
-	case "vcenter":
-		return "vcenter", filter.StringField, nil
-	case "state":
-		return "state", filter.StringField, nil
-	case "active":
-		return "active", filter.BooleanField, nil
-	case "started_at", "finished_at", "created_at", "updated_at":
-		// TIMESTAMP columns — AnyField skips type validation so both string-literal
-		// equality and ordering comparisons work via DuckDB's implicit casting.
-		return name, filter.AnyField, nil
-	case "error":
-		return "error", filter.StringField, nil
-	default:
-		return "", 0, fmt.Errorf("unknown collection filter field: %s", name)
-	}
-}
-
 var ApplicationMapper filter.MapFunc = func(name string) (string, filter.FieldType, error) {
 	switch strings.ToLower(name) {
 	case "name":
@@ -453,12 +418,6 @@ func ParseWithGroupMap(src []byte) (sq.Sqlizer, error) {
 // This is a convenience wrapper around filter.Parse() for cluster filtering operations.
 func ParseWithClusterMap(src []byte) (sq.Sqlizer, error) {
 	return filter.Parse(src, ClusterMapper)
-}
-
-// ParseWithCollectionMap parses a filter expression using the CollectionMapper (collection fields).
-// This is a convenience wrapper around filter.Parse() for collection filtering operations.
-func ParseWithCollectionMap(src []byte) (sq.Sqlizer, error) {
-	return filter.Parse(src, CollectionMapper)
 }
 
 // ParseWithApplicationMap parses a filter expression using the ApplicationMapper (collection fields).

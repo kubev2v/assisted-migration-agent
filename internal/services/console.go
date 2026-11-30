@@ -365,12 +365,6 @@ func (s *consoleState) ClearError() {
 	s.err = nil
 }
 
-func (s *consoleState) GetError() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.err
-}
-
 func (s *consoleState) SetFatalStopped() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

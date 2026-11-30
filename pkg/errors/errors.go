@@ -116,22 +116,6 @@ func IsOperationInProgressError(err error) bool {
 	return errors.As(err, &e)
 }
 
-// InvalidStateError indicates an invalid state for the requested operation.
-type InvalidStateError struct{}
-
-func NewInvalidStateError() *InvalidStateError {
-	return &InvalidStateError{}
-}
-
-func (e *InvalidStateError) Error() string {
-	return "invalid state for this operation"
-}
-
-func IsInvalidStateError(err error) bool {
-	var e *InvalidStateError
-	return errors.As(err, &e)
-}
-
 // ModeConflictError indicates a valid request that conflicts with prior fatal state.
 type ModeConflictError struct {
 	Reason string
@@ -251,14 +235,6 @@ func (e *InsufficientPrivilegesError) Error() string {
 func IsInsufficientPrivilegesError(err error) bool {
 	var e *InsufficientPrivilegesError
 	return errors.As(err, &e)
-}
-
-func GetInsufficientPrivilegesError(err error) *InsufficientPrivilegesError {
-	var e *InsufficientPrivilegesError
-	if errors.As(err, &e) {
-		return e
-	}
-	return nil
 }
 
 // ForecasterNotRunningError indicates the forecaster is not currently running.

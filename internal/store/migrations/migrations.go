@@ -25,13 +25,6 @@ func RunCollection(ctx context.Context, db *sql.DB, database string) error {
 	return run(ctx, db, collectionMigrationFiles, "collection", table)
 }
 
-func Run(ctx context.Context, db *sql.DB, database string) error {
-	if err := RunMain(ctx, db); err != nil {
-		return err
-	}
-	return RunCollection(ctx, db, database)
-}
-
 func ValidateMain(ctx context.Context, db *sql.DB) error {
 	return validate(ctx, db, mainMigrationFiles, "main", `"agent"."main"."schema_migrations"`)
 }
