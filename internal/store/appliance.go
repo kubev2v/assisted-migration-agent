@@ -143,7 +143,7 @@ func (s *ApplianceStore) List(ctx context.Context, filter sq.Sqlizer) ([]models.
 			current = &models.Appliance{
 				Name:            name,
 				Vendor:          "Unknown",
-				Confidence:      100,
+				Confidence:      models.ConfidenceHighLevel,
 				VirtualMachines: models.VirtualMachinesIdentites{},
 			}
 
@@ -171,7 +171,10 @@ func (s *ApplianceStore) List(ctx context.Context, filter sq.Sqlizer) ([]models.
 		if vmName.Valid {
 			n = vmName.String
 		}
-		current.VirtualMachines[vmID] = n
+		current.VirtualMachines[vmID] = models.ApplianceVM{
+			Name:       n,
+			Confidence: models.ConfidenceHighLevel,
+		}
 	}
 
 	if current != nil {
@@ -292,6 +295,89 @@ func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error
 	}
 
 	return s.insertConditions(ctx, rule.ID, rule.Conditions)
+}
+
+func (s *ApplianceStore) DeleteRules(ctx context.Context, filter sq.Sqlizer) error {
+	idQuery := sq.Select(ruleColID).From(rulesTable)
+	if filter != nil {
+		idQuery = idQuery.Where(filter)
+	}
+
+	query, args, err := idQuery.ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete rules filter query: %w", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("querying rules to delete: %w", err)
+	}
+
+	var ruleIDs []int64
+	for rows.Next() {
+		var ruleID int64
+		if err := rows.Scan(&ruleID); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scanning rule id: %w", err)
+		}
+		ruleIDs = append(ruleIDs, ruleID)
+	}
+
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("reading rules to delete: %w", err)
+	}
+
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	if len(ruleIDs) == 0 {
+		return nil
+	}
+
+	conditionIDsQuery, conditionArgs, err := sq.Select(conditionColID).
+		From(ruleConditionsTable).
+		Where(sq.Eq{conditionColRuleID: ruleIDs}).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete disk geometry query: %w", err)
+	}
+
+	query, args, err = sq.Delete(diskGeometryTable).
+		Where(sq.Expr(geometryColRuleCondition+" IN ("+conditionIDsQuery+")", conditionArgs...)).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete disk geometry query: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("deleting disk geometry conditions: %w", err)
+	}
+
+	query, args, err = sq.Delete(ruleConditionsTable).
+		Where(sq.Eq{conditionColRuleID: ruleIDs}).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete conditions query: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("deleting rule conditions: %w", err)
+	}
+
+	query, args, err = sq.Delete(rulesTable).
+		Where(sq.Eq{ruleColID: ruleIDs}).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete rules query: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("deleting rules: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteRule removes a rule and its conditions. It is idempotent: deleting a

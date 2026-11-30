@@ -156,10 +156,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Expect(err).NotTo(HaveOccurred())
 					Expect(notDetected).To(BeEmpty())
 					Expect(detected).To(ConsistOf(models.DetectionResult{
-						VirtualMachineID:  vmID,
-						RuleName:          ruleName,
-						MatchedConditions: []string{"annotation"},
-						Confidence:        models.ConfidenceHighLevel,
+						VirtualMachineID:   vmID,
+						VirtualMachineName: "web-01",
+						RuleName:           ruleName,
+						RuleVendor:         "Test",
+						MatchedConditions:  []string{"annotation"},
+						RuleConfidence:     models.ConfidenceHighLevel,
+						Confidence:         models.ConfidenceHighLevel,
 					}))
 				},
 				Entry("equal", `Name = "web-01"`),
@@ -199,10 +202,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Expect(err).NotTo(HaveOccurred())
 					Expect(detected).To(BeEmpty())
 					Expect(notDetected).To(ConsistOf(models.DetectionResult{
-						VirtualMachineID:  vmID,
-						RuleName:          ruleName,
-						MatchedConditions: []string{},
-						Confidence:        models.NoConfidence,
+						VirtualMachineID:   vmID,
+						VirtualMachineName: "web-01",
+						RuleName:           ruleName,
+						RuleVendor:         "Test",
+						RuleConfidence:     models.ConfidenceHighLevel,
+						MatchedConditions:  []string{},
+						Confidence:         models.NoConfidence,
 					}))
 				},
 				Entry("equal with a different value", `Name = "db-01"`),
@@ -238,10 +244,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(notDetected).To(BeEmpty())
 				Expect(detected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"annotation"},
-					Confidence:        models.ConfidenceHighLevel,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					RuleVendor:         "Test",
+					RuleName:           ruleName,
+					MatchedConditions:  []string{"annotation"},
+					Confidence:         models.ConfidenceHighLevel,
 				}))
 			})
 		})
@@ -275,10 +284,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(notDetected).To(BeEmpty())
 				Expect(detected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"disk_geometry"},
-					Confidence:        models.ConfidenceLowerLevel,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					MatchedConditions:  []string{"disk_geometry"},
+					Confidence:         models.ConfidenceLowerLevel,
 				}))
 			})
 
@@ -310,10 +322,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(notDetected).To(BeEmpty())
 				Expect(detected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"disk_geometry"},
-					Confidence:        models.ConfidenceLowerLevel,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					RuleVendor:         "Test",
+					RuleName:           ruleName,
+					MatchedConditions:  []string{"disk_geometry"},
+					Confidence:         models.ConfidenceLowerLevel,
 				}))
 			})
 
@@ -345,10 +360,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(detected).To(BeEmpty())
 				Expect(notDetected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{},
-					Confidence:        models.NoConfidence,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					RuleVendor:         "Test",
+					RuleName:           ruleName,
+					MatchedConditions:  []string{},
+					Confidence:         models.NoConfidence,
 				}))
 			})
 
@@ -380,10 +398,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(notDetected).To(BeEmpty())
 				Expect(detected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"disk_geometry"},
-					Confidence:        models.ConfidenceLowerLevel,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					RuleVendor:         "Test",
+					RuleName:           ruleName,
+					MatchedConditions:  []string{"disk_geometry"},
+					Confidence:         models.ConfidenceLowerLevel,
 				}))
 			})
 
@@ -415,10 +436,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(detected).To(BeEmpty())
 				Expect(notDetected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{},
-					Confidence:        models.NoConfidence,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					RuleVendor:         "Test",
+					RuleName:           ruleName,
+					MatchedConditions:  []string{},
+					Confidence:         models.NoConfidence,
 				}))
 			})
 
@@ -450,10 +474,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(notDetected).To(BeEmpty())
 				Expect(detected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"disk_geometry"},
-					Confidence:        models.ConfidenceLowerLevel,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{"disk_geometry"},
+					Confidence:         models.ConfidenceLowerLevel,
 				}))
 			})
 
@@ -485,10 +512,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(detected).To(BeEmpty())
 				Expect(notDetected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{},
-					Confidence:        models.NoConfidence,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{},
+					Confidence:         models.NoConfidence,
 				}))
 			})
 
@@ -520,10 +550,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(detected).To(BeEmpty())
 				Expect(notDetected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{},
-					Confidence:        models.NoConfidence,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{},
+					Confidence:         models.NoConfidence,
 				}))
 			})
 
@@ -555,10 +588,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(notDetected).To(BeEmpty())
 				Expect(detected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"disk_geometry"},
-					Confidence:        models.ConfidenceLowerLevel,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{"disk_geometry"},
+					Confidence:         models.ConfidenceLowerLevel,
 				}))
 			})
 		})
@@ -587,10 +623,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Expect(err).NotTo(HaveOccurred())
 					Expect(notDetected).To(BeEmpty())
 					Expect(detected).To(ConsistOf(models.DetectionResult{
-						VirtualMachineID:  vmID,
-						RuleName:          ruleName,
-						MatchedConditions: []string{condition},
-						Confidence:        expected,
+						VirtualMachineID:   vmID,
+						VirtualMachineName: "web-01",
+						RuleName:           ruleName,
+						RuleVendor:         "Test",
+						RuleConfidence:     models.ConfidenceHighLevel,
+						MatchedConditions:  []string{condition},
+						Confidence:         expected,
 					}))
 				},
 				Entry("vapp product is high", "vapp_product", models.ConfidenceHighLevel),
@@ -622,10 +661,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(detected).To(BeEmpty())
 				Expect(notDetected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"name"},
-					Confidence:        models.NoConfidence,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{"name"},
+					Confidence:         models.NoConfidence,
 				}))
 			})
 
@@ -652,10 +694,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Expect(err).NotTo(HaveOccurred())
 					Expect(notDetected).To(BeEmpty())
 					Expect(detected).To(ConsistOf(models.DetectionResult{
-						VirtualMachineID:  vmID,
-						RuleName:          ruleName,
-						MatchedConditions: []string{condition},
-						Confidence:        expected,
+						VirtualMachineID:   vmID,
+						VirtualMachineName: "web-01",
+						RuleName:           ruleName,
+						RuleVendor:         "Test",
+						RuleConfidence:     ruleConfidence,
+						MatchedConditions:  []string{condition},
+						Confidence:         expected,
 					}))
 				},
 				Entry("rule high keeps detected high", models.ConfidenceHighLevel, "vapp_product", models.ConfidenceHighLevel),
@@ -686,10 +731,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(notDetected).To(BeEmpty())
 				Expect(detected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"annotation"},
-					Confidence:        models.ConfidenceHighLevel,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{"annotation"},
+					Confidence:         models.ConfidenceHighLevel,
 				}))
 			})
 
@@ -715,10 +763,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(detected).To(BeEmpty())
 				Expect(notDetected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"annotation"},
-					Confidence:        models.NoConfidence,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{"annotation"},
+					Confidence:         models.NoConfidence,
 				}))
 			})
 
@@ -750,7 +801,10 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 
 				// MatchedConditions is built from a map, so its order is not stable.
 				Expect(detected[0].VirtualMachineID).To(Equal(vmID))
+				Expect(detected[0].VirtualMachineName).To(Equal("web-01"))
 				Expect(detected[0].RuleName).To(Equal(ruleName))
+				Expect(detected[0].RuleVendor).To(Equal("Test"))
+				Expect(detected[0].RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(detected[0].MatchedConditions).To(ConsistOf("nic_count", "vapp_product"))
 				Expect(detected[0].Confidence).To(Equal(models.ConfidenceHighLevel))
 			})
@@ -780,10 +834,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(detected).To(BeEmpty())
 				Expect(notDetected).To(ConsistOf(models.DetectionResult{
-					VirtualMachineID:  vmID,
-					RuleName:          ruleName,
-					MatchedConditions: []string{"vapp_product"},
-					Confidence:        models.NoConfidence,
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					RuleConfidence:     models.ConfidenceHighLevel,
+					MatchedConditions:  []string{"vapp_product"},
+					Confidence:         models.NoConfidence,
 				}))
 			})
 
@@ -816,7 +873,10 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 
 				// MatchedConditions is built from a map, so its order is not stable.
 				Expect(detected[0].VirtualMachineID).To(Equal(vmID))
+				Expect(detected[0].VirtualMachineName).To(Equal("web-01"))
 				Expect(detected[0].RuleName).To(Equal(ruleName))
+				Expect(detected[0].RuleVendor).To(Equal("Test"))
+				Expect(detected[0].RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(detected[0].MatchedConditions).To(ConsistOf("nic_count", "nested_hv", "disk_geometry"))
 				Expect(detected[0].Confidence).To(Equal(models.ConfidenceLowerLevel))
 			})
@@ -849,7 +909,10 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 
 				// MatchedConditions is built from a map, so its order is not stable.
 				Expect(detected[0].VirtualMachineID).To(Equal(vmID))
+				Expect(detected[0].VirtualMachineName).To(Equal("web-01"))
 				Expect(detected[0].RuleName).To(Equal(ruleName))
+				Expect(detected[0].RuleVendor).To(Equal("Test"))
+				Expect(detected[0].RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(detected[0].MatchedConditions).To(ConsistOf("nic_count", "guest_id"))
 				Expect(detected[0].Confidence).To(Equal(models.ConfidenceMediumLevel))
 			})

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -101,14 +103,14 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 		_ = infraManager.StopPostgres()
 	})
 
-	findAppliance := func(appliances []v2.Appliance, name string) v2.Appliance {
+	findAppliance := func(appliances v2.ApplianceEvidenceListResponse, name string) v2.ApplianceEvidence {
 		for _, appliance := range appliances {
 			if appliance.Name == name {
 				return appliance
 			}
 		}
 		ginkgo.Fail("appliance not found: " + name)
-		return v2.Appliance{}
+		return v2.ApplianceEvidence{}
 	}
 
 	ginkgo.Context("Collection appliances", func() {
@@ -125,10 +127,10 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 			// Assert
 			gm.Expect(err).ToNot(gm.HaveOccurred())
 
-			dataSync := findAppliance(result.Appliances, "DataSync")
+			dataSync := findAppliance(result, "DataSync")
 			gm.Expect(dataSync.Vendor).To(gm.Equal("AWS"))
 			gm.Expect(dataSync.Version).To(gm.Equal("2.0"))
-			gm.Expect(dataSync.Confidence).To(gm.Equal(100))
+			gm.Expect(dataSync.RuleConfidence).To(gm.Equal(3))
 			gm.Expect(dataSync.VmCount).To(gm.Equal(2))
 
 			vmNames := make([]string, 0, len(dataSync.Vms))
@@ -145,7 +147,7 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 			// Assert
 			gm.Expect(err).ToNot(gm.HaveOccurred())
 
-			bigIP := findAppliance(result.Appliances, "BIG-IP")
+			bigIP := findAppliance(result, "BIG-IP")
 			gm.Expect(bigIP.Vendor).To(gm.Equal("F5"))
 			gm.Expect(bigIP.Version).To(gm.Equal("17.1"))
 			gm.Expect(bigIP.VmCount).To(gm.Equal(1))
@@ -160,7 +162,7 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 			// Assert
 			gm.Expect(err).ToNot(gm.HaveOccurred())
 
-			for _, appliance := range result.Appliances {
+			for _, appliance := range result {
 				for _, vm := range appliance.Vms {
 					gm.Expect(vm.Name).ToNot(gm.Equal("appliance-none"),
 						"appliance %q should not include a VM without products", appliance.Name)
@@ -190,7 +192,7 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 			gm.Expect(err).ToNot(gm.HaveOccurred())
 
 			// Assert
-			gm.Expect(groupAppliances.Appliances).To(gm.HaveLen(len(allAppliances.Appliances)))
+			gm.Expect(groupAppliances).To(gm.HaveLen(len(allAppliances)))
 		})
 
 		ginkgo.It("should return empty appliances for a group with no matching VMs", func() {
@@ -204,8 +206,8 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 
 			// Assert
 			gm.Expect(err).ToNot(gm.HaveOccurred())
-			gm.Expect(result.Appliances).ToNot(gm.BeNil())
-			gm.Expect(result.Appliances).To(gm.BeEmpty())
+			gm.Expect(result).ToNot(gm.BeNil())
+			gm.Expect(result).To(gm.BeEmpty())
 		})
 
 		ginkgo.It("should return the appliance of the group's VM", func() {
@@ -219,8 +221,8 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 
 			// Assert
 			gm.Expect(err).ToNot(gm.HaveOccurred())
-			gm.Expect(result.Appliances).To(gm.HaveLen(1))
-			dataSync := findAppliance(result.Appliances, "DataSync")
+			gm.Expect(result).To(gm.HaveLen(1))
+			dataSync := findAppliance(result, "DataSync")
 			gm.Expect(dataSync.VmCount).To(gm.Equal(1))
 			gm.Expect(dataSync.Vms).To(gm.HaveLen(1))
 			gm.Expect(dataSync.Vms[0].Name).To(gm.Equal("appliance-datasync-a"))
@@ -237,8 +239,108 @@ var _ = ginkgo.Describe("Appliances endpoint v2 e2e tests", ginkgo.Ordered, func
 
 			// Assert
 			gm.Expect(err).ToNot(gm.HaveOccurred())
-			gm.Expect(result.Appliances).ToNot(gm.BeNil())
-			gm.Expect(result.Appliances).To(gm.BeEmpty())
+			gm.Expect(result).ToNot(gm.BeNil())
+			gm.Expect(result).To(gm.BeEmpty())
+		})
+	})
+
+	ginkgo.Context("Detection", func() {
+		ginkgo.BeforeEach(func() {
+			if cfg.InfraMode != "container" {
+				ginkgo.Skip("appliance detection fixtures require mutable vcsim")
+			}
+		})
+
+		// Given an agent without appliance rules
+		// When detection is started
+		// Then the request is rejected because there is nothing to evaluate
+		ginkgo.It("should reject detection when no rules exist", func() {
+			// Act
+			status, body, err := agentSvc.DetectAppliancesRaw(collectionID, nil)
+
+			// Assert
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(http.StatusBadRequest))
+			gm.Expect(body).To(gm.ContainSubstring("appliance rules are missing"))
+		})
+
+		// Given two custom rules matching the fixture VMs
+		// When detection runs for the appliance VMs only
+		// Then the detected appliances carry per-VM confidence and the
+		// remaining VM is reported as undetected
+		ginkgo.It("should detect appliances and report undetected VMs", func() {
+			// Arrange
+			dataSyncRuleName := "e2e-datasync-" + uuid.NewString()[:8]
+			bigIPRuleName := "e2e-bigip-" + uuid.NewString()[:8]
+
+			createRule := func(req v2.ApplianceRuleRequest) {
+				created, err := agentSvc.CreateApplianceRule(req)
+				gm.Expect(err).ToNot(gm.HaveOccurred(), "failed to create rule")
+				gm.Expect(created.Id).ToNot(gm.BeNil(), "created rule has no id")
+
+				id := *created.Id
+				ginkgo.DeferCleanup(func() { _, _ = agentSvc.DeleteApplianceRule(id) })
+			}
+
+			dataSyncExpression := `Name ~ /^appliance-datasync-/`
+			createRule(v2.ApplianceRuleRequest{
+				Name:       dataSyncRuleName,
+				Vendor:     "E2E",
+				Category:   "e2e",
+				OsvVerdict: v2.ApplianceRuleRequestOsvVerdictSupported,
+				Confidence: v2.ApplianceRuleRequestConfidenceHigh,
+				MinMatched: json.Number("1"),
+				Conditions: []v2.ApplianceRuleCondition{{
+					Name:       "annotation",
+					Expression: &dataSyncExpression,
+				}},
+			})
+
+			bigIPExpression := `Name = 'appliance-bigip'`
+			createRule(v2.ApplianceRuleRequest{
+				Name:       bigIPRuleName,
+				Vendor:     "E2E",
+				Category:   "e2e",
+				OsvVerdict: v2.ApplianceRuleRequestOsvVerdictSupported,
+				Confidence: v2.ApplianceRuleRequestConfidenceHigh,
+				MinMatched: json.Number("1"),
+				Conditions: []v2.ApplianceRuleCondition{{
+					Name:       "annotation",
+					Expression: &bigIPExpression,
+				}},
+			})
+
+			filter := `Name ~ /^appliance-/`
+
+			// Act
+			result, err := agentSvc.DetectAppliances(collectionID, &v2.ApplianceDetectionRequest{FilterExpression: filter})
+
+			// Assert
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(result.Detected).To(gm.HaveLen(2))
+
+			dataSync := findAppliance(result.Detected, dataSyncRuleName)
+			gm.Expect(dataSync.RuleConfidence).To(gm.Equal(3))
+			gm.Expect(dataSync.VmCount).To(gm.Equal(2))
+
+			vmNames := make([]string, 0, len(dataSync.Vms))
+			for _, vm := range dataSync.Vms {
+				gm.Expect(vm.ComputedConfidence).To(gm.Equal(3))
+				vmNames = append(vmNames, vm.Name)
+			}
+			gm.Expect(vmNames).To(gm.ConsistOf("appliance-datasync-a", "appliance-datasync-b"))
+
+			bigIP := findAppliance(result.Detected, bigIPRuleName)
+			gm.Expect(bigIP.RuleConfidence).To(gm.Equal(3))
+			gm.Expect(bigIP.VmCount).To(gm.Equal(1))
+			gm.Expect(bigIP.Vms).To(gm.HaveLen(1))
+			gm.Expect(bigIP.Vms[0].Name).To(gm.Equal("appliance-bigip"))
+			gm.Expect(bigIP.Vms[0].ComputedConfidence).To(gm.Equal(3))
+
+			gm.Expect(result.UndetectedVmCount).To(gm.Equal(1))
+			gm.Expect(result.UndetectedVms).To(gm.HaveLen(1))
+			gm.Expect(result.UndetectedVms[0].Name).To(gm.Equal("appliance-none"))
+			gm.Expect(result.UndetectedVms[0].Id).ToNot(gm.BeEmpty())
 		})
 	})
 })

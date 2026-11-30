@@ -653,6 +653,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 				// Arrange
 				missing := models.Rule{
 					ID:         999,
+					RuleKind:   1,
 					Name:       "upserted-rule",
 					Vendor:     "VMware",
 					Category:   "Backup",

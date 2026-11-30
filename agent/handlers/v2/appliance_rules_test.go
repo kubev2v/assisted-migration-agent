@@ -145,12 +145,12 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 	// validRequest is the smallest request the handlers accept.
 	validRequest := func() v2api.ApplianceRuleRequest {
 		return v2api.ApplianceRuleRequest{
-			Name:          "oracle-oda",
-			Vendor:        "Oracle",
-			Category:      "Database",
-			OsvVerdict:    v2api.ApplianceRuleRequestOsvVerdictSupported,
-			MaxConfidence: v2api.ApplianceRuleRequestMaxConfidenceHigh,
-			MinMatched:    json.Number("1"),
+			Name:       "oracle-oda",
+			Vendor:     "Oracle",
+			Category:   "Database",
+			OsvVerdict: v2api.ApplianceRuleRequestOsvVerdictSupported,
+			Confidence: v2api.ApplianceRuleRequestConfidenceHigh,
+			MinMatched: json.Number("1"),
 			Conditions: []v2api.ApplianceRuleCondition{
 				{Name: "annotation", Expression: ptr(`Name ~ /^ORA-/`)},
 			},
@@ -296,42 +296,42 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			},
 			Entry("no conditions", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": []
 			}`, "conditions must have at least 1 items"),
 			Entry("no name", `{
 				"vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": [{"name": "annotation", "expression": "Name = \"a\""}]
 			}`, "name is required"),
 			Entry("a condition with neither expression nor function", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": [{"name": "annotation"}]
 			}`, "exactly one of expression or function must be set"),
 			Entry("a condition with both expression and function", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": [{
 					"name": "annotation",
 					"expression": "Name = \"a\"",
-					"function": {"name": "disk_geometry", "disk_geometry": {"disks": ["2048"], "mode": "exact", "tolerance_mib": "0"}}
+					"function": {"name": "disk_geometry", "diskGeometry": {"disks": ["2048"], "mode": "exact", "toleranceMib": "0"}}
 				}]
 			}`, "exactly one of expression or function must be set"),
 			Entry("no disk geometry tolerance", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
-				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "disk_geometry": {"disks": ["2048"], "mode": "exact"}}}]
-			}`, "tolerance_mib is required"),
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
+				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "diskGeometry": {"disks": ["2048"], "mode": "exact"}}}]
+			}`, "toleranceMib is required"),
 			Entry("an unknown disk geometry mode", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
-				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "disk_geometry": {"disks": ["2048"], "mode": "loose", "tolerance_mib": "0"}}}]
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
+				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "diskGeometry": {"disks": ["2048"], "mode": "loose", "toleranceMib": "0"}}}]
 			}`, "mode must be one of: exact superset"),
 			Entry("no disk sizes", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
-				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "disk_geometry": {"disks": [], "mode": "exact", "tolerance_mib": "0"}}}]
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
+				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "diskGeometry": {"disks": [], "mode": "exact", "toleranceMib": "0"}}}]
 			}`, "disks"),
 			Entry("a malformed body", `not json`, "invalid request body"),
 		)
@@ -364,15 +364,15 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			Entry("an expression that does not parse", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{{Name: "annotation", Expression: ptr("Name =")}}
 			}, "invalid expression"),
-			Entry("min_matched below one", func(req *v2api.ApplianceRuleRequest) {
+			Entry("minMatched below one", func(req *v2api.ApplianceRuleRequest) {
 				req.MinMatched = json.Number("0")
-			}, "min_matched must be at least 1"),
-			Entry("a fractional min_matched", func(req *v2api.ApplianceRuleRequest) {
+			}, "minMatched must be at least 1"),
+			Entry("a fractional minMatched", func(req *v2api.ApplianceRuleRequest) {
 				req.MinMatched = json.Number("1.5")
-			}, "min_matched must be an integer"),
-			Entry("min_matched above the condition count", func(req *v2api.ApplianceRuleRequest) {
+			}, "minMatched must be an integer"),
+			Entry("minMatched above the condition count", func(req *v2api.ApplianceRuleRequest) {
 				req.MinMatched = json.Number("2")
-			}, "min_matched is 2 but the rule has 1 conditions"),
+			}, "minMatched is 2 but the rule has 1 conditions"),
 			Entry("a negative tolerance", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048"}, v2api.Exact, json.Number("-1")),
@@ -382,7 +382,7 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048"}, v2api.Exact, json.Number("0.5")),
 				}
-			}, "tolerance_mib must be an integer"),
+			}, "toleranceMib must be an integer"),
 			Entry("a fractional disk size", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048.5"}, v2api.Exact, json.Number("0")),
