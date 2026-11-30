@@ -361,27 +361,6 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 		details.Devices = &devices
 	}
 
-	if len(vm.GuestNetworks) > 0 {
-		networks := make([]GuestNetwork, 0, len(vm.GuestNetworks))
-		for _, g := range vm.GuestNetworks {
-			gn := GuestNetwork{
-				Mac: &g.MAC,
-				Ip:  &g.IP,
-			}
-			if g.Device != "" {
-				gn.Device = &g.Device
-			}
-			if g.Network != "" {
-				gn.Network = &g.Network
-			}
-			if g.PrefixLength > 0 {
-				gn.PrefixLength = &g.PrefixLength
-			}
-			networks = append(networks, gn)
-		}
-		details.GuestNetworks = &networks
-	}
-
 	if len(vm.InspectionConcerns) > 0 {
 		concerns := make([]VirtualMachineInspectionConcern, 0, len(vm.InspectionConcerns))
 		for _, co := range vm.InspectionConcerns {

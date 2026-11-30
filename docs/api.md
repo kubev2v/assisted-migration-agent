@@ -446,7 +446,6 @@ curl http://localhost:8000/api/v1/vms/vm-001
 | `disks` | array | List of virtual disks (see Disk Object) |
 | `nics` | array | List of virtual NICs (see NIC Object) |
 | `devices` | array | List of other virtual devices (see Device Object) |
-| `guestNetworks` | array | Network configuration inside the guest OS (see Guest Network Object) |
 | `issues` | array | List of issues affecting this VM (see Issue Object) |
 | `inspection` | object | Inspection results with `concerns` array (omitted if no inspection results) |
 
@@ -521,16 +520,6 @@ Each identifier comes from its own source field; none is a fallback for another.
 | Field | Type | Description |
 |-------|------|-------------|
 | `kind` | string | Type of virtual device (`cdrom`, `floppy`, `usb`, `serial`, `parallel`) |
-
-#### Guest Network Object
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `device` | string | Name of the network device inside the guest OS |
-| `mac` | string | MAC address as seen by the guest OS |
-| `ip` | string | IP address assigned to this interface |
-| `prefixLength` | integer | Network prefix length (CIDR notation) |
-| `network` | string | Network name as reported by the guest OS |
 
 #### Issue Object
 

@@ -348,24 +348,6 @@ type GroupResponse struct {
 	Vms       []VirtualMachine        `json:"vms"`
 }
 
-// GuestNetwork defines model for GuestNetwork.
-type GuestNetwork struct {
-	// Device Network device name inside the guest
-	Device *string `json:"device,omitempty"`
-
-	// Ip IP address
-	Ip *string `json:"ip,omitempty"`
-
-	// Mac MAC address as seen by the guest
-	Mac *string `json:"mac,omitempty"`
-
-	// Network Network name from the guest
-	Network *string `json:"network,omitempty"`
-
-	// PrefixLength Network prefix length (CIDR)
-	PrefixLength *int32 `json:"prefixLength,omitempty"`
-}
-
 // HostPhysicalNIC defines model for HostPhysicalNIC.
 type HostPhysicalNIC struct {
 	// Id Source physical NIC identity, scoped to the VM's host and collection.
@@ -830,8 +812,7 @@ type VirtualMachineDetail struct {
 	GuestId *string `json:"guestId,omitempty"`
 
 	// GuestName Guest OS full name
-	GuestName     *string         `json:"guestName,omitempty"`
-	GuestNetworks *[]GuestNetwork `json:"guestNetworks,omitempty"`
+	GuestName *string `json:"guestName,omitempty"`
 
 	// Host ESXi host reference
 	Host *string `json:"host,omitempty"`
