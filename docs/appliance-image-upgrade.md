@@ -2,7 +2,7 @@
 
 OMA-2016 adds image uploads that start a disconnected appliance image upgrade, plus
 image upgrade status in the existing agent-status response. Connected downloads
-and automatic image upgrades are owned by OMA-3031.
+are described at the end of this document.
 
 The image upgrade service is initialized at startup without a feature flag. The upload
 endpoint and image upgrade status are always available; the UI decides whether to
@@ -141,4 +141,55 @@ GET only reads local state and the host result; it does not contact SaaS,
 execute an upgrade, or validate existing application data. Upload errors are
 held in memory; host results persist across restart.
 
-Connected downloads and automatic image upgrade settings belong to OMA-3031.
+## Connected mode download
+
+In connected mode the agent gets the image from the console instead of an
+upload (OMA-3031). Updates start only when the user asks; there is no automatic
+update.
+
+The console report cycle also calls the planner's
+`GET /api/v1/sources/{id}/image-upgrade-status`: on the first cycle after
+startup, then three hours after each successful check. A reconnect does not
+reset the schedule, so the answer can stay from before a disconnect. The agent
+keeps it in memory (it is not persisted; a restart checks again on the first
+cycle) and `GET /api/v2/agent` returns it as `imageUpgradeStatus.latest`:
+
+```json
+"latest": {
+  "updateAvailable": true,
+  "latestVersion": "v0.32.0",
+  "meetsMinimumVersion": true,
+  "reason": null
+}
+```
+
+`meetsMinimumVersion: false` with `reason: "new-ova-required"` means the
+appliance version is below the minimum the served image supports and needs a
+new OVA. It is null when the console offered no update. `latest` is null in
+disconnected mode and until the first successful check. The check never fails
+the report cycle, because any console 4xx there stops reporting. A failed check
+is logged, keeps the previous answer, and retries on the next cycle.
+
+To start the download, send `POST /api/v2/image-upgrades` with no body:
+
+```sh
+curl -k -X POST https://localhost:3333/api/v2/image-upgrades
+```
+
+The agent downloads using the URL from the last check, which is at most three
+hours old and valid for four (it is never sent to or accepted from the UI),
+and returns `202`. Across a long console outage the URL can expire; the
+download then fails with `503` and the user retries once the cycle has a
+fresh one. The
+download runs in the background through the same staging and validation as an
+upload, so failed, corrupted, or unsupported downloads never reach the watched
+directory. `upload.state` is `downloading` while the image streams in, then
+`validating`, then `idle`; failures go to `upload.lastError`. Downloads and
+uploads share one lock and the pending-archive check. Errors are `409` in
+disconnected mode, when no update is available, when the update is not
+supported in place, or when a download, upload, or published archive is
+pending. `503` means the console is unreachable or has not staged the image
+yet. A body that is not `multipart/form-data` returns `400`.
+
+An interrupted download is not resumed: the partial file is removed and the user
+starts again. A download is limited to two hours.

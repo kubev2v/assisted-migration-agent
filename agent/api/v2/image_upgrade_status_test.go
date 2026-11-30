@@ -40,6 +40,24 @@ var _ = Describe("Image upgrade status API", func() {
 		Entry("independent upload and read failures", new("upload rejected"), new("host image upgrade result is unavailable")),
 	)
 
+	It("maps what the console offers to latest", func() {
+		version, reason, meets := "v0.32.0", "new-ova-required", false
+		var status v2.AgentStatus
+		status.FromModel(models.AgentStatus{ImageUpgradeStatus: models.ImageUpgradeStatus{
+			CurrentVersion: "v0.31.0",
+			Latest:         &models.ImageUpgradeLatest{UpdateAvailable: true, LatestVersion: &version, MeetsMinimumVersion: &meets, Reason: &reason},
+			Upload:         models.ImageUploadStatus{State: "idle"},
+		}})
+		Expect(status.ImageUpgradeStatus.Latest).To(Equal(&v2.ImageUpgradeLatest{UpdateAvailable: true, LatestVersion: &version, MeetsMinimumVersion: &meets, Reason: &reason}))
+		data, err := json.Marshal(status.ImageUpgradeStatus)
+		Expect(err).NotTo(HaveOccurred())
+		var fields map[string]any
+		Expect(json.Unmarshal(data, &fields)).To(Succeed())
+		spec, err := v2.GetSwagger()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(spec.Components.Schemas["ImageUpgradeStatus"].Value.VisitJSON(fields)).To(Succeed())
+	})
+
 	It("maps the host result to outcome and camelCase API fields while retaining host JSON compatibility", func() {
 		var result models.ImageUpgradeResult
 		Expect(json.Unmarshal([]byte(`{"file":"image.tar","result":"failed","time":"2026-11-03T00:00:00Z","error":"validation failed","error_stage":"validation","running_image":{"version":"v0.31.0","digest":"sha256:old"},"last_successful_update":{"version":"v0.31.0","digest":"sha256:old","time":"2026-11-02T00:00:00Z"}}`), &result)).To(Succeed())

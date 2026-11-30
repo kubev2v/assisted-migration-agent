@@ -3,8 +3,12 @@ package console
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	v1 "github.com/kubev2v/migration-planner/api/v1alpha1"
@@ -14,6 +18,14 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	serviceErrs "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
+
+// imageDownloadClient bounds the wait for response headers so a stalled image server
+// fails the request quickly; the caller's context bounds the body transfer.
+var imageDownloadClient = func() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = time.Minute
+	return &http.Client{Transport: transport}
+}()
 
 type Client struct {
 	baseURL    string
@@ -186,6 +198,58 @@ func (c *Client) UpdateSourceSubset(ctx context.Context, sourceID, subsetID uuid
 	default:
 		return fmt.Errorf("failed to update source subset: %s", resp.Status)
 	}
+}
+
+// GetImageUpgradeStatus asks the planner whether a newer appliance image is available
+// GET /api/v1/sources/{id}/image-upgrade-status
+func (c *Client) GetImageUpgradeStatus(ctx context.Context, sourceID uuid.UUID) (*agentAPI.ImageUpgradeStatus, error) {
+	resp, err := c.httpClient.GetImageUpgradeStatus(ctx, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		var status agentAPI.ImageUpgradeStatus
+		if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+			return nil, fmt.Errorf("failed to decode image upgrade status: %w", err)
+		}
+		return &status, nil
+	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+		return nil, serviceErrs.NewConsoleClientError(resp.StatusCode, resp.Status)
+	default:
+		return nil, fmt.Errorf("failed to get image upgrade status: %s", resp.Status)
+	}
+}
+
+// DownloadImage opens the presigned appliance image URL returned by GetImageUpgradeStatus.
+// The URL carries its own token, so no agent JWT is sent. The caller closes the body.
+func (c *Client) DownloadImage(ctx context.Context, imageURL string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
+	if err != nil {
+		return nil, errors.New("invalid image URL")
+	}
+	resp, err := imageDownloadClient.Do(req)
+	if err != nil {
+		// Never return transport error text: it can contain the URL and its download token,
+		// including a redirect Location nested inside the error.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("failed to download image: %w", ctxErr)
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return nil, errors.New("failed to download image: request timed out")
+		}
+		return nil, errors.New("failed to download image: request failed")
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("failed to download image: %s", resp.Status)
+	}
+	return resp.Body, nil
 }
 
 func toSaaSStatus(state models.CollectorStateType) string {

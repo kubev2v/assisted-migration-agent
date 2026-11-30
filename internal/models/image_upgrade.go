@@ -30,7 +30,17 @@ type ImageUploadStatus struct {
 
 type ImageUpgradeStatus struct {
 	CurrentVersion string              `json:"currentVersion"`
+	Latest         *ImageUpgradeLatest `json:"latest"`
 	Upload         ImageUploadStatus   `json:"upload"`
 	Upgrade        *ImageUpgradeResult `json:"upgrade"`
 	UpgradeError   *string             `json:"upgradeError"`
+}
+
+type ImageUpgradeLatest struct {
+	UpdateAvailable bool
+	LatestVersion   *string
+	// MeetsMinimumVersion is the planner's verdict that the running version meets the
+	// served image's minimum; nil when the planner offered no update.
+	MeetsMinimumVersion *bool
+	Reason              *string
 }

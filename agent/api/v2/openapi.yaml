@@ -1699,11 +1699,14 @@ paths:
   /image-upgrades:
     post:
       tags: [ImageUpgrade]
-      summary: Upload an OCI image for a disconnected appliance image upgrade
-      description: Validate the complete upload and atomically place the archive in the watched directory. The host owns upgrade execution. Read imageUpgradeStatus in GET /agent for upload activity and the last host result.
+      summary: Start an appliance image upgrade
+      description: |
+        Disconnected mode: upload the OCI archive as multipart/form-data. The agent validates the complete upload and atomically places it in the watched directory.
+        Connected mode: send no request body. The agent asks the console for the offered image, downloads it in the background, and validates it like an upload. Read imageUpgradeStatus.latest in GET /agent for what the console offers.
+        The host owns upgrade execution. Read imageUpgradeStatus in GET /agent for download or upload activity and the last host result.
       operationId: postImageUpgrade
       requestBody:
-        required: true
+        required: false
         content:
           multipart/form-data:
             schema:
@@ -1717,11 +1720,11 @@ paths:
                   description: OCI archive; maximum file payload is 3 GiB
       responses:
         '202':
-          description: Validated image handed to the host; installation is asynchronous and may restart the agent
+          description: Upload validated and handed to the host, or download started; installation is asynchronous and may restart the agent
         '400':
-          description: Invalid multipart input, OCI image, platform, or upgrade version
+          description: Invalid multipart input, OCI image, platform, or upgrade version, or a request body that is not multipart/form-data
         '409':
-          description: Connected mode, another image upload in progress, or a published archive still pending host resolution
+          description: Upload in connected mode or download in disconnected mode, no in-place update offered by the console, another download or upload in progress, or a published archive still pending host resolution
         '413':
           description: File exceeds 3 GiB or multipart framing exceeds 1 MiB
         '507':
@@ -1729,7 +1732,7 @@ paths:
         '500':
           description: Internal error
         '503':
-          description: Image upgrade service unavailable, or upload interrupted by cancellation or timeout
+          description: Image upgrade service unavailable, upload interrupted by cancellation or timeout, or console unreachable or not yet serving the image
   # ── Recommendations ──────────────────────────────────────────────────
   /complexity-estimation:
     post:
@@ -3656,10 +3659,15 @@ components:
     # ── Version ──────────────────────────────────────────────────────────
     ImageUpgradeStatus:
       type: object
-      required: [currentVersion, upload, upgrade, upgradeError]
+      required: [currentVersion, latest, upload, upgrade, upgradeError]
       properties:
         currentVersion:
           type: string
+        latest:
+          description: What the console offers, checked by the agent every three hours in connected mode. Null in disconnected mode or before the first successful check.
+          allOf:
+            - $ref: '#/components/schemas/ImageUpgradeLatest'
+          nullable: true
         upload:
           $ref: '#/components/schemas/ImageUploadStatus'
         upgrade:
@@ -3671,14 +3679,32 @@ components:
           type: string
           nullable: true
           description: Error reading the host upgrade result, independent of upload errors. Null when there is no read error.
+    ImageUpgradeLatest:
+      type: object
+      required: [updateAvailable, latestVersion, meetsMinimumVersion, reason]
+      properties:
+        updateAvailable:
+          type: boolean
+        latestVersion:
+          type: string
+          nullable: true
+          description: Appliance version the console serves; null when unknown
+        meetsMinimumVersion:
+          type: boolean
+          nullable: true
+          description: Whether the appliance version meets the minimum the served image supports; false means a new OVA must be deployed. Null when the console offered no update.
+        reason:
+          type: string
+          nullable: true
+          description: Why an in-place update is not supported, e.g. new-ova-required
     ImageUploadStatus:
       type: object
       required: [state, lastError]
       properties:
         state:
           type: string
-          enum: [idle, uploading, validating, unknown]
-          description: Agent upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
+          enum: [idle, downloading, uploading, validating, unknown]
+          description: Agent download and upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
         lastError:
           type: string
           nullable: true
