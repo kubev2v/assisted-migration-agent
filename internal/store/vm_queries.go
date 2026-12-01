@@ -15,9 +15,46 @@ HAVING COUNT(*) = 1
 `
 
 const hostPhysicalNICsQuery = `
-SELECT DISTINCT n."Host ID", n."Network Device", n."Speed"
+SELECT DISTINCT n."Host ID", n."Network Device", n."Speed", c.connections
 FROM vnic n
 JOIN (` + singleSourceHostIDsQuery + `) h ON h."Object ID" = n."Host ID"
+LEFT JOIN (
+    SELECT "Host ID", "NIC", LIST({
+        'SwitchName': "Switch",
+        'SwitchID': "Switch ID",
+        'SwitchType': "Switch Type",
+        'UplinkName': "Uplink",
+        'UplinkPortKey': "Uplink Port Key",
+        'UplinkPortGroupKey': "Uplink Port Group Key"
+    } ORDER BY "Switch", "Switch ID", "Uplink", "Uplink Port Key") AS connections
+    FROM network_physical_nic_connections
+    GROUP BY "Host ID", "NIC"
+) c ON c."Host ID" = n."Host ID" AND c."NIC" = n."Network Device"
+`
+
+const hostNetworkPolicyRowsQuery = `
+SELECT p.*
+FROM network_host_network_policies p
+JOIN (` + singleSourceHostIDsQuery + `) h ON h."Object ID" = p."Host ID"
+`
+
+const hostNetworkPoliciesQuery = `
+SELECT
+    p."Host ID",
+    LIST(
+        {
+            'SwitchName': p."Switch",
+            'SwitchID': p."Switch ID",
+            'SwitchType': p."Switch Type",
+            'PortGroupName': p."Port Group",
+            'PortGroupID': p."Port Group ID",
+            'TeamingJSON': COALESCE(p."Teaming"::VARCHAR, 'null'),
+            'LACPJSON': COALESCE(p."LACP"::VARCHAR, 'null')
+        }
+        ORDER BY p."Switch", p."Switch ID", p."Port Group", p."Port Group ID", p."Teaming", p."LACP"
+    ) AS policies
+FROM (` + hostNetworkPolicyRowsQuery + `) p
+GROUP BY p."Host ID"
 `
 
 const hostVMkernelInterfacesQuery = `
@@ -199,7 +236,11 @@ nics AS (
 ),
 host_nics AS (
     SELECT n."Host ID",
-        LIST({'ID': n."Network Device", 'LinkSpeedMbps': n."Speed"}
+        LIST({
+            'ID': n."Network Device",
+            'LinkSpeedMbps': n."Speed",
+            'Connections': COALESCE(n.connections, [])
+        }
             ORDER BY n."Network Device") AS nics
     FROM (` + hostPhysicalNICsQuery + `) n
     WHERE n."Host ID" IN (SELECT "Host ID" FROM filtered_vm)
@@ -316,12 +357,14 @@ SELECT
     COALESCE(ins.error, '') AS "InspectionError",
     COALESCE(i."NICs", 0) AS "NICCount",
     COALESCE(hn.nics, []) AS "HostPhysicalNICs",
+    COALESCE(hp.policies, []) AS "HostNetworkPolicies",
     COALESCE(vapp.products, []) AS "products",
     COALESCE(hv.interfaces, '[]') AS "HostVMkernelInterfaces"
 FROM filtered_vm i
 CROSS JOIN metadata_agg metadata
 LEFT JOIN host_nics hn ON hn."Host ID" = i."Host ID"
 LEFT JOIN (` + hostVMkernelInterfacesQuery + `) hv ON hv.host_id = i."Host ID"
+LEFT JOIN (` + hostNetworkPoliciesQuery + `) hp ON hp."Host ID" = i."Host ID"
 LEFT JOIN vcpu c ON i."VM ID" = c."VM ID"
 LEFT JOIN vmemory m ON i."VM ID" = m."VM ID"
 LEFT JOIN guest_disks gd ON i."VM ID" = gd."VM ID"
