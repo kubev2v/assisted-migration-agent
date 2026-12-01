@@ -37,7 +37,7 @@ var _ = Describe("VMStore", func() {
 
 	DescribeTableSubtree("VMkernel and adapter network context",
 		func(switchType, sourceMTU, expectedMTU string) {
-			var groupJSON, interfacesJSON string
+			var apiInterfacesJSON, exportedInterfacesJSON, exportedPortGroupJSON string
 
 			BeforeEach(func() {
 				_, err := db.Exec(`
@@ -79,7 +79,7 @@ var _ = Describe("VMStore", func() {
 				}
 				Expect(err).NotTo(HaveOccurred())
 
-				groupJSON = fmt.Sprintf(`{
+				portGroupFields := fmt.Sprintf(`
     "name": "management",
     "type": "%s",
     "switch": {
@@ -87,15 +87,16 @@ var _ = Describe("VMStore", func() {
         "name": "vSwitch0",
         "type": "%s",
         "mtu": %s
-    }
-}`, switchType, switchType, expectedMTU)
+    }`, switchType, switchType, expectedMTU)
+				apiPortGroupJSON := "{" + portGroupFields + "}"
+				exportedPortGroupJSON = `{"id": null,` + portGroupFields + "}"
 
-				interfacesJSON = `[
+				const interfacesJSON = `[
     {
         "device": "vmk0",
         "mtu": 9000,
         "portGroupRef": "management",
-        "portGroup": ` + groupJSON + `
+        "portGroup": %s
     },
     {
         "device": "vmk1",
@@ -103,6 +104,8 @@ var _ = Describe("VMStore", func() {
         "portGroupRef": "missing"
     }
 ]`
+				apiInterfacesJSON = fmt.Sprintf(interfacesJSON, apiPortGroupJSON)
+				exportedInterfacesJSON = fmt.Sprintf(interfacesJSON, exportedPortGroupJSON)
 			})
 
 			It("retains both adapters and the host's interfaces", func() {
@@ -138,7 +141,7 @@ var _ = Describe("VMStore", func() {
 
 					var response map[string]json.RawMessage
 					Expect(json.Unmarshal(encoded, &response)).To(Succeed())
-					Expect(response["hostVmkernelInterfaces"]).To(MatchJSON(interfacesJSON))
+					Expect(response["hostVmkernelInterfaces"]).To(MatchJSON(apiInterfacesJSON))
 					Expect(string(response["nics"])).To(ContainSubstring(`"portGroup"`))
 					Expect(string(encoded)).NotTo(ContainSubstring(`"maxMtu"`))
 				},
@@ -160,7 +163,7 @@ var _ = Describe("VMStore", func() {
 				Expect(rows).To(HaveLen(2))
 				column := slices.Index(rows[0], "host_vmkernel_interfaces")
 				Expect(column).To(BeNumerically(">=", 0))
-				Expect(rows[1][column]).To(MatchJSON(interfacesJSON))
+				Expect(rows[1][column]).To(MatchJSON(exportedInterfacesJSON))
 			})
 
 			It("exports each adapter's group without changing its assignment type", func() {
@@ -178,8 +181,8 @@ var _ = Describe("VMStore", func() {
 				typeColumn := slices.Index(rows[0], "type")
 				Expect(groupColumn).To(BeNumerically(">=", 0))
 				Expect(typeColumn).To(BeNumerically(">=", 0))
-				Expect(rows[1][groupColumn]).To(MatchJSON(groupJSON))
-				Expect(rows[2][groupColumn]).To(MatchJSON(groupJSON))
+				Expect(rows[1][groupColumn]).To(MatchJSON(exportedPortGroupJSON))
+				Expect(rows[2][groupColumn]).To(MatchJSON(exportedPortGroupJSON))
 				Expect([]string{rows[1][typeColumn], rows[2][typeColumn]}).To(ConsistOf("assigned", "manual"))
 			})
 		},
