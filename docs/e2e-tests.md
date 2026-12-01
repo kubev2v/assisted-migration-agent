@@ -2,6 +2,20 @@
 
 ## Running
 
+CI waits for the Konflux-built `oma-appliance` image for the tested commit
+(`on-pr-<head SHA>` for pull requests, `<commit SHA>` for pushes) and both
+matching planner images in one step with a shared 60-minute timeout.
+It selects planner images tagged with the pull request's target branch, or
+the current branch for pushes and manual runs (`main` or `stable`), for
+example `migration-planner-api:main` and `migration-planner-rhcos-iso:main`, from
+`quay.io/redhat-user-workloads/assisted-migration-tenant`. It extracts
+`/rhcos.iso` from the ISO image as `iso/rhcos-live-iso.x86_64.iso`, and passes
+the images and ISO directory to the Podman test runner. The workflow builds
+the test binary locally. Manual runs also wait for the selected commit's
+Konflux image and must select `main` or `stable`. If any image remains
+unavailable, the wait step times out rather than falling back to another tag.
+Local commands below still accept locally built images.
+
 ```bash
 # Build and run (container mode, default)
 make e2e
