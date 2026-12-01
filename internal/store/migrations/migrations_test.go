@@ -297,7 +297,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			DeferCleanup(db.Close)
 			Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version >= ?`, networkTopologyVersion)
 			Expect(err).NotTo(HaveOccurred())
 
 			if legacy {
@@ -435,7 +435,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
 			_, err := db.Exec(string(downSQL))
 			Expect(err).NotTo(HaveOccurred())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
+			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version >= ?`, networkTopologyVersion)
 			Expect(err).NotTo(HaveOccurred())
 
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
@@ -524,6 +524,104 @@ var _ = Describe("Network topology upgrade before vport existed", func() {
 			WHERE table_name = 'vport' AND column_name = 'Key'
 		`).Scan(&keyColumns)).To(Succeed())
 		Expect(keyColumns).To(BeZero())
+	})
+})
+
+var _ = Describe("Network configuration collection migration", func() {
+	const networkConfigurationVersion = 10
+
+	It("adds empty configuration tables to a saved collection and preserves its NICs through rollback", func() {
+		ctx := context.Background()
+		path := filepath.Join(GinkgoT().TempDir(), "collection_100.duckdb")
+		db, err := sql.Open("duckdb", path)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+
+		_, err = db.ExecContext(ctx, `
+			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
+			CREATE TABLE vnic ("Host ID" VARCHAR, "Network Device" VARCHAR, "Speed" INTEGER);
+			INSERT INTO vnic VALUES ('host-1', 'vmnic0', 10000);
+			INSERT INTO collection_schema_migrations SELECT version FROM range(1, ?) AS r(version);
+		`, networkConfigurationVersion)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(migrations.ValidateCollection(ctx, db, "collection_100")).To(MatchError(ContainSubstring("schema requires migrations")))
+		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+		Expect(migrations.ValidateCollection(ctx, db, "collection_100")).To(Succeed())
+
+		var connections, policies int
+		row := db.QueryRowContext(ctx, `
+			SELECT (SELECT COUNT(*) FROM physical_nic_connections),
+			       (SELECT COUNT(*) FROM host_network_policies)
+		`)
+		Expect(row.Scan(&connections, &policies)).To(Succeed())
+		Expect(connections).To(BeZero())
+		Expect(policies).To(BeZero())
+
+		downSQL, err := os.ReadFile("collection/down/010_network_configuration.sql")
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, string(downSQL))
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, `DELETE FROM collection_schema_migrations WHERE version >= ?`, networkConfigurationVersion)
+		Expect(err).NotTo(HaveOccurred())
+
+		var tables, speed int
+		row = db.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM information_schema.tables
+			WHERE table_name IN ('physical_nic_connections', 'host_network_policies')
+		`)
+		Expect(row.Scan(&tables)).To(Succeed())
+		Expect(tables).To(BeZero())
+		row = db.QueryRowContext(ctx, `SELECT "Speed" FROM vnic WHERE "Host ID" = 'host-1' AND "Network Device" = 'vmnic0'`)
+		Expect(row.Scan(&speed)).To(Succeed())
+		Expect(speed).To(Equal(10000))
+		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+	})
+
+	It("preserves configuration present before migrations run", func() {
+		ctx := context.Background()
+		path := filepath.Join(GinkgoT().TempDir(), "collection_100.duckdb")
+		db, err := sql.Open("duckdb", path)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+
+		Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
+		_, err = db.ExecContext(ctx, `
+			INSERT INTO vinfo ("VM ID", "VM", "Host", "Host ID")
+			VALUES ('vm-1', 'saved-vm', 'esxi-1', 'host-1');
+			INSERT INTO vhost ("Host", "Object ID", "VI SDK UUID")
+			VALUES ('esxi-1', 'host-1', 'vc');
+			INSERT INTO vnic ("Host", "Host ID", "Network Device", "Speed")
+			VALUES ('esxi-1', 'host-1', 'vmnic0', 10000);
+			INSERT INTO physical_nic_connections
+			VALUES ('host-1', 'vmnic0', 'distributed', 'dvs-1', 'distributed', NULL, '42', 'uplink-group');
+			INSERT INTO host_network_policies
+			VALUES ('host-1', 'distributed', 'dvs-1', 'distributed', 'storage', 'dpg-1',
+			    '{"inherited":false,"activeUplinks":["Uplink 2","Uplink 1"],"standbyUplinks":[]}',
+			    '[{"name":"lag1","mode":"active","loadBalanceAlgorithm":"srcDestIp"}]');
+		`)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+		Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+
+		vm, err := store.NewVMStore(db).Get(ctx, "vm-1")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(vm.HostPhysicalNICs).To(HaveLen(1))
+		Expect(vm.HostPhysicalNICs[0].Connections).To(HaveLen(1))
+		Expect(vm.HostPhysicalNICs[0].Connections[0].UplinkPortKey).To(HaveValue(Equal("42")))
+		Expect(vm.HostPhysicalNICs[0].Connections[0].UplinkPortGroupKey).To(HaveValue(Equal("uplink-group")))
+		Expect(vm.HostNetworkPolicies).To(HaveLen(1))
+
+		policy := vm.HostNetworkPolicies[0]
+		Expect(policy.PortGroupID).To(HaveValue(Equal("dpg-1")))
+		Expect(policy.Teaming).NotTo(BeNil())
+		Expect(policy.Teaming.Inherited).To(HaveValue(BeFalse()))
+		Expect(policy.Teaming.ActiveUplinks).To(HaveValue(Equal([]string{"Uplink 2", "Uplink 1"})))
+		Expect(policy.Teaming.StandbyUplinks).To(HaveValue(BeEmpty()))
+		Expect(policy.LACPGroups).To(HaveValue(HaveLen(1)))
+		Expect((*policy.LACPGroups)[0].Name).To(Equal("lag1"))
 	})
 })
 

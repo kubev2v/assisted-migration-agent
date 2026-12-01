@@ -69,6 +69,7 @@ type VM struct {
 
 	Disks                  []Disk
 	HostPhysicalNICs       []HostPhysicalNIC
+	HostNetworkPolicies    []HostNetworkPolicy
 	HostVMkernelInterfaces []VMkernelInterface
 	NICs                   []NIC
 	Devices                []Device
@@ -167,7 +168,42 @@ type StorageArray struct {
 	ModelID  string
 }
 
+type PhysicalNICConnection struct {
+	SwitchName         string  `json:"switchName"`
+	SwitchID           *string `json:"switchId,omitempty"`
+	SwitchType         *string `json:"switchType,omitempty"`
+	UplinkName         *string `json:"uplinkName,omitempty"`
+	UplinkPortKey      *string `json:"uplinkPortKey,omitempty"`
+	UplinkPortGroupKey *string `json:"uplinkPortGroupKey,omitempty"`
+}
+
+type NetworkTeamingPolicy struct {
+	Policy               *string   `json:"policy,omitempty"`
+	Inherited            *bool     `json:"inherited,omitempty"`
+	PolicyInherited      *bool     `json:"policyInherited,omitempty"`
+	UplinkOrderInherited *bool     `json:"uplinkOrderInherited,omitempty"`
+	ActiveUplinks        *[]string `json:"activeUplinks,omitempty"`
+	StandbyUplinks       *[]string `json:"standbyUplinks,omitempty"`
+}
+
+type LACPGroup struct {
+	Name                 string `json:"name"`
+	Mode                 string `json:"mode"`
+	LoadBalanceAlgorithm string `json:"loadBalanceAlgorithm"`
+}
+
+type HostNetworkPolicy struct {
+	SwitchName    string                `json:"switchName"`
+	SwitchID      *string               `json:"switchId,omitempty"`
+	SwitchType    string                `json:"switchType"`
+	PortGroupName *string               `json:"portGroupName,omitempty"`
+	PortGroupID   *string               `json:"portGroupId,omitempty"`
+	Teaming       *NetworkTeamingPolicy `json:"teaming,omitempty"`
+	LACPGroups    *[]LACPGroup          `json:"lacpGroups,omitempty"`
+}
+
 type HostPhysicalNIC struct {
+	Connections   []PhysicalNICConnection
 	ID            string
 	LinkSpeedMbps *int32
 }
