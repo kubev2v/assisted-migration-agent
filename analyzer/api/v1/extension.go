@@ -82,9 +82,30 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 	}
 
 	hostNICs := make([]HostPhysicalNIC, 0, len(vm.HostPhysicalNICs))
+
 	for _, nic := range vm.HostPhysicalNICs {
-		hostNICs = append(hostNICs, HostPhysicalNIC{Id: nic.ID, LinkSpeedMbps: nic.LinkSpeedMbps})
+		item := HostPhysicalNIC{Id: nic.ID, LinkSpeedMbps: nic.LinkSpeedMbps}
+
+		if len(nic.Connections) > 0 {
+			connections := make([]PhysicalNICConnection, 0, len(nic.Connections))
+
+			for _, connection := range nic.Connections {
+				connections = append(connections, PhysicalNICConnection{
+					SwitchName:         connection.SwitchName,
+					SwitchId:           connection.SwitchID,
+					SwitchType:         connection.SwitchType,
+					UplinkName:         connection.UplinkName,
+					UplinkPortKey:      connection.UplinkPortKey,
+					UplinkPortGroupKey: connection.UplinkPortGroupKey,
+				})
+			}
+
+			item.Connections = &connections
+		}
+
+		hostNICs = append(hostNICs, item)
 	}
+
 	details.HostPhysicalNics = &hostNICs
 
 	if vm.Annotation != "" {
@@ -107,6 +128,47 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 	}
 
 	details.HostVmkernelInterfaces = &interfaces
+
+	policies := make([]HostNetworkPolicy, 0, len(vm.HostNetworkPolicies))
+
+	for _, policy := range vm.HostNetworkPolicies {
+		item := HostNetworkPolicy{
+			SwitchName:    policy.SwitchName,
+			SwitchId:      policy.SwitchID,
+			SwitchType:    policy.SwitchType,
+			PortGroupName: policy.PortGroupName,
+			PortGroupId:   policy.PortGroupID,
+		}
+
+		if policy.Teaming != nil {
+			item.Teaming = &NetworkTeamingPolicy{
+				Policy:               policy.Teaming.Policy,
+				Inherited:            policy.Teaming.Inherited,
+				PolicyInherited:      policy.Teaming.PolicyInherited,
+				UplinkOrderInherited: policy.Teaming.UplinkOrderInherited,
+				ActiveUplinks:        policy.Teaming.ActiveUplinks,
+				StandbyUplinks:       policy.Teaming.StandbyUplinks,
+			}
+		}
+
+		if policy.LACPGroups != nil {
+			groups := make([]LACPGroup, 0, len(*policy.LACPGroups))
+
+			for _, group := range *policy.LACPGroups {
+				groups = append(groups, LACPGroup{
+					Name:                 group.Name,
+					Mode:                 group.Mode,
+					LoadBalanceAlgorithm: group.LoadBalanceAlgorithm,
+				})
+			}
+
+			item.LacpGroups = &groups
+		}
+
+		policies = append(policies, item)
+	}
+
+	details.HostNetworkPolicies = &policies
 
 	if vm.UUID != "" {
 		details.Uuid = &vm.UUID

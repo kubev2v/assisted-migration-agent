@@ -107,7 +107,7 @@ var _ = Describe("VM host physical NICs", func() {
 			idCol := slices.Index(rows[0], "id")
 			nicCol := slices.Index(rows[0], "host_physical_nics")
 			Expect(idCol).To(BeNumerically(">=", 0))
-			Expect(nicCol).To(Equal(len(rows[0]) - 2))
+			Expect(nicCol).To(Equal(len(rows[0]) - 3))
 			Expect(rows[0][nicCol+1]).To(Equal("host_vmkernel_interfaces"))
 			Expect(rows[0]).To(ContainElement("network_1"))
 			seen := map[string]bool{}
@@ -133,7 +133,295 @@ var _ = Describe("VM host physical NICs", func() {
 		Expect(err).NotTo(HaveOccurred())
 		checkRows(rows)
 	})
-	DescribeTable("keeps RVTools host networking only for unambiguous ownership after merging files", func(sources []string, wantNICs, wantInterfaces string) {
+
+	Context("network configuration", func() {
+		var (
+			expectedUplinkName       *string
+			expectedUplinkKey        *string
+			expectedManagementPolicy *string
+			expectedInherited        *bool
+			expectedStandby          *[]string
+			otherID                  string
+		)
+
+		BeforeEach(func() {
+			expectedUplinkName = nil
+			expectedUplinkKey = nil
+			expectedManagementPolicy = nil
+			expectedInherited = nil
+			expectedStandby = nil
+		})
+
+		checkNetworkConfiguration := func() {
+			_, err := st.Querier().ExecContext(ctx, `UPDATE vinfo SET "Host" = 'changed-display-name' WHERE "VM ID" = 'vm-1'`)
+			Expect(err).NotTo(HaveOccurred())
+
+			vm, err := st.VM().Get(ctx, "vm-1")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vm.HostPhysicalNICs).To(HaveLen(2))
+			Expect(vm.HostPhysicalNICs[0].Connections).To(HaveLen(1))
+			Expect(vm.HostPhysicalNICs[0].Connections[0].SwitchName).To(Equal("vSwitch0"))
+			Expect(vm.HostPhysicalNICs[0].Connections[0].UplinkName).To(BeNil())
+			Expect(vm.HostPhysicalNICs[1].Connections).To(HaveLen(1))
+			Expect(vm.HostPhysicalNICs[1].LinkSpeedMbps).To(BeNil())
+			distributed := vm.HostPhysicalNICs[1].Connections[0]
+			Expect(distributed.SwitchName).To(Equal("distributed"))
+			Expect(distributed.UplinkName).To(Equal(expectedUplinkName))
+			Expect(distributed.UplinkPortKey).To(Equal(expectedUplinkKey))
+			Expect(vm.HostNetworkPolicies).To(HaveLen(4))
+
+			var foundPolicy, foundLACP bool
+			for _, policy := range vm.HostNetworkPolicies {
+				if policy.PortGroupName != nil && *policy.PortGroupName == "management" {
+					Expect(policy.Teaming.Policy).To(Equal(expectedManagementPolicy))
+				}
+
+				if policy.PortGroupName != nil && *policy.PortGroupName == "storage" {
+					foundPolicy = true
+					Expect(*policy.Teaming.ActiveUplinks).To(Equal([]string{"Uplink 2", "Uplink 1"}))
+					Expect(policy.Teaming.Inherited).To(Equal(expectedInherited))
+					Expect(policy.Teaming.StandbyUplinks).To(Equal(expectedStandby))
+				}
+
+				if policy.LACPGroups != nil {
+					foundLACP = true
+					Expect((*policy.LACPGroups)[0].Name).To(Equal("lag1"))
+				}
+			}
+
+			Expect(foundPolicy).To(BeTrue())
+			Expect(foundLACP).To(BeTrue())
+
+			other, err := st.VM().Get(ctx, otherID)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(other.HostNetworkPolicies).To(BeEmpty())
+
+			var expectedNics, expectedPolicies json.RawMessage
+			details := []any{
+				v2.NewVirtualMachineDetailFromModel(*vm),
+				v1.NewVirtualMachineDetailFromModel(*vm),
+			}
+			for _, detail := range details {
+				encoded, err := json.Marshal(detail)
+				Expect(err).NotTo(HaveOccurred())
+				var response map[string]json.RawMessage
+				Expect(json.Unmarshal(encoded, &response)).To(Succeed())
+				if expectedNics == nil {
+					expectedNics = response["hostPhysicalNics"]
+					expectedPolicies = response["hostNetworkPolicies"]
+				}
+				Expect(response["hostPhysicalNics"]).To(MatchJSON(expectedNics))
+				Expect(response["hostNetworkPolicies"]).To(MatchJSON(expectedPolicies))
+			}
+
+			path := filepath.Join(dir, "network.csv")
+			Expect(st.Export().CopyScope(ctx, "vms", path)).To(Succeed())
+			data, err := os.ReadFile(path)
+			Expect(err).NotTo(HaveOccurred())
+			rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+			Expect(err).NotTo(HaveOccurred())
+			var output bytes.Buffer
+			Expect(services.NewExportService(st).WriteExcel(ctx, []string{"vms"}, &output)).To(Succeed())
+			workbook, err := excelize.OpenReader(bytes.NewReader(output.Bytes()))
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(workbook.Close)
+			excelRows, err := workbook.GetRows("VMs")
+			Expect(err).NotTo(HaveOccurred())
+			exports := [][][]string{rows, excelRows}
+			for _, exported := range exports {
+				idColumn := slices.Index(exported[0], "id")
+				nicColumn := slices.Index(exported[0], "host_physical_nics")
+				policyColumn := slices.Index(exported[0], "host_network_policies")
+				Expect(policyColumn).To(BeNumerically(">=", 0))
+				var count int
+				for _, row := range exported[1:] {
+					if row[idColumn] == "vm-1" {
+						count++
+						Expect(row[nicColumn]).To(MatchJSON(expectedNics))
+						Expect(row[policyColumn]).To(MatchJSON(expectedPolicies))
+					}
+				}
+				Expect(count).To(Equal(1))
+			}
+		}
+
+		Context("RVTools", func() {
+			BeforeEach(func() {
+				uplink := "Uplink 2"
+				expectedUplinkName = &uplink
+				otherID = "vm-2"
+
+				workbook := excelize.NewFile()
+				DeferCleanup(workbook.Close)
+				sheets := map[string][][]interface{}{
+					"vInfo": {
+						{"VM ID", "VM", "Host", "Cluster", "VI SDK UUID", "CPUs", "Memory", "Template"},
+						{"vm-1", "first", "esxi-1", "cluster", "vc", 2, 4096, "false"},
+						{"vm-2", "second", "esxi-2", "cluster", "vc", 2, 4096, "false"},
+					},
+					"vHost": {
+						{"Host", "Object ID", "Datacenter", "Cluster", "# Cores", "# CPU", "# Memory", "Model", "Vendor", "Config status"},
+						{"esxi-1", "host-1"}, {"esxi-2", "host-2"},
+					},
+					"vNIC": {
+						{"Host", "Network Device", "Speed", "Switch", "Uplink port"},
+						{"esxi-1", "key0", 10000, "vSwitch0", "VM"},
+						{"esxi-1", "key1", 0, "distributed", "Uplink 2"},
+						{"esxi-2", "key0", 1000, "other-switch", ""},
+					},
+					"vSwitch": {
+						{"Host", "Switch", "Policy"},
+						{"esxi-1", "vSwitch0", "failover_explicit"},
+					},
+					"vPort": {
+						{"Host", "Port Group", "Switch", "VLAN", "Policy"},
+						{"esxi-1", "management", "vSwitch0", "0", "VM"},
+					},
+					"dvSwitch": {
+						{"Switch", "Name", "LACP Name", "LACP Mode", "LACP Load Balance Alg."},
+						{"distributed", "distributed", "lag1", "active", "srcDestIp"},
+					},
+					"dvPort": {
+						{"Port", "Switch", "VLAN", "Object ID", "Policy", "Active Uplink", "Standby Uplink"},
+						{"storage", "distributed", "100", "dpg-1", "loadbalance_srcid", "Uplink 2, Uplink 1", "VM"},
+					},
+				}
+				for sheet, rows := range sheets {
+					_, err := workbook.NewSheet(sheet)
+					Expect(err).NotTo(HaveOccurred())
+					for i, row := range rows {
+						cell, err := excelize.CoordinatesToCellName(1, i+1)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(workbook.SetSheetRow(sheet, cell, &row)).To(Succeed())
+					}
+				}
+				path := filepath.Join(dir, "network.xlsx")
+				Expect(workbook.SaveAs(path)).To(Succeed())
+				result, err := parser.IngestRvTools(ctx, path)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result.IsValid()).To(BeTrue(), "%v", result.Errors)
+			})
+
+			It("retains source values in both APIs and CSV/XLSX", checkNetworkConfiguration)
+		})
+
+		Context("Forklift", func() {
+			BeforeEach(func() {
+				uplink := "42"
+				expectedUplinkKey = &uplink
+				managementPolicy := "loadbalance_srcid"
+				expectedManagementPolicy = &managementPolicy
+				inheritedPolicy := false
+				expectedInherited = &inheritedPolicy
+				standbyUplinks := []string{}
+				expectedStandby = &standbyUplinks
+				otherID = "vm-3"
+
+				path := filepath.Join(dir, "network.db")
+				createHostPhysicalNICForkliftSource(path)
+				sourceDB := libmodel.New(path, &vsphere.Host{}, &vsphere.Network{})
+				Expect(sourceDB.Open(false)).To(Succeed())
+				host := &vsphere.Host{Base: vsphere.Base{ID: "host-1"}}
+				Expect(sourceDB.Get(host)).To(Succeed())
+				host.Network.PNICs = []vsphere.PNIC{
+					{Key: "key0", Device: "vmnic0", LinkSpeed: 10000},
+					{Key: "key1", Device: "vmnic1", LinkSpeed: 0},
+				}
+				host.Network.Switches = []vsphere.Switch{
+					{
+						Key:     "switch-key",
+						Name:    "vSwitch0",
+						PNICs:   []string{"key0"},
+						Teaming: &vsphere.TeamingPolicy{Policy: "failover_explicit"},
+					},
+				}
+				host.Network.PortGroups = []vsphere.PortGroup{
+					{
+						Key:     "group-key",
+						Name:    "management",
+						Switch:  "switch-key",
+						Teaming: &vsphere.TeamingPolicy{Policy: "loadbalance_srcid"},
+					},
+				}
+				Expect(sourceDB.Update(host)).To(Succeed())
+				active := []string{"Uplink 2", "Uplink 1"}
+				standby := []string{}
+				inherited := false
+				Expect(sourceDB.Insert(&vsphere.Network{
+					Base: vsphere.Base{ID: "dvs-1", Name: "distributed", Variant: vsphere.NetDvSwitch},
+					Host: []vsphere.DVSHost{
+						{
+							Host: vsphere.Ref{ID: "host-1"},
+							PNIC: []string{"vmnic1"},
+							PNICLinks: []vsphere.PNICLink{
+								{Device: "vmnic1", UplinkPortKey: "42", UplinkPortGroupKey: "uplink-group"},
+							},
+						},
+					},
+					LACP: []vsphere.LACPGroup{{Name: "lag1", Mode: "active", LoadBalanceAlgorithm: "srcDestIp"}},
+				})).To(Succeed())
+				Expect(sourceDB.Insert(&vsphere.Network{
+					Base:     vsphere.Base{ID: "dpg-1", Name: "storage", Variant: vsphere.NetDvPortGroup},
+					DVSwitch: vsphere.Ref{ID: "dvs-1"},
+					Teaming: vsphere.TeamingPolicy{
+						Policy:         "loadbalance_srcid",
+						Inherited:      &inherited,
+						ActiveUplinks:  &active,
+						StandbyUplinks: &standby,
+					},
+				})).To(Succeed())
+				Expect(sourceDB.Close(false)).To(Succeed())
+				result, err := parser.IngestSqlite(ctx, path)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result.IsValid()).To(BeTrue(), "%v", result.Errors)
+			})
+
+			It("retains source values in both APIs and CSV/XLSX", checkNetworkConfiguration)
+		})
+	})
+
+	It("skips a malformed optional policy while retaining the VM and other policies", func() {
+		_, err := st.Querier().ExecContext(ctx, `
+INSERT INTO vinfo ("VM ID", "VM", "Host", "Host ID") VALUES
+    ('vm-1', 'first', 'esxi-1', 'host-1');
+INSERT INTO vhost ("Host", "Object ID", "VI SDK UUID") VALUES
+    ('esxi-1', 'host-1', 'vc');
+INSERT INTO host_network_policies ("Host ID", "Switch", "Switch Type", "Teaming") VALUES
+    ('host-1', 'a-valid', 'standard', '{
+        "policy": "failover_explicit"
+    }'),
+    ('host-1', 'b-invalid', 'standard', '{
+        "policy": "loadbalance_srcid",
+        "activeUplinks": 7
+    }'),
+    ('host-1', 'c-valid', 'standard', '{
+        "policy": "loadbalance_srcid"
+    }');
+`)
+		Expect(err).NotTo(HaveOccurred())
+
+		vm, err := st.VM().Get(ctx, "vm-1")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(vm.ID).To(Equal("vm-1"))
+		Expect(vm.HostNetworkPolicies).To(HaveLen(2))
+		Expect(vm.HostNetworkPolicies[0].SwitchName).To(Equal("a-valid"))
+		Expect(vm.HostNetworkPolicies[1].SwitchName).To(Equal("c-valid"))
+
+		details := []any{
+			v2.NewVirtualMachineDetailFromModel(*vm),
+			v1.NewVirtualMachineDetailFromModel(*vm),
+		}
+		for _, detail := range details {
+			encoded, err := json.Marshal(detail)
+			Expect(err).NotTo(HaveOccurred())
+
+			var response map[string]json.RawMessage
+			Expect(json.Unmarshal(encoded, &response)).To(Succeed())
+			Expect(response["hostNetworkPolicies"]).NotTo(ContainSubstring("b-invalid"))
+		}
+	})
+
+	DescribeTable("keeps RVTools host networking only for unambiguous ownership after merging files", func(sources []string, wantNICs, wantInterfaces, wantPolicies string) {
 		for i, source := range sources {
 			id := fmt.Sprintf("source_%d", i)
 			sourceDB, err := pool.NewDatabase(id, filepath.Join(dir, id+".duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
@@ -166,8 +454,12 @@ var _ = Describe("VM host physical NICs", func() {
 					{"esxi-1", "host-1", source, "dc", "cluster", 8, 1, 32768, "model", "vendor", "green"},
 				},
 				"vNIC": {
-					{"Host", "Network Device", "Speed"},
-					{"esxi-1", "vmnic0", speed},
+					{"Host", "Network Device", "Speed", "Switch"},
+					{"esxi-1", "vmnic0", speed, "vSwitch0"},
+				},
+				"vSwitch": {
+					{"Host", "Switch", "Policy"},
+					{"esxi-1", "vSwitch0", "failover_explicit"},
 				},
 				"vSC_VMK": {
 					{"Host", "Device", "Port Group", "MTU"},
@@ -205,17 +497,21 @@ var _ = Describe("VM host physical NICs", func() {
 				Expect(json.Unmarshal(encoded, &response)).To(Succeed())
 				Expect(response["hostPhysicalNics"]).To(MatchJSON(wantNICs))
 				Expect(response["hostVmkernelInterfaces"]).To(MatchJSON(wantInterfaces))
+				Expect(response["hostNetworkPolicies"]).To(MatchJSON(wantPolicies))
 			}
 		}
 		checkRows := func(rows [][]string) {
 			Expect(rows).To(HaveLen(len(sources) + 1))
 			nicColumn := slices.Index(rows[0], "host_physical_nics")
 			interfaceColumn := slices.Index(rows[0], "host_vmkernel_interfaces")
+			policyColumn := slices.Index(rows[0], "host_network_policies")
 			Expect(nicColumn).To(BeNumerically(">=", 0))
 			Expect(interfaceColumn).To(BeNumerically(">=", 0))
+			Expect(policyColumn).To(BeNumerically(">=", 0))
 			for _, row := range rows[1:] {
 				Expect(row[nicColumn]).To(MatchJSON(wantNICs))
 				Expect(row[interfaceColumn]).To(MatchJSON(wantInterfaces))
+				Expect(row[policyColumn]).To(MatchJSON(wantPolicies))
 			}
 		}
 		path := filepath.Join(dir, "merged.csv")
@@ -235,8 +531,10 @@ var _ = Describe("VM host physical NICs", func() {
 		checkRows(rows)
 	},
 		Entry("same vCenter repeated host", []string{"vc-1", "vc-1"},
-			`[{"id":"vmnic0","linkSpeedMbps":10000}]`, `[{"device":"vmk0","mtu":1500}]`),
-		Entry("different vCenters with the same host ID", []string{"vc-1", "vc-2"}, `[]`, `[]`),
+			`[{"id":"vmnic0","linkSpeedMbps":10000,"connections":[{"switchName":"vSwitch0"}]}]`,
+			`[{"device":"vmk0","mtu":1500}]`,
+			`[{"switchName":"vSwitch0","switchType":"standard","teaming":{"policy":"failover_explicit"}}]`),
+		Entry("different vCenters with the same host ID", []string{"vc-1", "vc-2"}, `[]`, `[]`, `[]`),
 	)
 
 	DescribeTable("imports fresh source data through both APIs and VM exports", func(source string) {

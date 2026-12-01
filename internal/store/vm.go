@@ -260,6 +260,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 	var metadata metadataMap
 	var hostNICs duckdb.Composite[[]models.HostPhysicalNIC]
 	var annotation string
+	var networkPolicies string
 	var (
 		uMoid                                               sql.NullString
 		uVmName                                             sql.NullString
@@ -293,6 +294,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		&metadata,
 		&inspectionState, &inspectionDetails, &inspectionError, &nicCount,
 		&hostNICs,
+		&networkPolicies,
 		&vAppProducts,
 		&interfacesJSON,
 	)
@@ -302,6 +304,25 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 
 	result := fromDB(pvm, vmDisks)
 	result.HostPhysicalNICs = hostNICs.Get()
+
+	var policies []json.RawMessage
+	err = json.Unmarshal([]byte(networkPolicies), &policies)
+	if err != nil {
+		zap.S().Warnw("skipping malformed host network policies", "vm_id", id, "error", err)
+		policies = nil
+	}
+
+	for _, data := range policies {
+		var policy models.HostNetworkPolicy
+		err = json.Unmarshal(data, &policy)
+		if err != nil {
+			zap.S().Warnw("skipping malformed host network policy", "vm_id", id, "error", err)
+			continue
+		}
+
+		result.HostNetworkPolicies = append(result.HostNetworkPolicies, policy)
+	}
+
 	result.Annotation = annotation
 
 	err = json.Unmarshal([]byte(interfacesJSON), &result.HostVMkernelInterfaces)

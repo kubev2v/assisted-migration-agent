@@ -209,7 +209,8 @@ var vmsQuery = `
 				v."migration_excluded" AS migration_excluded,
 ` + vmAssessmentSelectCols + `,
 				COALESCE(hn.nics, '[]') AS host_physical_nics,
-				COALESCE(hv.interfaces, '[]') AS host_vmkernel_interfaces
+				COALESCE(hv.interfaces, '[]') AS host_vmkernel_interfaces,
+				COALESCE(hp.policies, '[]') AS host_network_policies
 
 			FROM vinfo v
 			-- Aggregate NICs per host to keep one export row per VM.
@@ -217,10 +218,21 @@ var vmsQuery = `
 				SELECT
 					"Host ID",
 					to_json(LIST(
-						{
+						-- Keep nullable speed in the base object and omit unknown connection fields.
+						json_merge_patch({
 						    'id': "Network Device",
 						    'linkSpeedMbps': "Speed"
-						}
+						}, {
+						    'connections': CASE WHEN len(connections) > 0 THEN
+						        list_transform(connections, lambda c: json_merge_patch('{}', {
+						            'switchName': c.SwitchName,
+						            'switchId': c.SwitchID,
+						            'switchType': c.SwitchType,
+						            'uplinkName': c.UplinkName,
+						            'uplinkPortKey': c.UplinkPortKey,
+						            'uplinkPortGroupKey': c.UplinkPortGroupKey
+						        })) END
+						})
 						ORDER BY "Network Device"
 					)) AS nics
 				FROM (` + hostPhysicalNICsQuery + `) n
@@ -228,6 +240,7 @@ var vmsQuery = `
 				GROUP BY "Host ID"
 			) hn ON hn."Host ID" = v."Host ID"
 			LEFT JOIN (` + hostVMkernelInterfacesQuery + `) hv ON hv.host_id = v."Host ID"
+			LEFT JOIN (` + hostNetworkPoliciesQuery + `) hp ON hp."Host ID" = v."Host ID"
 ` + vmDiskTotalsJoin + `
 ` + vmAssessmentJoins + `
 

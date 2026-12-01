@@ -348,8 +348,23 @@ type GroupResponse struct {
 	Vms       []VirtualMachine        `json:"vms"`
 }
 
+// HostNetworkPolicy defines model for HostNetworkPolicy.
+type HostNetworkPolicy struct {
+	// LacpGroups Reported LACP configuration, not proof of external physical-switch configuration.
+	LacpGroups    *[]LACPGroup          `json:"lacpGroups,omitempty"`
+	PortGroupId   *string               `json:"portGroupId,omitempty"`
+	PortGroupName *string               `json:"portGroupName,omitempty"`
+	SwitchId      *string               `json:"switchId,omitempty"`
+	SwitchName    string                `json:"switchName"`
+	SwitchType    string                `json:"switchType"`
+	Teaming       *NetworkTeamingPolicy `json:"teaming,omitempty"`
+}
+
 // HostPhysicalNIC defines model for HostPhysicalNIC.
 type HostPhysicalNIC struct {
+	// Connections Reported connections of this host physical NIC; omitted when unavailable.
+	Connections *[]PhysicalNICConnection `json:"connections,omitempty"`
+
 	// Id Source physical NIC identity, scoped to the VM's host and collection.
 	Id string `json:"id"`
 
@@ -388,6 +403,13 @@ type InventoryTotals struct {
 
 	// TotalVMs Total number of VMs in the cluster
 	TotalVMs int `json:"totalVMs"`
+}
+
+// LACPGroup defines model for LACPGroup.
+type LACPGroup struct {
+	LoadBalanceAlgorithm string `json:"loadBalanceAlgorithm"`
+	Mode                 string `json:"mode"`
+	Name                 string `json:"name"`
 }
 
 // MemoryOverCommitRatio Memory over-commit ratio
@@ -454,6 +476,21 @@ type NetworkPortGroup struct {
 	Type   string         `json:"type"`
 }
 
+// NetworkTeamingPolicy defines model for NetworkTeamingPolicy.
+type NetworkTeamingPolicy struct {
+	// ActiveUplinks Reported ordered active uplinks; omitted when unknown.
+	ActiveUplinks *[]string `json:"activeUplinks,omitempty"`
+
+	// Inherited Whether the reported distributed teaming configuration inherits its parent setting.
+	Inherited       *bool   `json:"inherited,omitempty"`
+	Policy          *string `json:"policy,omitempty"`
+	PolicyInherited *bool   `json:"policyInherited,omitempty"`
+
+	// StandbyUplinks Reported ordered standby uplinks; omitted when unknown.
+	StandbyUplinks       *[]string `json:"standbyUplinks,omitempty"`
+	UplinkOrderInherited *bool     `json:"uplinkOrderInherited,omitempty"`
+}
+
 // OptimizationStatus Status of utilization-based optimization attempt
 type OptimizationStatus struct {
 	// Attempted Whether optimization was attempted based on available utilization data
@@ -479,6 +516,22 @@ type OsDiskEstimationEntry struct {
 
 	// VmCount Number of VMs at this complexity level.
 	VmCount int `json:"vmCount"`
+}
+
+// PhysicalNICConnection defines model for PhysicalNICConnection.
+type PhysicalNICConnection struct {
+	SwitchId *string `json:"switchId,omitempty"`
+
+	// SwitchName Reported virtual switch name; this is configured membership, not an observed traffic path.
+	SwitchName string  `json:"switchName"`
+	SwitchType *string `json:"switchType,omitempty"`
+
+	// UplinkName Reported uplink display name, when supplied by the source.
+	UplinkName         *string `json:"uplinkName,omitempty"`
+	UplinkPortGroupKey *string `json:"uplinkPortGroupKey,omitempty"`
+
+	// UplinkPortKey Exact distributed uplink port key; it is not an uplink display name.
+	UplinkPortKey *string `json:"uplinkPortKey,omitempty"`
 }
 
 // Process defines model for Process.
@@ -819,6 +872,9 @@ type VirtualMachineDetail struct {
 
 	// HostName Guest hostname
 	HostName *string `json:"hostName,omitempty"`
+
+	// HostNetworkPolicies Reported switch and port-group policies scoped to the VM's host.
+	HostNetworkPolicies *[]HostNetworkPolicy `json:"hostNetworkPolicies,omitempty"`
 
 	// HostPhysicalNics Physical NICs reported on the VM's host. An empty array means no records were retained.
 	HostPhysicalNics *[]HostPhysicalNIC `json:"hostPhysicalNics,omitempty"`
