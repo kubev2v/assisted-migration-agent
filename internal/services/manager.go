@@ -207,6 +207,8 @@ func (m *ServiceManager) VddkService() *VddkService {
 	return m.vddk
 }
 
+// ImageUpgradeService returns the image upgrade service. The agent always registers it
+// (NewAgentServiceManager fails startup otherwise); the analyzer does not serve these handlers.
 func (m *ServiceManager) ImageUpgradeService() *ImageUpgradeService { return m.imageUpgrade }
 
 func (m *ServiceManager) ForecasterService() *ForecasterService {

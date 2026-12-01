@@ -72,7 +72,7 @@ uses published Konflux metadata and the real skopeo exporter with a tiny layer.
 Upload errors are `400` for invalid input, `409` for connected mode, another
 upload in progress, or a published archive still pending host resolution,
 `413` for size limits, `507` for insufficient storage, and `500` for unexpected
-failures. Unavailable services and uploads interrupted by cancellation or a
+failures. Uploads interrupted by cancellation or a
 deadline return `503`.
 
 Uploads are serialized while receiving and validating an archive. The request

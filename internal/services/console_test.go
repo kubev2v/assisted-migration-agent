@@ -81,6 +81,14 @@ var _ = Describe("Console Service", func() {
 			client, err := console.NewConsoleClient(server.URL, "")
 			Expect(err).NotTo(HaveOccurred())
 
+			imageUpgrade, err := services.NewImageUpgradeService(tmpDir, "v0.31.0", func(context.Context) (models.AgentMode, error) {
+				return models.AgentModeConnected, nil
+			})
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(imageUpgrade.Stop)
+			imageUpgrade.WithConsole(client, uuid.MustParse(cfg.SourceID))
+			mgr = services.NewServiceManager(tmpDir, services.WithPool(pool), services.WithImageUpgradeService(imageUpgrade))
+
 			consoleSrv, err := services.NewConsoleService(cfg, client, mgr, st)
 			Expect(err).NotTo(HaveOccurred())
 

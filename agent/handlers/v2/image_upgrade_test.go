@@ -223,12 +223,6 @@ var _ = Describe("Image upgrade endpoints", func() {
 		Expect(upload("file", archive, false).Code).To(Equal(http.StatusConflict))
 	})
 
-	It("reports an unavailable image upgrade service", func() {
-		provider.imageUpgrade = nil
-		setup()
-		Expect(upload("file", []byte("ignored"), false).Code).To(Equal(http.StatusServiceUnavailable))
-	})
-
 	It("returns service unavailable when the image upgrade service has stopped", func() {
 		provider.imageUpgrade.Stop()
 		archive, _ := test.ImageUpgradeArchive("v0.32.0", "v0.30.0", "")
