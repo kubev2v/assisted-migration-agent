@@ -123,6 +123,12 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 				}
 				collectionDb.ID = id
 
+				if err := ctx.Err(); err != nil {
+					r.Err = err
+					r.Canceled = true
+					return r, err
+				}
+
 				return r, nil
 			},
 		})
@@ -187,6 +193,12 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 			}
 
 			log.Infow("collection database created", "path", collectionDb.Path)
+
+			if err := ctx.Err(); err != nil {
+				r.Err = err
+				r.Canceled = true
+				return r, err
+			}
 
 			return r, nil
 		},
@@ -310,6 +322,12 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 
 				log.Infow("rvtools file ingested", "file", file)
 
+				if err := ctx.Err(); err != nil {
+					r.Err = err
+					r.Canceled = true
+					return r, err
+				}
+
 				return r, nil
 			},
 		})
@@ -353,17 +371,64 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 
 			log.Info("inventory created from rvtools data")
 			r.Inventory = invBytes
+
+			if err := ctx.Err(); err != nil {
+				r.Err = err
+				r.Canceled = true
+				return r, err
+			}
+
 			return r, nil
 		},
 	})
 
-	// 4. Publish: write an inventory-update event to the outbox.
+	// 4. Add collection to the pool
 	units = append(units, work.WorkUnit[models.CollectorStatus, models.CollectorResult]{
 		Status: func() models.CollectorStatus {
 			return models.CollectorStatus{State: models.CollectorStateCollected}
 		},
 		Work: func(ctx context.Context, r models.CollectorResult) (models.CollectorResult, error) {
+			st, err := collectionDb.Store()
+			if err != nil {
+				r.Err = err
+				return r, err
+			}
+
+			if err := st.Checkpoint(ctx); err != nil {
+				r.Err = err
+				return r, err
+			}
+
+			mainDB, err := f.pool.Get(store.MainDatabaseID)
+			if err != nil {
+				err := fmt.Errorf("failed to get main database: %w", err)
+				r.Err = err
+				return r, err
+			}
+
+			mainSt, err := mainDB.Store()
+			if err != nil {
+				err := fmt.Errorf("failed to get main store: %w", err)
+				r.Err = err
+				return r, err
+			}
+
+			if err := mainSt.Collection().Delete(ctx, database); err != nil {
+				r.Err = err
+				return r, err
+			}
+
+			f.pool.Add(collectionDb)
 			r.Completed = true
+
+			if err := ctx.Err(); err != nil {
+				r.Canceled = true
+				r.Completed = false
+				return r, nil
+			}
+
+			zap.S().Infow("collection database added to pool", "id", collectionDb.ID, "path", collectionDb.Path)
+
 			return r, nil
 		},
 	})
@@ -378,89 +443,81 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 			}
 		}
 
-		if result.Err != nil {
-			zap.S().Errorw("pipeline failed", "error", result.Err)
-		}
-
-		if database == "" {
+		if result.Completed {
 			return nil
 		}
 
-		if collectionDb != nil {
-			st, err := collectionDb.Store()
-			if err == nil {
-				if err := st.Checkpoint(ctx); err != nil {
-					zap.S().Warnw("failed to checkpoint", "error", err)
-				}
-			}
-		}
-
+		// There are only 2 situations when we can hit this line: cancelation or error
+		// For both, we need to remove the collectionDb if present
 		mainDB, err := f.pool.Get(store.MainDatabaseID)
 		if err != nil {
 			zap.S().Errorw("failed to get main database during RVTools finalization", "error", err)
 			return fmt.Errorf("failed to get main database: %w", err)
 		}
+
 		mainSt, err := mainDB.Store()
 		if err != nil {
 			zap.S().Errorw("failed to get main store during RVTools finalization", "error", err)
 			return fmt.Errorf("failed to get main store: %w", err)
 		}
 
-		switch {
-		case result.Completed:
-			f.pool.Add(collectionDb)
+		// Cancelled before publish: drop the marker and the database file.
+		// In case of canceling, there's no point in keeping the collection around. We don't need to inspect it.
+		if result.Canceled {
 			if err := mainSt.Collection().Delete(ctx, database); err != nil {
 				zap.S().Warnw("failed to delete collection marker", "error", err)
 			}
-			zap.S().Infow("collection database added to pool", "id", collectionDb.ID, "path", collectionDb.Path)
-		case result.Err != nil:
-			message := duckdb_parser.RVToolsFailureMessage
 
-			var processing *duckdb_parser.RVToolsProcessingError
-			var validation *duckdb_parser.SchemaValidationError
-			var workbook *duckdb_parser.XLSXError
-
-			stage := duckdb_parser.RVToolsStageParsing
-			if errors.As(result.Err, &processing) {
-				stage = processing.Stage
+			if collectionDb == nil {
+				return nil
 			}
 
-			switch stage {
-			case duckdb_parser.RVToolsStageInitialization:
-				message = "Could not start processing the RVTools file"
-			case duckdb_parser.RVToolsStageParsing:
-				switch {
-				case errors.As(result.Err, &validation):
-					if text := validation.Error(); text != "" {
-						message = text
-					}
-					zap.S().Errorw("RVTools schema validation failed", "issues", validation.Result.Errors)
-				case errors.As(result.Err, &workbook):
-					message = workbook.Error()
-					zap.S().Errorw("failed to read RVTools workbook", "error", workbook.Cause)
+			if err := f.pool.Delete(collectionDb.ID); err != nil {
+				zap.S().Warnw("failed to remove collection database from pool", "id", collectionDb.ID, "error", err)
+			}
+
+			_ = collectionDb.Close()
+			if err := os.Remove(collectionDb.Path); err != nil {
+				zap.S().Warnw("failed to remove collection database file", "error", err)
+			}
+
+			return nil
+		}
+
+		// Process the error
+		message := duckdb_parser.RVToolsFailureMessage
+
+		var processing *duckdb_parser.RVToolsProcessingError
+		var validation *duckdb_parser.SchemaValidationError
+		var workbook *duckdb_parser.XLSXError
+
+		stage := duckdb_parser.RVToolsStageParsing
+		if errors.As(result.Err, &processing) {
+			stage = processing.Stage
+		}
+
+		switch stage {
+		case duckdb_parser.RVToolsStageInitialization:
+			message = "Could not start processing the RVTools file"
+		case duckdb_parser.RVToolsStageParsing:
+			switch {
+			case errors.As(result.Err, &validation):
+				if text := validation.Error(); text != "" {
+					message = text
 				}
-			}
-
-			if err := mainSt.Collection().MarkFailed(ctx, database, message); err != nil {
-				zap.S().Warnw("failed to mark collection as failed", "error", err)
-			}
-			if collectionDb != nil {
-				_ = collectionDb.Close()
-				if err := os.Remove(collectionDb.Path); err != nil {
-					zap.S().Warnw("failed to remove collection database file", "error", err)
-				}
-			}
-		default:
-			if collectionDb != nil {
-				_ = collectionDb.Close()
-				if err := os.Remove(collectionDb.Path); err != nil {
-					zap.S().Warnw("failed to remove collection database file", "error", err)
-				}
-			}
-			if err := mainSt.Collection().Delete(ctx, database); err != nil {
-				zap.S().Warnw("failed to delete collection marker", "error", err)
+				zap.S().Errorw("RVTools schema validation failed", "issues", validation.Result.Errors)
+			case errors.As(result.Err, &workbook):
+				message = workbook.Error()
+				zap.S().Errorw("failed to read RVTools workbook", "error", workbook.Cause)
 			}
 		}
+
+		if err := mainSt.Collection().MarkFailed(ctx, database, message); err != nil {
+			zap.S().Warnw("failed to mark collection as failed", "error", err)
+		}
+
+		zap.S().Errorw("pipeline failed", "error", result.Err)
+
 		return nil
 	}
 

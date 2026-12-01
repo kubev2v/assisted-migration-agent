@@ -54,6 +54,7 @@ type CollectorStatus struct {
 // Finalize uses it to distinguish cancel (pipeline stopped before last unit) from completion.
 type CollectorResult struct {
 	Err           error
+	Canceled      bool
 	Completed     bool
 	SQLitePath    string
 	Inventory     []byte
