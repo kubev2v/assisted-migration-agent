@@ -164,7 +164,6 @@ var _ = Describe("Run Command", func() {
 			_ = os.Unsetenv("AGENT_VERSION")
 			_ = os.Unsetenv("AGENT_DATA_FOLDER")
 			_ = os.Unsetenv("AGENT_OPA_POLICIES_FOLDER")
-			_ = os.Unsetenv("AGENT_LEGACY_STATUS_ENABLED")
 			_ = os.Unsetenv("AGENT_AUTHENTICATION_ENABLED")
 			_ = os.Unsetenv("AGENT_AUTHENTICATION_JWT_FILEPATH")
 			_ = os.Unsetenv("AGENT_CONSOLE_URL")

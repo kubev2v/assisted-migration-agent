@@ -382,24 +382,6 @@ func (m *ServiceManager) ApplianceService(collectionID string) (*ApplianceServic
 	return NewApplianceService(st, rulesSrv)
 }
 
-func (m *ServiceManager) LatestApplianceService() (*ApplianceService, error) {
-	db, err := m.pool.Latest()
-	if err != nil {
-		return nil, err
-	}
-	st, err := db.Store()
-	if err != nil {
-		return nil, err
-	}
-
-	rulesSrv, err := m.ApplianceRulesService()
-	if err != nil {
-		return nil, err
-	}
-
-	return NewApplianceService(st, rulesSrv)
-}
-
 func (m *ServiceManager) ApplianceRulesService() (*ApplianceRulesService, error) {
 	mainDB, err := m.pool.Get(store.MainDatabaseID)
 	if err != nil {

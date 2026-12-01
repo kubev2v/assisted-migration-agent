@@ -10,7 +10,6 @@
 //	├──────────────────────────┼────────┼─────────────────────────────────────┤
 //	│ ResourceNotFoundError    │ 404    │ Requested resource doesn't exist    │
 //	│ OperationInProgressError │ 409   │ Already running                      │
-//	│ InvalidStateError        │ 500    │ Invalid state for operation         │
 //	│ ModeConflictError        │ 409    │ Mode change blocked by fatal error  │
 //	│ VCenterError             │ 500    │ vCenter connection/auth failure     │
 //	│ ConsoleClientError       │ 4xx    │ HTTP error from console.redhat.com  │
@@ -42,19 +41,6 @@
 //
 //	if errors.IsOperationInProgressError(err) {
 //	    c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-//	}
-//
-// # InvalidStateError
-//
-// Indicates the operation cannot be performed in the current state.
-//
-// Constructor:
-//   - NewInvalidStateError()
-//
-// Usage:
-//
-//	if errors.IsInvalidStateError(err) {
-//	    c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 //	}
 //
 // # ModeConflictError

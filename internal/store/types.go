@@ -125,40 +125,6 @@ func (a *IntArray) Scan(src any) error {
 	return nil
 }
 
-// BoolArray is a scanner for DuckDB BOOLEAN[] arrays.
-type BoolArray []bool
-
-func (a *BoolArray) Scan(src any) error {
-	if src == nil {
-		*a = []bool{}
-		return nil
-	}
-
-	switch v := src.(type) {
-	case []interface{}:
-		result := make([]bool, 0, len(v))
-
-		for _, elem := range v {
-			switch b := elem.(type) {
-			case nil:
-				continue
-			case bool:
-				result = append(result, b)
-			default:
-				return fmt.Errorf("unsupported element for BoolArray: %T", elem)
-			}
-		}
-
-		*a = result
-		return nil
-	case []bool:
-		*a = v
-		return nil
-	default:
-		return fmt.Errorf("unsupported type for BoolArray: %T", src)
-	}
-}
-
 type AppProducts []models.AppProduct
 
 func (n *AppProducts) Scan(value interface{}) error {
