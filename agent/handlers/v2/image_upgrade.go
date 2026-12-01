@@ -19,10 +19,6 @@ const maxImageUpgradeMultipartOverhead int64 = 1 << 20
 
 func (h *Handler) PostImageUpgrade(c *gin.Context) {
 	imageUpgrade := h.svc.ImageUpgradeService()
-	if imageUpgrade == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "image upgrade service is unavailable"})
-		return
-	}
 	// No body: connected mode, download the image the console offers.
 	if c.Request.ContentLength == 0 {
 		mode, err := h.svc.ConsoleService().GetMode(c.Request.Context())

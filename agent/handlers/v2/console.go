@@ -64,19 +64,16 @@ func (h *Handler) agentStatus(ctx context.Context) models.AgentStatus {
 		Upload:         models.ImageUploadStatus{State: "unknown", LastError: &message},
 		UpgradeError:   &message,
 	}
-	imageUpgrade := h.svc.ImageUpgradeService()
-	if imageUpgrade != nil {
-		imageUpgradeStatus, err := imageUpgrade.Status(ctx)
-		if err != nil {
-			zap.S().Errorw("reading image upgrade status", "error", err)
-			if imageUpgradeStatus.Upload.State == "" {
-				return status
-			}
-			imageUpgradeStatus.Upgrade = nil
-			message := "host image upgrade result is unavailable"
-			imageUpgradeStatus.UpgradeError = &message
+	imageUpgradeStatus, err := h.svc.ImageUpgradeService().Status(ctx)
+	if err != nil {
+		zap.S().Errorw("reading image upgrade status", "error", err)
+		if imageUpgradeStatus.Upload.State == "" {
+			return status
 		}
-		status.ImageUpgradeStatus = imageUpgradeStatus
+		imageUpgradeStatus.Upgrade = nil
+		message := "host image upgrade result is unavailable"
+		imageUpgradeStatus.UpgradeError = &message
 	}
+	status.ImageUpgradeStatus = imageUpgradeStatus
 	return status
 }

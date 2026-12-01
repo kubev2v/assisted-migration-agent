@@ -1732,7 +1732,7 @@ paths:
         '500':
           description: Internal error
         '503':
-          description: Image upgrade service unavailable, upload interrupted by cancellation or timeout, or console unreachable or not yet serving the image
+          description: Upload interrupted by cancellation or timeout, or console unreachable or not yet serving the image
   # ── Recommendations ──────────────────────────────────────────────────
   /complexity-estimation:
     post:

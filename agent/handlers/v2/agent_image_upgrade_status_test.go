@@ -87,6 +87,8 @@ var _ = Describe("Agent image upgrade status", func() {
 		imageUpgrade, err := services.NewImageUpgradeService(dir, cfg.Agent.Version, consoleService.GetMode)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(imageUpgrade.Stop)
+		imageUpgrade.WithConsole(client, uuid.MustParse(cfg.Agent.SourceID))
+		services.WithImageUpgradeService(imageUpgrade)(manager)
 		provider = &imageUpgradeProvider{imageUpgrade: imageUpgrade, console: consoleService}
 	})
 
@@ -110,8 +112,6 @@ var _ = Describe("Agent image upgrade status", func() {
 	DescribeTable("returns imageUpgradeStatus after changing agent mode", func(mode api.AgentModeRequestMode, imageUpgradeState string) {
 		expected := api.ImageUpgradeStatus{CurrentVersion: cfg.Agent.Version, Upload: api.ImageUploadStatus{State: api.ImageUploadStatusStateIdle}}
 		switch imageUpgradeState {
-		case "unavailable":
-			provider.imageUpgrade = nil
 		case "malformed", "host result":
 			Expect(os.MkdirAll(filepath.Join(dir, "updates"), 0o750)).To(Succeed())
 			data := []byte("bad JSON")
@@ -123,12 +123,6 @@ var _ = Describe("Agent image upgrade status", func() {
 				expected.Upgrade = &api.ImageUpgradeResult{File: result.File, Outcome: api.Applied, Time: result.Time, Error: &result.Error, ErrorStage: &result.ErrorStage}
 			}
 			Expect(os.WriteFile(filepath.Join(dir, "updates", "status.json"), data, 0o600)).To(Succeed())
-		}
-		if imageUpgradeState == "unavailable" {
-			message := "image upgrade status is unavailable"
-			expected.Upload.State = api.ImageUploadStatusStateUnknown
-			expected.Upload.LastError = &message
-			expected.UpgradeError = &message
 		}
 		if imageUpgradeState == "malformed" {
 			message := "host image upgrade result is unavailable"
@@ -148,8 +142,6 @@ var _ = Describe("Agent image upgrade status", func() {
 	},
 		Entry("connected", api.Connected, "idle"),
 		Entry("disconnected", api.Disconnected, "idle"),
-		Entry("connected without image upgrade service", api.Connected, "unavailable"),
-		Entry("disconnected without image upgrade service", api.Disconnected, "unavailable"),
 		Entry("connected with unreadable status", api.Connected, "malformed"),
 		Entry("disconnected with unreadable status", api.Disconnected, "malformed"),
 		Entry("connected with host result", api.Connected, "host result"),
@@ -187,17 +179,6 @@ var _ = Describe("Agent image upgrade status", func() {
 		Expect(status.ConsoleConnection.Status).To(Equal(api.ConsoleConnectionStatusDisconnected))
 		Expect(status.ImageUpgradeStatus.Upgrade.Outcome).To(Equal(api.RolledBack))
 		Expect(status.ImageUpgradeStatus.Upgrade.Error).To(HaveValue(Equal("validation failed")))
-	})
-
-	It("keeps imageUpgradeStatus present when the image upgrade service is unavailable", func() {
-		connect()
-		provider.imageUpgrade = nil
-		status, body := getStatus()
-		Expect(body).To(ContainSubstring(`"imageUpgradeStatus"`))
-		Expect(status.ImageUpgradeStatus.CurrentVersion).To(Equal(cfg.Agent.Version))
-		Expect(status.ImageUpgradeStatus.Upload.State).To(Equal(api.ImageUploadStatusStateUnknown))
-		Expect(status.ImageUpgradeStatus.Upload.LastError).To(HaveValue(Equal("image upgrade status is unavailable")))
-		Expect(status.ImageUpgradeStatus.UpgradeError).To(HaveValue(Equal("image upgrade status is unavailable")))
 	})
 
 	DescribeTable("reports an unreadable host result without losing the upload state or exposing internal details", func(kind string) {
