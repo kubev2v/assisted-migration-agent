@@ -2070,7 +2070,7 @@ components:
         - inventory
       properties:
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/7aa2107948e848222658416b42bf1044c0e0bd31/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/96fda442d0d89f3e9108cc67d94b948eff67cf15/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
 
     # ── VCenter Credentials ──────────────────────────────────────────────
     VcenterCredentials:
@@ -2404,6 +2404,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VirtualMachineDisk'
+        hostNetworkPolicies:
+          type: array
+          items:
+            $ref: '#/components/schemas/HostNetworkPolicy'
+          description: Reported switch and port-group policies scoped to the VM's host.
         hostPhysicalNics:
           type: array
           description: Physical NICs reported on the VM's host. An empty array means no records were retained.
@@ -2657,10 +2662,92 @@ components:
           type: array
           description: Source-reported VASA arrays associated with this datastore, when available
           items:
-            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/7aa2107948e848222658416b42bf1044c0e0bd31/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
+            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/96fda442d0d89f3e9108cc67d94b948eff67cf15/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
         storageContainerId:
           type: string
           description: Source-reported storage container identifier, when available
+
+    PhysicalNICConnection:
+      type: object
+      required:
+        - switchName
+      properties:
+        switchName:
+          type: string
+          description: Reported virtual switch name; this is configured membership, not an observed traffic path.
+        switchId:
+          type: string
+        switchType:
+          type: string
+        uplinkName:
+          type: string
+          description: Reported uplink display name, when supplied by the source.
+        uplinkPortKey:
+          type: string
+          description: Exact distributed uplink port key; it is not an uplink display name.
+        uplinkPortGroupKey:
+          type: string
+
+    NetworkTeamingPolicy:
+      type: object
+      properties:
+        policy:
+          type: string
+        inherited:
+          type: boolean
+          description: Whether the reported distributed teaming configuration inherits its parent setting.
+        policyInherited:
+          type: boolean
+        uplinkOrderInherited:
+          type: boolean
+        activeUplinks:
+          type: array
+          items:
+            type: string
+          description: Reported ordered active uplinks; omitted when unknown.
+        standbyUplinks:
+          type: array
+          items:
+            type: string
+          description: Reported ordered standby uplinks; omitted when unknown.
+
+    LACPGroup:
+      type: object
+      required:
+        - name
+        - mode
+        - loadBalanceAlgorithm
+      properties:
+        name:
+          type: string
+        mode:
+          type: string
+        loadBalanceAlgorithm:
+          type: string
+
+    HostNetworkPolicy:
+      type: object
+      required:
+        - switchName
+        - switchType
+      properties:
+        switchName:
+          type: string
+        switchId:
+          type: string
+        switchType:
+          type: string
+        portGroupName:
+          type: string
+        portGroupId:
+          type: string
+        teaming:
+          $ref: '#/components/schemas/NetworkTeamingPolicy'
+        lacpGroups:
+          type: array
+          items:
+            $ref: '#/components/schemas/LACPGroup'
+          description: Reported LACP configuration, not proof of external physical-switch configuration.
 
     HostPhysicalNIC:
       type: object
@@ -2668,6 +2755,11 @@ components:
         - id
         - linkSpeedMbps
       properties:
+        connections:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhysicalNICConnection'
+          description: Reported connections of this host physical NIC; omitted when unavailable.
         id:
           type: string
           description: Source physical NIC identity, scoped to the VM's host and collection.
@@ -2906,7 +2998,7 @@ components:
         group:
           $ref: '#/components/schemas/Group'
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/7aa2107948e848222658416b42bf1044c0e0bd31/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/96fda442d0d89f3e9108cc67d94b948eff67cf15/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
         vms:
           type: array
           items:

@@ -252,6 +252,16 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		return nil, srvErrors.NewResourceNotFoundError("vm", id)
 	}
 
+	type hostNetworkPolicyRow struct {
+		SwitchName    string
+		SwitchID      *string
+		SwitchType    string
+		PortGroupName *string
+		PortGroupID   *string
+		TeamingJSON   string
+		LACPJSON      string
+	}
+
 	var interfacesJSON string
 	var nicCount int32
 	var pvm duckdb_models.VM
@@ -260,6 +270,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 	var metadata metadataMap
 	var hostNICs duckdb.Composite[[]models.HostPhysicalNIC]
 	var annotation string
+	var networkPolicies duckdb.Composite[[]hostNetworkPolicyRow]
 	var (
 		uMoid                                               sql.NullString
 		uVmName                                             sql.NullString
@@ -293,6 +304,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		&metadata,
 		&inspectionState, &inspectionDetails, &inspectionError, &nicCount,
 		&hostNICs,
+		&networkPolicies,
 		&vAppProducts,
 		&interfacesJSON,
 	)
@@ -302,6 +314,28 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 
 	result := fromDB(pvm, vmDisks)
 	result.HostPhysicalNICs = hostNICs.Get()
+
+	for _, row := range networkPolicies.Get() {
+		policy := models.HostNetworkPolicy{
+			SwitchName:    row.SwitchName,
+			SwitchID:      row.SwitchID,
+			SwitchType:    row.SwitchType,
+			PortGroupName: row.PortGroupName,
+			PortGroupID:   row.PortGroupID,
+		}
+
+		// The source policy JSON can omit individual fields.
+		teamingErr := json.Unmarshal([]byte(row.TeamingJSON), &policy.Teaming)
+		lacpErr := json.Unmarshal([]byte(row.LACPJSON), &policy.LACPGroups)
+		err := errors.Join(teamingErr, lacpErr)
+		if err != nil {
+			zap.S().Warnw("skipping malformed host network policy", "vm_id", id, "error", err)
+			continue
+		}
+
+		result.HostNetworkPolicies = append(result.HostNetworkPolicies, policy)
+	}
+
 	result.Annotation = annotation
 
 	err = json.Unmarshal([]byte(interfacesJSON), &result.HostVMkernelInterfaces)
