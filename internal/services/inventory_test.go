@@ -231,6 +231,76 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 			Expect(vmID).To(Equal("vm-two"))
 		})
 
+		It("removes idle infrastructure before rebuilding the inventory", func() {
+			for _, source := range []struct {
+				id     uuid.UUID
+				suffix string
+			}{
+				{id: vcenterOne, suffix: "one"},
+				{id: vcenterTwo, suffix: "two"},
+			} {
+				_, err := st.Querier().ExecContext(ctx, fmt.Sprintf(`
+					INSERT INTO vhost ("Object ID", "Host", "VI SDK UUID")
+					VALUES ('host-%[2]s', 'esx-%[2]s', '%[1]s');
+					INSERT INTO vdatastore ("Object ID", "Name", "VI SDK UUID")
+					VALUES ('ds-%[2]s', 'datastore-%[2]s', '%[1]s');
+					INSERT INTO vcluster ("Object ID", "Name", "VI SDK UUID")
+					VALUES ('cluster-%[2]s', 'cluster-%[2]s', '%[1]s');
+					INSERT INTO about ("InstanceUuid") VALUES ('%[1]s');
+				`, source.id, source.suffix))
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			Expect(srv.DeleteVCenterInventory(ctx, vcenterOne)).To(Succeed())
+
+			for _, table := range []string{"vhost", "vdatastore", "vcluster"} {
+				var owner string
+				err := st.Querier().QueryRowContext(ctx, `SELECT "VI SDK UUID" FROM `+table).Scan(&owner)
+				Expect(err).NotTo(HaveOccurred(), table)
+				Expect(owner).To(Equal(vcenterTwo.String()), table)
+
+				var count int
+				Expect(st.Querier().QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count)).To(Succeed())
+				Expect(count).To(Equal(1), table)
+			}
+
+			var owner string
+			Expect(st.Querier().QueryRowContext(ctx, `SELECT "InstanceUuid" FROM about`).Scan(&owner)).To(Succeed())
+			Expect(owner).To(Equal(vcenterTwo.String()))
+
+			stored, err := srv.GetInventory(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			var rebuilt api.Inventory
+			Expect(json.Unmarshal(stored.Data, &rebuilt)).To(Succeed())
+			Expect(rebuilt.Vcenter).NotTo(BeNil())
+			Expect(rebuilt.Vcenter.Infra.Hosts).NotTo(BeNil())
+			Expect(*rebuilt.Vcenter.Infra.Hosts).To(HaveLen(1))
+			Expect((*rebuilt.Vcenter.Infra.Hosts)[0].Id).To(HaveValue(Equal("host-two")))
+		})
+
+		It("rolls back infrastructure cleanup when a later infrastructure delete fails", func() {
+			_, err := st.Querier().ExecContext(ctx, fmt.Sprintf(`
+				INSERT INTO vhost ("Object ID", "Host", "VI SDK UUID")
+				VALUES ('host-one', 'esx-one', '%s');
+				INSERT INTO vnic ("Host ID") VALUES ('host-one');
+				DROP TABLE dvswitch;
+			`, vcenterOne))
+			Expect(err).NotTo(HaveOccurred())
+
+			err = srv.DeleteVCenterInventory(ctx, vcenterOne)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("deleting infrastructure"))
+			Expect(err.Error()).To(ContainSubstring("dvswitch"))
+
+			for _, table := range []string{"vhost", "vnic"} {
+				var count int
+				Expect(st.Querier().QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count)).To(Succeed())
+				Expect(count).To(Equal(1), table)
+			}
+			_, err = st.Inventory().GetByID(ctx, vcenterOne.String())
+			Expect(err).NotTo(HaveOccurred())
+		})
+
 		It("rebuilds the main inventory from the remaining VMs", func() {
 			Expect(srv.DeleteVCenterInventory(ctx, vcenterOne)).To(Succeed())
 

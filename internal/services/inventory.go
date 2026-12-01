@@ -58,7 +58,7 @@ func (c *InventoryService) GetVCenterInventory(ctx context.Context, vcenterID st
 }
 
 // DeleteVCenterInventory removes the inventory of a vCenter together with the data derived
-// from it: VMs, rightsizing reports and group inventories.
+// from it: VMs, infrastructure, rightsizing reports and group inventories.
 func (c *InventoryService) DeleteVCenterInventory(ctx context.Context, vCenterID uuid.UUID) error {
 	if _, err := c.store.Inventory().GetByID(ctx, vCenterID.String()); err != nil {
 		return err
@@ -83,6 +83,10 @@ func (c *InventoryService) DeleteVCenterInventory(ctx context.Context, vCenterID
 		inventoryFilter, err := filter.ParseWithInventoryMap([]byte(expression))
 		if err != nil {
 			return fmt.Errorf("parsing filter expression: %w", err)
+		}
+
+		if err := c.store.Inventory().DeleteVCenterInfra(txCtx, vCenterID.String()); err != nil {
+			return fmt.Errorf("deleting infrastructure for vCenter %s: %w", vCenterID, err)
 		}
 
 		if err := c.store.Inventory().Delete(txCtx, inventoryFilter); err != nil {
