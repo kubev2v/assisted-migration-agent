@@ -279,15 +279,16 @@ func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error
 		return fmt.Errorf("building update rule query: %w", err)
 	}
 
-	// An update reports no changed rows when the stored values already match, so
-	// the returned id is what tells a missing rule apart from a no-op update.
+	// RETURNING id yields no row only when the id matches nothing, so a no rows
+	// error means the rule is missing. An update that changes nothing still
+	// returns its row.
 	var updatedID int64
 	if err := s.db.QueryRowContext(ctx, query, args...).Scan(&updatedID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return srvErrors.NewResourceNotFoundError("appliance rule", strconv.FormatInt(rule.ID, 10))
 		}
 
-		if isUniqueConstraintError(err) {
+		if strings.Contains(err.Error(), "Constraint Error") && strings.Contains(err.Error(), "Duplicate key") {
 			return srvErrors.NewDuplicateResourceError("rule", "name", rule.Name)
 		}
 

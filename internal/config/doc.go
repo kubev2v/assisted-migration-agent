@@ -38,6 +38,7 @@
 //	│ Version             │ "v0.0.0"       │ Agent version string                 │
 //	│ DataFolder          │ ""             │ Path to data storage (DuckDB)        │
 //	│ OpaPoliciesFolder   │ ""             │ Path to OPA policy files             │
+//	│ ApplianceRulesFile  │ ""             │ Absolute path to appliance rules     │
 //	│ UpdateInterval      │ 5s             │ Console update frequency             │
 //	└─────────────────────┴────────────────┴──────────────────────────────────────┘
 //

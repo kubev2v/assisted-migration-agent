@@ -191,11 +191,11 @@ func (h *Handler) DeleteApplianceRule(c *gin.Context, ruleId string) {
 	c.Status(http.StatusNoContent)
 }
 
-// validateApplianceRuleRequest checks the request against the rules the API can
-// express: no blank text, unique condition names, a parseable expression, a disk
-// geometry payload with whole numbers and a non negative tolerance, and a
-// minMatched inside the condition count. What a condition or function name means
-// stays in the service.
+// validateApplianceRuleRequest checks the request against the shape the API can
+// express: no blank text, a parseable expression, a disk geometry payload with
+// whole numbers and a non negative tolerance. Rule semantics, such as how many
+// conditions must match and how the conditions relate to each other, are
+// enforced by the service so that import and API requests share one place.
 func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 	if strings.TrimSpace(req.Name) == "" {
 		return fmt.Errorf("name must not be blank")
@@ -209,17 +209,10 @@ func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 		return fmt.Errorf("category must not be blank")
 	}
 
-	names := make(map[string]struct{}, len(req.Conditions))
-
 	for i, condition := range req.Conditions {
 		if strings.TrimSpace(condition.Name) == "" {
 			return fmt.Errorf("condition[%d]: name must not be blank", i)
 		}
-
-		if _, ok := names[condition.Name]; ok {
-			return fmt.Errorf("condition[%d]: duplicate condition name %q", i, condition.Name)
-		}
-		names[condition.Name] = struct{}{}
 
 		if condition.Function == nil && condition.Expression == nil {
 			return fmt.Errorf("condition[%s]: invalid condition: missing either function name or expression", condition.Name)
@@ -244,19 +237,6 @@ func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 		if err := pkgfilter.Validate([]byte(*condition.Expression)); err != nil {
 			return fmt.Errorf("condition[%d]: invalid expression: %v", i, err)
 		}
-	}
-
-	minMatched, err := req.MinMatched.Int64()
-	if err != nil {
-		return fmt.Errorf("minMatched must be an integer, got %q", req.MinMatched)
-	}
-
-	if minMatched < 1 {
-		return fmt.Errorf("minMatched must be at least 1")
-	}
-
-	if minMatched > int64(len(req.Conditions)) {
-		return fmt.Errorf("minMatched is %d but the rule has %d conditions", minMatched, len(req.Conditions))
 	}
 
 	return nil
@@ -306,10 +286,6 @@ func validateConditionFunction(index int, function *v2.ApplianceRuleFunction) er
 		}
 		if actual <= 0 {
 			return fmt.Errorf("condition[%d]: disk size %q must be positive and greater than 1", index, size)
-		}
-
-		if actual < tolerance {
-			return fmt.Errorf("condition[%d]: disk size %d must be greater than the tolerance %d", index, actual, tolerance)
 		}
 	}
 

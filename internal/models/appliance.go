@@ -163,3 +163,17 @@ type FuncCondition[T any] struct {
 	FuncName string
 	Func     func(value T, vm ApplianceVirtualMachine) (bool, error)
 }
+
+// ApplianceRulesImportReport summarizes an appliance rules import.
+type ApplianceRulesImportReport struct {
+	Imported int
+	Total    int
+	Skipped  int
+	Errors   []ApplianceRuleImportError
+}
+
+// ApplianceRuleImportError describes a rule that was not imported.
+type ApplianceRuleImportError struct {
+	Name string
+	Err  error
+}

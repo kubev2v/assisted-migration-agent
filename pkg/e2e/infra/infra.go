@@ -33,6 +33,11 @@ type AgentConfig struct {
 	ISOPath        string // Path to the bootable ISO on disk (VM mode: booted via libvirt)
 	APIVersion     string
 	Version        string // Optional override for the running appliance version.
+
+	// ApplianceRulesFile is a host path to a JSON file with appliance rule
+	// definitions. Container mode mounts it read-only and exposes it through
+	// AGENT_APPLIANCE_RULES so the agent imports the rules on startup.
+	ApplianceRulesFile string
 }
 
 const (

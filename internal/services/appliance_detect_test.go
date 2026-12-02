@@ -527,6 +527,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			// Then the VM is reported as not detected, because exact mode also counts the disks
 			It("returns the VM in notDetected when the disk count differs even within the tolerance", func() {
 				// Arrange
+				// Tolerance 2048 covers the gap between the VM's 2048 and 4096 disks.
 				createRule(models.Rule{
 					Name:       ruleName,
 					Vendor:     "Test",
@@ -538,7 +539,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 						Name: "disk_geometry",
 						Function: &models.FunctionInput{
 							Name:         "disk_geometry",
-							DiskGeometry: &models.DiskGeometry{Disks: []int64{2048}, Tolerance: 10000, Mode: models.DiskGeometryExact},
+							DiskGeometry: &models.DiskGeometry{Disks: []int64{2048}, Tolerance: 2048, Mode: models.DiskGeometryExact},
 						},
 					}},
 				})
@@ -741,7 +742,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				}))
 			})
 
-			// Given a rule that requires two matches and a VM that matches one condition
+			// Given a rule that requires two matches and a VM that matches one of its two conditions
 			// When detection runs
 			// Then the VM is reported as not detected, and the matched condition is still listed
 			It("returns the VM in notDetected when the matched count is below the minimum", func() {
@@ -753,7 +754,10 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 2,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{
+						models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`},
+						models.ConditionInput{Name: "vapp_product", Expression: `Name = "db-01"`},
+					},
 				})
 
 				// Act

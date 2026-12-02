@@ -1,8 +1,11 @@
 package services_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -309,6 +312,65 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			Entry("condition with neither expression nor function",
 				models.ConditionInput{Name: "name"},
 				"either expression or function must be set"),
+		)
+
+		// Given a rule whose conditions are individually resolvable but whose
+		// combination, or whose minMatched, breaks a rule semantic
+		// When the rule is created
+		// Then it fails as an invalid rule and the message names the reason
+		DescribeTable("rejects a rule the service cannot accept",
+			func(mutate func(*models.Rule), message string) {
+				// Arrange
+				rule := models.Rule{
+					Name:       "invalid-rule",
+					Vendor:     "VMware",
+					Category:   "Backup",
+					OsvVerdict: models.OsvSupported,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{
+						models.ConditionInput{Name: "name", Expression: `Name = "vm-01"`},
+					},
+				}
+				mutate(&rule)
+
+				// Act
+				_, err := srv.Create(ctx, rule)
+
+				// Assert
+				Expect(err).To(HaveOccurred())
+				Expect(srvErrors.IsInvalidRuleError(err)).To(BeTrue())
+				Expect(err.Error()).To(ContainSubstring(message))
+			},
+			Entry("minMatched below one", func(rule *models.Rule) {
+				rule.MinMatches = 0
+			}, "minMatched must be at least 1"),
+			Entry("minMatched above the condition count", func(rule *models.Rule) {
+				rule.MinMatches = 2
+			}, "minMatched is 2 but the rule has 1 conditions"),
+			Entry("two conditions with the same name", func(rule *models.Rule) {
+				rule.MinMatches = 2
+				rule.Conditions = append(rule.Conditions, models.ConditionInput{Name: "name", Expression: `Name = "vm-02"`})
+			}, "condition[1]: duplicate condition name"),
+			Entry("a condition with both expression and function", func(rule *models.Rule) {
+				rule.Conditions = []any{models.ConditionInput{
+					Name:       "disk_geometry",
+					Expression: `Name = "vm-01"`,
+					Function: &models.FunctionInput{
+						Name:         "disk_geometry",
+						DiskGeometry: &models.DiskGeometry{Disks: []int64{2048}, Mode: models.DiskGeometryExact},
+					},
+				}}
+			}, "both function name and expression are provided"),
+			Entry("a disk size smaller than the tolerance", func(rule *models.Rule) {
+				rule.Conditions = []any{models.ConditionInput{
+					Name: "disk_geometry",
+					Function: &models.FunctionInput{
+						Name:         "disk_geometry",
+						DiskGeometry: &models.DiskGeometry{Disks: []int64{1024}, Tolerance: 4096, Mode: models.DiskGeometryExact},
+					},
+				}}
+			}, "must be greater than the tolerance 4096"),
 		)
 
 		When("a missing rule is read", func() {
@@ -756,6 +818,388 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 
 				// Assert
 				Expect(err).NotTo(HaveOccurred())
+			})
+		})
+	})
+
+	Context("Given appliance rules are imported", func() {
+		BeforeEach(clearRules)
+		AfterEach(clearRules)
+
+		validRule := func(name string) map[string]any {
+			return map[string]any{
+				"name":       name,
+				"vendor":     "VMware",
+				"category":   "Backup",
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
+				"conditions": []map[string]any{
+					{
+						"name":       "name",
+						"expression": fmt.Sprintf(`Name = %q`, "vm-"+name),
+					},
+				},
+			}
+		}
+
+		invalidRule := func(name, field string, value any) map[string]any {
+			rule := validRule(name)
+			rule[field] = value
+			return rule
+		}
+
+		ruleWithCondition := func(name, conditionName, expression string) map[string]any {
+			rule := validRule(name)
+			rule["conditions"] = []map[string]any{
+				{"name": conditionName, "expression": expression},
+			}
+			return rule
+		}
+
+		ruleWithDuplicateConditions := func(name string) map[string]any {
+			rule := validRule(name)
+			rule["conditions"] = []map[string]any{
+				{"name": "name", "expression": `Name = "vm-01"`},
+				{"name": "name", "expression": `Name = "vm-02"`},
+			}
+			return rule
+		}
+
+		importRules := func(defs ...map[string]any) models.ApplianceRulesImportReport {
+			payload, err := json.Marshal(defs)
+			Expect(err).NotTo(HaveOccurred())
+
+			report, err := srv.Import(ctx, bytes.NewReader(payload))
+			Expect(err).NotTo(HaveOccurred())
+
+			return report
+		}
+
+		rulesByName := func() map[string]models.Rule {
+			rules, err := srv.List(ctx)
+			Expect(err).NotTo(HaveOccurred())
+
+			byName := make(map[string]models.Rule, len(rules))
+			for _, rule := range rules {
+				byName[rule.Name] = rule
+			}
+
+			return byName
+		}
+
+		When("the import file has rules and no custom rules exist", func() {
+			// Given an empty rules table
+			// When two valid rules are imported
+			// Then both are stored as default rules
+			It("should insert all rules as default rules", func() {
+				// Act
+				report := importRules(validRule("alpha"), validRule("beta"))
+
+				// Assert
+				Expect(report.Imported).To(Equal(2))
+				Expect(report.Skipped).To(BeZero())
+				Expect(report.Errors).To(BeEmpty())
+
+				rules := rulesByName()
+				Expect(rules).To(HaveLen(2))
+				Expect(rules["alpha"].RuleKind).To(Equal(models.DefaultRule))
+				Expect(rules["beta"].RuleKind).To(Equal(models.DefaultRule))
+				Expect(rules["alpha"].Conditions).To(HaveLen(1))
+				Expect(rules["beta"].Conditions).To(HaveLen(1))
+
+				var ruleCount int
+				Expect(sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM rules`).Scan(&ruleCount)).To(Succeed())
+				Expect(ruleCount).To(Equal(2))
+
+				var conditionCount int
+				Expect(sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM rule_conditions`).Scan(&conditionCount)).To(Succeed())
+				Expect(conditionCount).To(Equal(2))
+			})
+		})
+
+		When("custom rules already exist", func() {
+			// Given a stored custom rule
+			// When two valid rules are imported
+			// Then the custom rule is unchanged and the imported rules are default rules
+			It("should keep custom rules unchanged", func() {
+				// Arrange
+				custom, err := srv.Create(ctx, models.Rule{
+					Name:       "custom-keep",
+					Vendor:     "CustomVendor",
+					Category:   "Backup",
+					OsvVerdict: models.OsvSupported,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{
+						models.ConditionInput{Name: "name", Expression: `Name = "custom-vm"`},
+					},
+				})
+				Expect(err).NotTo(HaveOccurred())
+
+				// Act
+				report := importRules(validRule("alpha"), validRule("beta"))
+
+				// Assert
+				Expect(report.Imported).To(Equal(2))
+				Expect(report.Skipped).To(BeZero())
+
+				rules := rulesByName()
+				Expect(rules).To(HaveLen(3))
+
+				kept := rules["custom-keep"]
+				Expect(kept.ID).To(Equal(custom.ID))
+				Expect(kept.RuleKind).To(Equal(models.CustomRule))
+				Expect(kept.Vendor).To(Equal("CustomVendor"))
+				Expect(kept.Conditions).To(ConsistOf(
+					models.ExpressionCondition{
+						Name:       "name",
+						Tier:       6,
+						Expression: `Name = "custom-vm"`,
+					},
+				))
+
+				Expect(rules["alpha"].RuleKind).To(Equal(models.DefaultRule))
+				Expect(rules["beta"].RuleKind).To(Equal(models.DefaultRule))
+			})
+		})
+
+		When("the import file is imported again with a different set", func() {
+			// Given two imported default rules
+			// When a second import runs with one of them and two new rules
+			// Then the matching rule is updated in place and the others are created
+			It("should update the matching rules and keep the others", func() {
+				// Arrange
+				first := importRules(validRule("alpha"), validRule("beta"))
+				Expect(first.Imported).To(Equal(2))
+
+				before := rulesByName()
+				alphaID := before["alpha"].ID
+
+				// Act
+				second := importRules(
+					validRule("alpha"),
+					validRule("gamma"),
+					validRule("delta"),
+				)
+
+				// Assert
+				Expect(second.Imported).To(Equal(3))
+				Expect(second.Skipped).To(BeZero())
+
+				after := rulesByName()
+				Expect(after).To(HaveLen(4))
+				Expect(after).To(HaveKey("alpha"))
+				Expect(after).To(HaveKey("beta"))
+				Expect(after).To(HaveKey("gamma"))
+				Expect(after).To(HaveKey("delta"))
+
+				// The upsert keeps the id of a rule that already exists.
+				Expect(after["alpha"].ID).To(Equal(alphaID))
+				Expect(after["alpha"].RuleKind).To(Equal(models.DefaultRule))
+			})
+		})
+
+		When("the same file is imported twice", func() {
+			// Given a file that was already imported
+			// When the same file is imported again
+			// Then nothing is added and the stored rules are unchanged
+			It("should not duplicate rules or conditions", func() {
+				// Arrange
+				Expect(importRules(validRule("alpha"), validRule("beta")).Imported).To(Equal(2))
+
+				before := rulesByName()
+
+				// Act
+				report := importRules(validRule("alpha"), validRule("beta"))
+
+				// Assert
+				Expect(report.Imported).To(Equal(2))
+				Expect(report.Skipped).To(BeZero())
+				Expect(report.Errors).To(BeEmpty())
+
+				after := rulesByName()
+				Expect(after).To(HaveLen(2))
+				Expect(after["alpha"].ID).To(Equal(before["alpha"].ID))
+				Expect(after["beta"].ID).To(Equal(before["beta"].ID))
+
+				var conditionCount int
+				Expect(sqlDB.QueryRowContext(ctx,
+					`SELECT COUNT(*) FROM rule_conditions`,
+				).Scan(&conditionCount)).To(Succeed())
+				Expect(conditionCount).To(Equal(2))
+			})
+		})
+
+		When("a file rule matches an existing default rule", func() {
+			// Given a default rule stored with a different vendor and condition
+			// When the file is imported
+			// Then the rule keeps its id and both its fields and its conditions are replaced
+			It("should replace the fields and the conditions", func() {
+				// Arrange
+				Expect(importRules(validRule("alpha")).Imported).To(Equal(1))
+
+				before := rulesByName()
+				alphaID := before["alpha"].ID
+
+				changed := validRule("alpha")
+				changed["vendor"] = "ChangedVendor"
+				changed["conditions"] = []map[string]any{
+					{"name": "annotation", "expression": `Annotation = "changed"`},
+				}
+
+				// Act
+				report := importRules(changed)
+
+				// Assert
+				Expect(report.Imported).To(Equal(1))
+				Expect(report.Skipped).To(BeZero())
+				Expect(report.Errors).To(BeEmpty())
+
+				rules := rulesByName()
+				Expect(rules).To(HaveLen(1))
+
+				alpha := rules["alpha"]
+				Expect(alpha.ID).To(Equal(alphaID))
+				Expect(alpha.Vendor).To(Equal("ChangedVendor"))
+				Expect(alpha.Conditions).To(ConsistOf(
+					models.ExpressionCondition{
+						Name:       "annotation",
+						Tier:       2,
+						Expression: `Annotation = "changed"`,
+					},
+				))
+
+				var conditionCount int
+				Expect(sqlDB.QueryRowContext(ctx,
+					`SELECT COUNT(*) FROM rule_conditions`,
+				).Scan(&conditionCount)).To(Succeed())
+				Expect(conditionCount).To(Equal(1))
+			})
+		})
+
+		When("the import file contains duplicate rule names", func() {
+			// Given two definitions with the same name
+			// When the file is imported
+			// Then the first is inserted and the duplicate is reported
+			It("should report the duplicate and keep the first rule", func() {
+				// Arrange
+				first := validRule("duplicate")
+				first["vendor"] = "FirstVendor"
+
+				second := validRule("duplicate")
+				second["vendor"] = "SecondVendor"
+
+				// Act
+				report := importRules(first, second)
+
+				// Assert
+				Expect(report.Imported).To(Equal(1))
+				Expect(report.Skipped).To(Equal(1))
+				Expect(report.Errors).To(HaveLen(1))
+				Expect(report.Errors[0].Name).To(Equal("duplicate"))
+				Expect(report.Errors[0].Err.Error()).To(ContainSubstring("duplicate rule name"))
+
+				rules := rulesByName()
+				Expect(rules).To(HaveLen(1))
+				Expect(rules["duplicate"].Vendor).To(Equal("FirstVendor"))
+			})
+		})
+
+		When("a file rule conflicts with an existing custom rule", func() {
+			// Given a stored custom rule
+			// When the import file contains a rule with the same name
+			// Then the conflicting file rule is skipped and the custom rule is unchanged
+			It("should skip the conflicting rule and keep the custom rule", func() {
+				// Arrange
+				custom, err := srv.Create(ctx, models.Rule{
+					Name:       "custom-keep",
+					Vendor:     "CustomVendor",
+					Category:   "Backup",
+					OsvVerdict: models.OsvSupported,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{
+						models.ConditionInput{Name: "name", Expression: `Name = "custom-vm"`},
+					},
+				})
+				Expect(err).NotTo(HaveOccurred())
+
+				conflicting := validRule("custom-keep")
+				conflicting["vendor"] = "FileVendor"
+
+				// Act
+				report := importRules(conflicting, validRule("new-default"))
+
+				// Assert
+				Expect(report.Imported).To(Equal(1))
+				Expect(report.Skipped).To(Equal(1))
+				Expect(report.Errors).To(HaveLen(1))
+				Expect(report.Errors[0].Name).To(Equal("custom-keep"))
+				Expect(report.Errors[0].Err.Error()).To(ContainSubstring("custom rule with the same name already exists"))
+
+				rules := rulesByName()
+				Expect(rules).To(HaveLen(2))
+
+				kept := rules["custom-keep"]
+				Expect(kept.ID).To(Equal(custom.ID))
+				Expect(kept.RuleKind).To(Equal(models.CustomRule))
+				Expect(kept.Vendor).To(Equal("CustomVendor"))
+
+				Expect(rules["new-default"].RuleKind).To(Equal(models.DefaultRule))
+			})
+		})
+
+		// Given a file with one valid rule and one invalid rule
+		// When the file is imported
+		// Then the valid rule is added and the invalid one is reported
+		DescribeTable("should import valid rules and report invalid ones",
+			func(bad map[string]any, message string) {
+				// Act
+				report := importRules(validRule("good"), bad)
+
+				// Assert
+				Expect(report.Imported).To(Equal(1))
+				Expect(report.Skipped).To(Equal(1))
+				Expect(report.Errors).To(HaveLen(1))
+				Expect(report.Errors[0].Name).To(Equal("bad"))
+				Expect(report.Errors[0].Err.Error()).To(ContainSubstring(message))
+
+				rules := rulesByName()
+				Expect(rules).To(HaveKey("good"))
+				Expect(rules).NotTo(HaveKey("bad"))
+			},
+			Entry("unknown confidence", invalidRule("bad", "confidence", "impossible"), `unknown confidence`),
+			Entry("unknown osvVerdict", invalidRule("bad", "osvVerdict", "maybe"), `unknown osvVerdict`),
+			Entry("no conditions", invalidRule("bad", "conditions", []map[string]any{}), `has no conditions`),
+			Entry("minMatched larger than condition count", invalidRule("bad", "minMatched", 2), `minMatched`),
+			Entry("duplicate condition names", ruleWithDuplicateConditions("bad"), `duplicate condition name`),
+			Entry("unknown condition name", ruleWithCondition("bad", "bogus", `Name = "vm"`), `unknown condition`),
+			Entry("invalid expression", ruleWithCondition("bad", "name", `Name =`), `invalid expression`),
+		)
+
+		When("the import file has no valid rules", func() {
+			// Given an existing default rule
+			// When an import file contains only invalid rules
+			// Then the existing default rules are kept
+			It("should keep the existing default rules", func() {
+				// Arrange
+				Expect(importRules(validRule("alpha")).Imported).To(Equal(1))
+
+				bad := validRule("bad")
+				bad["confidence"] = "impossible"
+
+				// Act
+				report := importRules(bad)
+
+				// Assert
+				Expect(report.Imported).To(BeZero())
+				Expect(report.Skipped).To(Equal(1))
+				Expect(report.Errors).To(HaveLen(1))
+
+				rules := rulesByName()
+				Expect(rules).To(HaveKey("alpha"))
+				Expect(rules).NotTo(HaveKey("bad"))
 			})
 		})
 	})

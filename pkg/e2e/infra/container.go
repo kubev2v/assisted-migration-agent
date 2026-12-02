@@ -24,6 +24,8 @@ const (
 	vcsimPort            = 8989
 	agentVolumeName      = "test-agent-data"
 
+	agentApplianceRulesContainerPath = "/appliance-rules.json"
+
 	// Database configuration
 	dbType     = "pgsql"
 	dbHost     = "localhost"
@@ -249,6 +251,12 @@ func (c *ContainerInfraManager) StartAgent(cfg AgentConfig) (string, error) {
 		WithEnvVar("AGENT_DATA_FOLDER", "/var/lib/agent").
 		WithEnvVar("AGENT_CONSOLE_URL", cfg.ConsoleURL).
 		WithEnvVar("AGENT_CONSOLE_UPDATE_INTERVAL", updateInterval)
+
+	if cfg.ApplianceRulesFile != "" {
+		containerCfg.
+			WithBindMount(cfg.ApplianceRulesFile, agentApplianceRulesContainerPath).
+			WithEnvVar("AGENT_APPLIANCE_RULES", agentApplianceRulesContainerPath)
+	}
 
 	if cfg.APIVersion != "" {
 		containerCfg.WithEnvVar("AGENT_API", cfg.APIVersion)
