@@ -253,6 +253,21 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 	return report, nil
 }
 
+// Activate turns a rule on or off. The rule is read first so the update keeps
+// every other stored field as it is.
+func (s *ApplianceRulesService) Activate(ctx context.Context, ruleID int64, active bool) error {
+	return s.store.WithTx(ctx, func(txCtx context.Context) error {
+		rule, err := s.store.Appliance().GetRule(txCtx, s.conditionFuncs, ruleID)
+		if err != nil {
+			return err
+		}
+
+		rule.Active = active
+
+		return s.store.Appliance().UpdateRule(txCtx, rule)
+	})
+}
+
 func (s *ApplianceRulesService) resolveRule(rule models.Rule) (models.Rule, error) {
 	rule.Name = strings.TrimSpace(rule.Name)
 	rule.Vendor = strings.TrimSpace(rule.Vendor)

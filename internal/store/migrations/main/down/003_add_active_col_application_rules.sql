@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS rules DROP COLUMN active;

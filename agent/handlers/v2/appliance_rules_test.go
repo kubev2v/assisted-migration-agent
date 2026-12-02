@@ -512,6 +512,56 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			}))
 		})
 
+		// Given a stored active rule
+		// When it is replaced with a rule that asks to be inactive
+		// Then the response and the stored rule carry the inactive flag
+		It("should store the active flag of the replacement", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			req := validRequest()
+			req.Active = ptr(false)
+
+			// Act
+			w := send(http.MethodPut, "/appliances/rules/"+id, req)
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Active).To(BeFalse())
+
+			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
+			Expect(stored.Code).To(Equal(http.StatusOK))
+
+			var read v2api.ApplianceRule
+			Expect(json.Unmarshal(stored.Body.Bytes(), &read)).To(Succeed())
+			Expect(read.Active).To(BeFalse())
+		})
+
+		// Given a deactivated stored rule
+		// When it is replaced with a body that omits the flag
+		// Then the rule is active again, because the body is the whole rule
+		It("should activate a deactivated rule when the flag is omitted", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			deactivate := validRequest()
+			deactivate.Active = ptr(false)
+			Expect(send(http.MethodPut, "/appliances/rules/"+id, deactivate).Code).To(Equal(http.StatusOK))
+
+			// Act
+			w := send(http.MethodPut, "/appliances/rules/"+id, validRequest())
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Active).To(BeTrue())
+		})
+
 		// Given no rule with the requested id
 		// When it is replaced
 		// Then a rule is created and the response carries the id the server assigned
@@ -564,6 +614,101 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
 			Expect(stored.Code).To(Equal(http.StatusOK))
 			Expect(stored.Body.String()).To(ContainSubstring("annotation"))
+		})
+	})
+
+	Context("PATCH /appliances/rules/{ruleId}", func() {
+		// Given a stored active rule
+		// When it is deactivated
+		// Then the response and the stored rule carry the inactive flag
+		It("should return 200 with the deactivated rule", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/"+id, v2api.ApplianceRulePatchRequest{Active: ptr(false)})
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Id).To(HaveValue(Equal(id)))
+			Expect(updated.Active).To(BeFalse())
+
+			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
+			Expect(stored.Code).To(Equal(http.StatusOK))
+
+			var read v2api.ApplianceRule
+			Expect(json.Unmarshal(stored.Body.Bytes(), &read)).To(Succeed())
+			Expect(read.Active).To(BeFalse())
+		})
+
+		// Given a stored active rule
+		// When it is activated while it is already active
+		// Then the request succeeds, because the operation is idempotent
+		It("should return 200 when the flag is set twice", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/"+id, v2api.ApplianceRulePatchRequest{Active: ptr(true)})
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Active).To(BeTrue())
+		})
+
+		// Given no rule with the requested id
+		// When it is deactivated
+		// Then the response is not found
+		It("should return 404 for an unknown id", func() {
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/4040", v2api.ApplianceRulePatchRequest{Active: ptr(false)})
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusNotFound))
+		})
+
+		// Given an id that is not a positive number
+		// When it is deactivated
+		// Then the request is rejected before the service is called
+		DescribeTable("rejects an id that is not a positive number",
+			func(ruleId string) {
+				// Act
+				w := send(http.MethodPatch, "/appliances/rules/"+ruleId, v2api.ApplianceRulePatchRequest{Active: ptr(false)})
+
+				// Assert
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+				Expect(w.Body.String()).To(ContainSubstring("invalid rule ID"))
+			},
+			Entry("not a number", "not-a-number"),
+			Entry("zero", "0"),
+			Entry("negative", "-3"),
+		)
+
+		// Given a body without the active member
+		// When the rule is patched
+		// Then the request is rejected instead of being read as a deactivation
+		It("should return 400 when the flag is missing", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/"+id, "{}")
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusBadRequest))
+
+			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
+			Expect(stored.Code).To(Equal(http.StatusOK))
+
+			var read v2api.ApplianceRule
+			Expect(json.Unmarshal(stored.Body.Bytes(), &read)).To(Succeed())
+			Expect(read.Active).To(BeTrue())
 		})
 	})
 

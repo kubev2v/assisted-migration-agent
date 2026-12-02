@@ -276,6 +276,9 @@ type ApplianceEvidenceListResponse = []ApplianceEvidence
 
 // ApplianceRule defines model for ApplianceRule.
 type ApplianceRule struct {
+	// Active Whether the rule takes part in detection. A deactivated rule is kept but not evaluated.
+	Active bool `json:"active"`
+
 	// Category Appliance category
 	Category   string                   `json:"category"`
 	Conditions []ApplianceRuleCondition `json:"conditions"`
@@ -336,8 +339,16 @@ type ApplianceRuleListResponse struct {
 	Rules []ApplianceRule `json:"rules"`
 }
 
+// ApplianceRulePatchRequest defines model for ApplianceRulePatchRequest.
+type ApplianceRulePatchRequest struct {
+	// Active Whether the rule is active. Required, so an absent value is rejected instead of being read as false.
+	Active *bool `binding:"required" json:"active"`
+}
+
 // ApplianceRuleRequest defines model for ApplianceRuleRequest.
 type ApplianceRuleRequest struct {
+	// Active Whether the rule takes part in detection. Absent means active, so a full replacement without it reactivates the rule.
+	Active     *bool                          `json:"active,omitempty"`
 	Category   string                         `binding:"required,min=1,max=200" json:"category"`
 	Conditions []ApplianceRuleCondition       `binding:"required,min=1,dive" json:"conditions"`
 	Confidence ApplianceRuleRequestConfidence `binding:"required,oneof=high medium low" json:"confidence"`
@@ -1880,6 +1891,9 @@ type SetAgentModeJSONRequestBody = AgentModeRequest
 
 // CreateApplianceRuleJSONRequestBody defines body for CreateApplianceRule for application/json ContentType.
 type CreateApplianceRuleJSONRequestBody = ApplianceRuleRequest
+
+// ActivateApplianceRuleJSONRequestBody defines body for ActivateApplianceRule for application/json ContentType.
+type ActivateApplianceRuleJSONRequestBody = ApplianceRulePatchRequest
 
 // UpdateApplianceRuleJSONRequestBody defines body for UpdateApplianceRule for application/json ContentType.
 type UpdateApplianceRuleJSONRequestBody = ApplianceRuleRequest

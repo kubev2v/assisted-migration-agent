@@ -1013,6 +1013,36 @@ paths:
           description: Rule not found
         '500':
           description: Internal server error
+    patch:
+      tags: [Appliances]
+      summary: Activate or deactivate a rule
+      operationId: activateApplianceRule
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          description: Rule ID
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplianceRulePatchRequest'
+      responses:
+        '200':
+          description: Rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplianceRule'
+        '400':
+          description: Rule ID is not a number
+        '404':
+          description: Rule not found
+        '500':
+          description: Internal server error
     put:
       tags: [Appliances]
       summary: Replace an appliance rule
@@ -3812,6 +3842,7 @@ components:
         - osvVerdict
         - confidence
         - kind
+        - active
         - minMatched
         - conditions
       properties:
@@ -3848,6 +3879,9 @@ components:
             - default
             - custom
           description: Kind of rules either default or custom
+        active:
+          type: boolean
+          description: Whether the rule takes part in detection. A deactivated rule is kept but not evaluated.
         minMatched:
           type: integer
           x-go-type: json.Number
@@ -3904,6 +3938,13 @@ components:
             - low
           x-oapi-codegen-extra-tags:
             binding: "required,oneof=high medium low"
+        active:
+          type: boolean
+          x-go-type: "*bool"
+          x-go-type-skip-optional-pointer: true
+          description: >
+            Whether the rule takes part in detection. Absent means active, so a
+            full replacement without it reactivates the rule.
         minMatched:
           type: integer
           x-go-type: json.Number
@@ -3916,6 +3957,20 @@ components:
             $ref: '#/components/schemas/ApplianceRuleCondition'
           x-oapi-codegen-extra-tags:
             binding: "required,min=1,dive"
+
+    ApplianceRulePatchRequest:
+      type: object
+      required:
+        - active
+      properties:
+        active:
+          type: boolean
+          x-go-type: "*bool"
+          x-oapi-codegen-extra-tags:
+            binding: "required"
+          description: >
+            Whether the rule is active. Required, so an absent value is rejected
+            instead of being read as false.
 
     ApplianceRuleCondition:
       type: object

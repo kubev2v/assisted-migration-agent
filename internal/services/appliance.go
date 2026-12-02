@@ -66,6 +66,10 @@ func (s *ApplianceService) Detect(ctx context.Context, filterExpression string) 
 	notDetected = make([]models.DetectionResult, 0, len(virtualMachines)*len(rules))
 	for _, vm := range virtualMachines {
 		for _, rule := range rules {
+			if !rule.Active {
+				continue
+			}
+
 			result, err := evaluate(vm, rule)
 			if err != nil {
 				return []models.DetectionResult{}, []models.DetectionResult{}, err

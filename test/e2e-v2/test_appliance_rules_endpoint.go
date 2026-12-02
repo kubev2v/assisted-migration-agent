@@ -609,6 +609,51 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 		)
 	})
 
+	ginkgo.Context("Activating", func() {
+		// Given a stored active rule
+		// When it is deactivated, read back and activated again
+		// Then the flag follows the patch and the rest of the rule is untouched
+		ginkgo.It("should toggle the active flag", func() {
+			// Arrange
+			req := ruleRequest(uniqueRuleName("activate"))
+			id := createRule(req)
+
+			// Act
+			deactivated, status, err := agentSvc.ActivateApplianceRule(id, false)
+
+			// Assert
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(200))
+			gm.Expect(deactivated.Active).To(gm.BeFalse())
+
+			stored, err := agentSvc.GetApplianceRule(id)
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(stored.Active).To(gm.BeFalse())
+			gm.Expect(stored.Name).To(gm.Equal(req.Name))
+			gm.Expect(stored.Conditions).To(gm.HaveLen(1))
+
+			// Act
+			activated, status, err := agentSvc.ActivateApplianceRule(id, true)
+
+			// Assert
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(200))
+			gm.Expect(activated.Active).To(gm.BeTrue())
+		})
+
+		// Given no rule with the requested id
+		// When it is deactivated
+		// Then the response is not found
+		ginkgo.It("should return 404 for an unknown id", func() {
+			// Act
+			_, status, err := agentSvc.ActivateApplianceRule("4040", false)
+
+			// Assert
+			gm.Expect(err).To(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(404))
+		})
+	})
+
 	ginkgo.Context("Deleting", func() {
 		// Given a stored rule
 		// When it is deleted
