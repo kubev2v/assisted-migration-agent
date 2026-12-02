@@ -102,6 +102,7 @@ type Rule struct {
 	ID         int64
 	Name       string
 	Vendor     string
+	Active     bool
 	RuleKind   RuleKind
 	Category   string
 	OsvVerdict OsvVerdict

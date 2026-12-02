@@ -104,6 +104,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should return the rule with the tier assigned by the service", func() {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "annotation-rule",
 					Vendor:     "VMware",
 					Category:   "Backup",
@@ -136,6 +137,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should drop the client supplied kind", func() {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "default-rule",
 					Vendor:     "VMware",
 					RuleKind:   models.DefaultRule,
@@ -162,6 +164,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should trim the text fields", func() {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "  padded-rule  ",
 					Vendor:     "  VMware  ",
 					Category:   "  Backup  ",
@@ -191,6 +194,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should store the exact predicate for the exact mode", func() {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "disk-exact",
 					Vendor:     "VMware",
 					Category:   "Backup",
@@ -230,6 +234,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should store the superset predicate for the superset mode", func() {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "disk-superset",
 					Vendor:     "VMware",
 					Category:   "Backup",
@@ -270,6 +275,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			func(condition models.ConditionInput, message string) {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "invalid-rule",
 					Vendor:     "VMware",
 					Category:   "Backup",
@@ -407,6 +413,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			func(expression string) {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "expression-rule",
 					Vendor:     "VMware",
 					Category:   "Backup",
@@ -480,6 +487,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			func(expression string) {
 				// Arrange
 				rule := models.Rule{
+					Active:     true,
 					Name:       "invalid-rule",
 					Vendor:     "VMware",
 					Category:   "Backup",
@@ -514,6 +522,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 		It("should name the second condition when it cannot be evaluated", func() {
 			// Arrange
 			rule := models.Rule{
+				Active:     true,
 				Name:       "two-conditions",
 				Vendor:     "VMware",
 				Category:   "Backup",
@@ -544,6 +553,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 
 		BeforeEach(func() {
 			created, err := srv.Create(ctx, models.Rule{
+				Active:     true,
 				Name:       "stored-rule",
 				Vendor:     "VMware",
 				Category:   "Backup",
@@ -580,6 +590,80 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			})
 		})
 
+		When("the rule is deactivated", func() {
+			// Given an active stored rule with two conditions
+			// When the rule is deactivated
+			// Then the stored flag is false and every other field is unchanged
+			It("should store the flag and keep the rest of the rule", func() {
+				// Arrange
+				before, err := srv.Get(ctx, ruleID)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(before.Active).To(BeTrue())
+
+				// Act
+				Expect(srv.Activate(ctx, ruleID, false)).To(Succeed())
+
+				// Assert
+				after, err := srv.Get(ctx, ruleID)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(after.Active).To(BeFalse())
+				Expect(after.Name).To(Equal(before.Name))
+				Expect(after.Vendor).To(Equal(before.Vendor))
+				Expect(after.Category).To(Equal(before.Category))
+				Expect(after.OsvVerdict).To(Equal(before.OsvVerdict))
+				Expect(after.Confidence).To(Equal(before.Confidence))
+				Expect(after.MinMatches).To(Equal(before.MinMatches))
+				Expect(after.RuleKind).To(Equal(before.RuleKind))
+				Expect(after.Conditions).To(HaveLen(len(before.Conditions)))
+			})
+
+			// Given a deactivated rule
+			// When it is deactivated twice
+			// Then both calls succeed, because the operation is idempotent
+			It("should accept the same state twice", func() {
+				// Arrange
+				Expect(srv.Activate(ctx, ruleID, false)).To(Succeed())
+
+				// Act
+				Expect(srv.Activate(ctx, ruleID, false)).To(Succeed())
+
+				// Assert
+				rule, err := srv.Get(ctx, ruleID)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(rule.Active).To(BeFalse())
+			})
+
+			// Given a deactivated rule
+			// When it is activated again
+			// Then the stored rule reports it is active
+			It("should activate the rule again", func() {
+				// Arrange
+				Expect(srv.Activate(ctx, ruleID, false)).To(Succeed())
+
+				// Act
+				Expect(srv.Activate(ctx, ruleID, true)).To(Succeed())
+
+				// Assert
+				rule, err := srv.Get(ctx, ruleID)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(rule.Active).To(BeTrue())
+			})
+		})
+
+		When("a rule that does not exist is activated", func() {
+			// Given no rule with this id
+			// When the rule is activated
+			// Then a resource not found error is returned
+			It("should return a resource not found error", func() {
+				// Act
+				err := srv.Activate(ctx, 999999, true)
+
+				// Assert
+				Expect(err).To(HaveOccurred())
+				Expect(srvErrors.IsResourceNotFoundError(err)).To(BeTrue())
+			})
+		})
+
 		When("the rule is updated", func() {
 			// Given a stored rule with two conditions
 			// When it is updated with a single condition
@@ -587,6 +671,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should replace the whole condition set", func() {
 				// Arrange
 				updated := models.Rule{
+					Active:     true,
 					ID:         ruleID,
 					Name:       "stored-rule",
 					Vendor:     "VMware",
@@ -614,6 +699,34 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 				Expect(condition.Tier).To(Equal(3))
 			})
 
+			// Given a stored active rule
+			// When it is replaced with a rule that asks to be inactive
+			// Then the stored flag follows the replacement, because an update is a full replacement
+			It("should store the active flag of the replacement", func() {
+				// Arrange
+				updated := models.Rule{
+					Active:     false,
+					ID:         ruleID,
+					Name:       "stored-rule",
+					Vendor:     "VMware",
+					Category:   "Backup",
+					OsvVerdict: models.OsvSupported,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{
+						models.ConditionInput{Name: "guest_id", Expression: `GuestID = "rhel9_64Guest"`},
+					},
+				}
+
+				// Act
+				rule, created, err := srv.Update(ctx, updated)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(created).To(BeFalse())
+				Expect(rule.Active).To(BeFalse())
+			})
+
 			// Given a stored rule of the default kind
 			// When it is updated with a rule that asks for the custom kind
 			// Then the stored kind is still default, because an update never changes it
@@ -636,6 +749,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 				Expect(err).NotTo(HaveOccurred())
 
 				updated := models.Rule{
+					Active:     true,
 					ID:         defaultRuleID,
 					Name:       "default-kind",
 					Vendor:     "VMware",
@@ -664,6 +778,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should replace the expression conditions with a disk geometry payload", func() {
 				// Arrange
 				updated := models.Rule{
+					Active:     true,
 					ID:         ruleID,
 					Name:       "stored-rule",
 					Vendor:     "VMware",
@@ -714,6 +829,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			It("should create it and report that it was created", func() {
 				// Arrange
 				missing := models.Rule{
+					Active:     true,
 					ID:         999,
 					RuleKind:   1,
 					Name:       "upserted-rule",

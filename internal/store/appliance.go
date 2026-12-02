@@ -21,6 +21,7 @@ const (
 	ruleColID         = "id"
 	ruleColName       = "name"
 	ruleColVendor     = "vendor"
+	ruleColActive     = "active"
 	ruleColCategory   = "category"
 	ruleColKind       = "kind"
 	ruleColOsvVerdict = "osv_verdict"
@@ -54,6 +55,7 @@ var listRulesStm = sq.Select(
 	"r.id",
 	"r.name",
 	"r.vendor",
+	"r.active",
 	"COALESCE(r.kind, 0) AS kind",
 	"r.category",
 	"r.osv_verdict",
@@ -216,6 +218,7 @@ func (s *ApplianceStore) CreateRule(ctx context.Context, rule models.Rule) (mode
 		Columns(
 			ruleColName,
 			ruleColVendor,
+			ruleColActive,
 			ruleColCategory,
 			ruleColKind,
 			ruleColOsvVerdict,
@@ -225,6 +228,7 @@ func (s *ApplianceStore) CreateRule(ctx context.Context, rule models.Rule) (mode
 		Values(
 			rule.Name,
 			rule.Vendor,
+			rule.Active,
 			rule.Category,
 			int(rule.RuleKind),
 			int(rule.OsvVerdict),
@@ -268,6 +272,7 @@ func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error
 	query, args, err := sq.Update(rulesTable).
 		Set(ruleColName, rule.Name).
 		Set(ruleColVendor, rule.Vendor).
+		Set(ruleColActive, rule.Active).
 		Set(ruleColCategory, rule.Category).
 		Set(ruleColOsvVerdict, int(rule.OsvVerdict)).
 		Set(ruleColConfidence, int(rule.Confidence)).
@@ -517,6 +522,7 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 		var (
 			ruleID, tier                                 int64
 			ruleKind, osvVerdict, confidence, minMatched int
+			ruleActive                                   bool
 			ruleName, ruleVendor, ruleCategory           string
 			conditionName                                string
 			expression, funcName                         sql.NullString
@@ -529,6 +535,7 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 			&ruleID,
 			&ruleName,
 			&ruleVendor,
+			&ruleActive,
 			&ruleKind,
 			&ruleCategory,
 			&osvVerdict,
@@ -550,6 +557,7 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 				ID:         ruleID,
 				Name:       ruleName,
 				Vendor:     ruleVendor,
+				Active:     ruleActive,
 				RuleKind:   models.RuleKind(ruleKind),
 				Category:   ruleCategory,
 				OsvVerdict: models.OsvVerdict(osvVerdict),

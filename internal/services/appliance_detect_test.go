@@ -85,9 +85,11 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 
 	// Rules are created through the real rules service, so detection only sees
 	// rules the product can store. The condition name also carries the tier.
-	createRule := func(rule models.Rule) {
-		_, err := rulesSrv.Create(ctx, rule)
+	createRule := func(rule models.Rule) models.Rule {
+		created, err := rulesSrv.Create(ctx, rule)
 		Expect(err).NotTo(HaveOccurred())
+
+		return created
 	}
 
 	// clearRules empties the rule tables in the main database. Children go first
@@ -132,6 +134,137 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 		})
 
+		Context("When the rule is inactive", func() {
+			// Given a rule the VM would be detected by, and the rule is deactivated
+			// When detection runs
+			// Then the rule produces no result at all, so it is skipped before evaluating
+			It("returns nothing for a rule that would have detected the VM", func() {
+				// Arrange
+				rule := createRule(models.Rule{
+					Active:     true,
+					Name:       ruleName,
+					Vendor:     "Test",
+					Category:   "Test",
+					OsvVerdict: models.OsvUnknown,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+				})
+				Expect(rulesSrv.Activate(ctx, rule.ID, false)).To(Succeed())
+
+				// Act
+				detected, notDetected, err := srv.Detect(ctx, "")
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(detected).To(BeEmpty())
+				Expect(notDetected).To(BeEmpty())
+			})
+
+			// Given a rule the VM would not be detected by, and the rule is deactivated
+			// When detection runs
+			// Then the rule is absent from notDetected too, so a deactivated rule is not a low confidence result
+			It("returns nothing for a rule that would have reported the VM as not detected", func() {
+				// Arrange
+				rule := createRule(models.Rule{
+					Active:     true,
+					Name:       ruleName,
+					Vendor:     "Test",
+					Category:   "Test",
+					OsvVerdict: models.OsvUnknown,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "db-01"`}},
+				})
+				Expect(rulesSrv.Activate(ctx, rule.ID, false)).To(Succeed())
+
+				// Act
+				detected, notDetected, err := srv.Detect(ctx, "")
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(detected).To(BeEmpty())
+				Expect(notDetected).To(BeEmpty())
+			})
+
+			// Given a deactivated rule that detects the VM
+			// When the rule is activated again and detection runs
+			// Then the rule reports the VM as detected
+			It("returns the VM once the rule is activated again", func() {
+				// Arrange
+				rule := createRule(models.Rule{
+					Active:     true,
+					Name:       ruleName,
+					Vendor:     "Test",
+					Category:   "Test",
+					OsvVerdict: models.OsvUnknown,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+				})
+				Expect(rulesSrv.Activate(ctx, rule.ID, false)).To(Succeed())
+
+				// Act
+				Expect(rulesSrv.Activate(ctx, rule.ID, true)).To(Succeed())
+				detected, notDetected, err := srv.Detect(ctx, "")
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(notDetected).To(BeEmpty())
+				Expect(detected).To(ConsistOf(models.DetectionResult{
+					VirtualMachineID:   vmID,
+					VirtualMachineName: "web-01",
+					RuleName:           ruleName,
+					RuleVendor:         "Test",
+					MatchedConditions:  []string{"annotation"},
+					RuleConfidence:     models.ConfidenceHighLevel,
+					Confidence:         models.ConfidenceHighLevel,
+				}))
+			})
+
+			// Given a deactivated rule and an active rule that detects the VM
+			// When detection runs
+			// Then only the active rule reports a result
+			It("reports only the active rule when both would match", func() {
+				// Arrange
+				inactive := createRule(models.Rule{
+					Active:     true,
+					Name:       "inactive-rule",
+					Vendor:     "Test",
+					Category:   "Test",
+					OsvVerdict: models.OsvUnknown,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+				})
+				Expect(rulesSrv.Activate(ctx, inactive.ID, false)).To(Succeed())
+
+				createRule(models.Rule{
+					Active:     true,
+					Name:       "active-rule",
+					Vendor:     "Test",
+					Category:   "Test",
+					OsvVerdict: models.OsvUnknown,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+				})
+
+				// Act
+				detected, notDetected, err := srv.Detect(ctx, "")
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(notDetected).To(BeEmpty())
+
+				names := make([]string, 0, len(detected))
+				for _, result := range detected {
+					names = append(names, result.RuleName)
+				}
+				Expect(names).To(Equal([]string{"active-rule"}))
+			})
+		})
+
 		Context("When the rule has an expression condition", func() {
 			// Given a rule with one expression condition and a VM the expression matches
 			// When detection runs
@@ -140,6 +273,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				func(expression string) {
 					// Arrange
 					createRule(models.Rule{
+						Active:     true,
 						Name:       ruleName,
 						Vendor:     "Test",
 						Category:   "Test",
@@ -186,6 +320,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				func(expression string) {
 					// Arrange
 					createRule(models.Rule{
+						Active:     true,
 						Name:       ruleName,
 						Vendor:     "Test",
 						Category:   "Test",
@@ -228,6 +363,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected when the expression uses a lower-case field name", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -262,6 +398,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected when the disk geometry matches exactly", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -300,6 +437,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected when the disk values are in a different order", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -338,6 +476,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in notDetected when the disk geometry differs from the VM disks", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -376,6 +515,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected when the disk geometry is a superset of the VM disks", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -414,6 +554,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in notDetected when a superset disk is missing on the VM", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -452,6 +593,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected when the size differs by exactly the tolerance", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -490,6 +632,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in notDetected when the size differs by more than the tolerance", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -529,6 +672,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				// Arrange
 				// Tolerance 2048 covers the gap between the VM's 2048 and 4096 disks.
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -567,6 +711,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected when a superset disk is within the tolerance", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -608,6 +753,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				func(condition string, expected models.ConfidenceLevel) {
 					// Arrange
 					createRule(models.Rule{
+						Active:     true,
 						Name:       ruleName,
 						Vendor:     "Test",
 						Category:   "Test",
@@ -646,6 +792,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in notDetected when the condition tier maps to no confidence", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -679,6 +826,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				func(ruleConfidence models.ConfidenceLevel, condition string, expected models.ConfidenceLevel) {
 					// Arrange
 					createRule(models.Rule{
+						Active:     true,
 						Name:       ruleName,
 						Vendor:     "Test",
 						Category:   "Test",
@@ -716,6 +864,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected when the matched count is exactly the minimum", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -748,6 +897,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in notDetected when the matched count is below the minimum", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -783,6 +933,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected using the strongest tier regardless of condition order", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -819,6 +970,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in notDetected when only one of the required conditions matches", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -854,6 +1006,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("does not raise the confidence of a detected VM when more low-tier conditions match", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -891,6 +1044,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("returns the VM in detected with the strongest tier when low and medium conditions match", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",
@@ -935,6 +1089,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			It("should return no results in either bucket", func() {
 				// Arrange
 				createRule(models.Rule{
+					Active:     true,
 					Name:       ruleName,
 					Vendor:     "Test",
 					Category:   "Test",

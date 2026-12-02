@@ -710,6 +710,31 @@ func (a *AgentSvc) UpdateApplianceRuleRaw(ruleID string, body []byte) (int, stri
 	return a.sendApplianceRule(http.MethodPut, "/api/v2/appliances/rules/"+url.PathEscape(ruleID), body)
 }
 
+// ActivateApplianceRule patches the active flag and returns the stored rule with
+// the status code, so a rejected request can be asserted on its code.
+func (a *AgentSvc) ActivateApplianceRule(ruleID string, active bool) (*v2.ApplianceRule, int, error) {
+	raw, err := json.Marshal(v2.ApplianceRulePatchRequest{Active: &active})
+	if err != nil {
+		return nil, 0, fmt.Errorf("marshaling request: %w", err)
+	}
+
+	status, body, err := a.sendApplianceRule(http.MethodPatch, "/api/v2/appliances/rules/"+url.PathEscape(ruleID), raw)
+	if err != nil {
+		return nil, status, err
+	}
+
+	if status != http.StatusOK {
+		return nil, status, fmt.Errorf("unexpected status code: %d, body: %s", status, body)
+	}
+
+	var result v2.ApplianceRule
+	if err := json.Unmarshal([]byte(body), &result); err != nil {
+		return nil, status, fmt.Errorf("decoding response: %w", err)
+	}
+
+	return &result, status, nil
+}
+
 func (a *AgentSvc) DeleteApplianceRule(ruleID string) (int, error) {
 	resp, err := a.doRequest(http.MethodDelete, "/api/v2/appliances/rules/"+url.PathEscape(ruleID), nil)
 	if err != nil {
@@ -719,8 +744,8 @@ func (a *AgentSvc) DeleteApplianceRule(ruleID string) (int, error) {
 	return resp.StatusCode, nil
 }
 
-// sendApplianceRule posts or puts a body and returns the status code together
-// with the response body, so a rejected request can be asserted on its message.
+// sendApplianceRule sends a body to a rule endpoint and returns the status code
+// together with the response body, so a rejected request can be asserted on its message.
 func (a *AgentSvc) sendApplianceRule(method, path string, body []byte) (int, string, error) {
 	resp, err := a.doRaw(method, path, body)
 	if err != nil {
