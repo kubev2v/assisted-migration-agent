@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/fatih/color"
 	"github.com/go-extras/cobraflags"
@@ -70,6 +71,15 @@ func validateConfiguration(cfg *config.Configuration) error {
 		return fmt.Errorf("opa-policies-folder parameter is invalid: %w", err)
 	}
 
+	if cfg.Agent.ApplianceRulesFile != "" {
+		if !filepath.IsAbs(cfg.Agent.ApplianceRulesFile) {
+			return fmt.Errorf("appliance-rules parameter must be an absolute path: %q", cfg.Agent.ApplianceRulesFile)
+		}
+		if valid, err := util.IsValidFile(cfg.Agent.ApplianceRulesFile); !valid {
+			return fmt.Errorf("appliance-rules parameter is invalid: %w", err)
+		}
+	}
+
 	if config.ServerModeType(cfg.Server.ServerMode) == config.ServerModeProd {
 		if valid, err := util.IsValidDirectory(cfg.Server.StaticsFolder); !valid {
 			return fmt.Errorf("server-statics-folder parameter is invalid: %w", err)
@@ -130,6 +140,7 @@ func registerAuthenticationFlags(flagSet *pflag.FlagSet, config *config.Configur
 func registerAgentFlags(flagSet *pflag.FlagSet, config *config.Configuration) {
 	flagSet.StringVar(&config.Agent.Mode, "mode", config.Agent.Mode, "Agent mode: connected or disconnected")
 	flagSet.StringVar(&config.Agent.OpaPoliciesFolder, "opa-policies-folder", config.Agent.OpaPoliciesFolder, "Existing directory containing OPA policies")
+	flagSet.StringVar(&config.Agent.ApplianceRulesFile, "appliance-rules", config.Agent.ApplianceRulesFile, "Absolute path to a JSON file with appliance rule definitions")
 	flagSet.StringVar(&config.Agent.ID, "agent-id", config.Agent.ID, "Unique identifier (UUID) for this agent")
 	flagSet.StringVar(&config.Agent.SourceID, "source-id", config.Agent.SourceID, "Source identifier (UUID) for this agent")
 	flagSet.StringVar(&config.Agent.Version, "version", config.Agent.Version, "Agent version to report to console")

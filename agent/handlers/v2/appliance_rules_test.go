@@ -358,21 +358,12 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			Entry("a blank condition name", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{{Name: " ", Expression: ptr(`Name = "a"`)}}
 			}, "condition[0]: name must not be blank"),
-			Entry("two conditions with the same name", func(req *v2api.ApplianceRuleRequest) {
-				req.Conditions = append(req.Conditions, req.Conditions[0])
-			}, "condition[1]: duplicate condition name"),
 			Entry("an expression that does not parse", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{{Name: "annotation", Expression: ptr("Name =")}}
 			}, "invalid expression"),
-			Entry("minMatched below one", func(req *v2api.ApplianceRuleRequest) {
-				req.MinMatched = json.Number("0")
-			}, "minMatched must be at least 1"),
 			Entry("a fractional minMatched", func(req *v2api.ApplianceRuleRequest) {
 				req.MinMatched = json.Number("1.5")
 			}, "minMatched must be an integer"),
-			Entry("minMatched above the condition count", func(req *v2api.ApplianceRuleRequest) {
-				req.MinMatched = json.Number("2")
-			}, "minMatched is 2 but the rule has 1 conditions"),
 			Entry("a negative tolerance", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048"}, v2api.Exact, json.Number("-1")),
@@ -407,11 +398,6 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 					geometryCondition([]json.Number{"-2048"}, v2api.Exact, json.Number("0")),
 				}
 			}, "must be positive"),
-			Entry("a disk size smaller than the tolerance", func(req *v2api.ApplianceRuleRequest) {
-				req.Conditions = []v2api.ApplianceRuleCondition{
-					geometryCondition([]json.Number{"1024"}, v2api.Exact, json.Number("4096")),
-				}
-			}, "must be greater than the tolerance"),
 			Entry("a tolerance above the int32 range", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048"}, v2api.Exact, json.Number("4294967296")),

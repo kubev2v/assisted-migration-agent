@@ -37,6 +37,7 @@ type Agent struct {
 	DataFolder          string        `debugmap:"visible"`
 	AutoMigrate         bool          `debugmap:"visible" default:"true"`
 	OpaPoliciesFolder   string        `debugmap:"visible"`
+	ApplianceRulesFile  string        `debugmap:"visible"`
 	UpdateInterval      time.Duration `debugmap:"visible" default:"5s"`
 	LegacyStatusEnabled bool          `debugmap:"visible" default:"true"`
 	RetainCollections   int           `debugmap:"visible" default:"1"`
