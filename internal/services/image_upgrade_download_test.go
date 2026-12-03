@@ -28,7 +28,7 @@ var _ = Describe("ImageUpgradeService connected downloads", func() {
 		s         *services.ImageUpgradeService
 		connected bool
 		archive   []byte
-		sourceID  uuid.UUID
+		agentID   uuid.UUID
 		server    *httptest.Server
 
 		stalled      chan struct{}
@@ -68,7 +68,7 @@ var _ = Describe("ImageUpgradeService connected downloads", func() {
 	BeforeEach(func() {
 		dir = GinkgoT().TempDir()
 		connected = true
-		sourceID = uuid.New()
+		agentID = uuid.New()
 		archive, _ = test.ImageUpgradeArchive("v0.32.0", "v0.30.0", "")
 		statusCode = http.StatusOK
 		image = serveImage(archive)
@@ -76,7 +76,7 @@ var _ = Describe("ImageUpgradeService connected downloads", func() {
 		stalled = nil
 		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
-			case "/api/v1/sources/" + sourceID.String() + "/image-upgrade-status":
+			case "/api/v1/agents/" + agentID.String() + "/image-upgrade-status":
 				statusTokens = append(statusTokens, r.Header.Get("X-Agent-Token"))
 				if stalled != nil {
 					stalled <- struct{}{}
@@ -110,7 +110,7 @@ var _ = Describe("ImageUpgradeService connected downloads", func() {
 		DeferCleanup(s.Stop)
 		client, err := console.NewConsoleClient(server.URL, "agent-jwt")
 		Expect(err).NotTo(HaveOccurred())
-		s.WithConsole(client, sourceID)
+		s.WithConsole(client, agentID)
 	})
 
 	refreshed := func() *models.ImageUpgradeLatest {
