@@ -58,37 +58,21 @@ image version supported as the starting point for an upgrade to that image.
 It is separate from `org.opencontainers.image.version`, which identifies the
 candidate image itself.
 
-`build-config/min-upgrade-version` maintains one minimum supported version per
-environment. Appliance builds select the default with `IMAGE_ENV` (`dev`, `stage`,
-or `production`):
+`build-config/min-upgrade-version` maintains a single `MIN_UPGRADE_VERSION`
+in `v<major>.<minor>.<patch>` format, shared across all environments:
 
 ```bash
-make image                      # dev
-make image IMAGE_ENV=stage
-make image IMAGE_ENV=production
+make image
 ```
 
-Konflux selects `dev` for pushes to `main`, `stage` for pushes to `stable`, and
-`production` for Git tag builds. Pull request builds use `dev`. All appliance
-pipelines read `build-config/min-upgrade-version`; the Analyzer image is unaffected.
-
-Direct Podman/Buildah builds load both files under `build-config/` and use
-`--build-arg IMAGE_ENV=stage` (default: `dev`). An explicit
-`MIN_UPGRADE_VERSION=<version>` build argument overrides the selected default,
-also available through `make image MIN_UPGRADE_VERSION=<version>`.
-
-Preserve the complete version string for the environment:
-
-| Environment | Version format |
-|-------------|----------------|
-| Dev | `main-release-<major>.<minor>-<short-sha>` |
-| Stage | `stable-release-<major>.<minor>-<short-sha>` |
-| Production | `v<major>.<minor>.<patch>` |
+All appliance pipelines read `build-config/min-upgrade-version`; the Analyzer
+image is unaffected. An explicit `MIN_UPGRADE_VERSION=<version>` build argument
+overrides the file value, also available through
+`make image MIN_UPGRADE_VERSION=<version>`.
 
 The Containerfile validates the effective minimum version, including overrides,
-before setting the label. Empty values, wrong environment prefixes, malformed
-versions, and numeric components with leading zeros fail the build. Dev and stage
-commit SHAs must contain 7-40 lowercase hexadecimal digits.
+before setting the label. Empty values, malformed versions, and numeric
+components with leading zeros fail the build.
 
 The minimum is an explicitly maintained compatibility boundary. Do not derive it
 from the candidate image's version or order commit SHAs lexically. Update

@@ -182,32 +182,13 @@ EXPOSE 8000
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["run"]
 
-# Validate the selected environment's upgrade metadata before labeling the image.
-FROM appliance-runtime AS upgrade-dev
-ARG MIN_UPGRADE_VERSION_DEV
-ARG MIN_UPGRADE_VERSION=${MIN_UPGRADE_VERSION_DEV}
-RUN /bin/bash -c '[[ "$MIN_UPGRADE_VERSION" =~ ^main-release-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[0-9a-f]{7,40}$ ]] || { \
-    printf "Invalid io.kubev2v.oma.min-upgrade-version for dev: [%s]. Expected main-release-<major>.<minor>-<short-sha> (7-40 lowercase hex digits).\n" "$MIN_UPGRADE_VERSION" >&2; \
-    exit 1; \
-}'
-LABEL io.kubev2v.oma.min-upgrade-version="${MIN_UPGRADE_VERSION}"
-
-FROM appliance-runtime AS upgrade-stage
-ARG MIN_UPGRADE_VERSION_STAGE
-ARG MIN_UPGRADE_VERSION=${MIN_UPGRADE_VERSION_STAGE}
-RUN /bin/bash -c '[[ "$MIN_UPGRADE_VERSION" =~ ^stable-release-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[0-9a-f]{7,40}$ ]] || { \
-    printf "Invalid io.kubev2v.oma.min-upgrade-version for stage: [%s]. Expected stable-release-<major>.<minor>-<short-sha> (7-40 lowercase hex digits).\n" "$MIN_UPGRADE_VERSION" >&2; \
-    exit 1; \
-}'
-LABEL io.kubev2v.oma.min-upgrade-version="${MIN_UPGRADE_VERSION}"
-
-FROM appliance-runtime AS upgrade-production
-ARG MIN_UPGRADE_VERSION_PRODUCTION
-ARG MIN_UPGRADE_VERSION=${MIN_UPGRADE_VERSION_PRODUCTION}
+# Validate the upgrade metadata before labeling the image.
+FROM appliance-runtime AS upgrade-check
+ARG MIN_UPGRADE_VERSION
 RUN /bin/bash -c '[[ "$MIN_UPGRADE_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { \
-    printf "Invalid io.kubev2v.oma.min-upgrade-version for production: [%s]. Expected v<major>.<minor>.<patch>.\n" "$MIN_UPGRADE_VERSION" >&2; \
+    printf "Invalid io.kubev2v.oma.min-upgrade-version: [%s]. Expected v<major>.<minor>.<patch>.\n" "$MIN_UPGRADE_VERSION" >&2; \
     exit 1; \
 }'
 LABEL io.kubev2v.oma.min-upgrade-version="${MIN_UPGRADE_VERSION}"
 
-FROM upgrade-${IMAGE_ENV} AS final
+FROM upgrade-check AS final
