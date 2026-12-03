@@ -19,7 +19,7 @@ require (
 	github.com/jzelinskie/cobrautil/v2 v2.0.0-20260922163232-4fb24ed00480
 	github.com/klauspost/compress v1.20.5
 	github.com/kubev2v/forklift v0.0.0-20261110114915-def3d784a934
-	github.com/kubev2v/migration-planner v0.33.1-0.20261130144410-616bbb55ca36
+	github.com/kubev2v/migration-planner v0.33.1-0.20261203131305-0ddb2034862d
 	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346
 	github.com/kubev2v/vm-migration-detective v0.0.0-20261124153838-859bc76ef369
 	github.com/oapi-codegen/gin-middleware v1.2.1
@@ -336,5 +336,3 @@ require (
 )
 
 replace github.com/go-ini/ini => gopkg.in/ini.v1 v1.68.0
-
-replace github.com/kubev2v/migration-planner => github.com/Jos-Jerus/migration-planner v0.0.0-20261203121732-fd80ce0c9715
