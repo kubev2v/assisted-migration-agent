@@ -222,8 +222,7 @@ spec:
           VERSION_BRANCH=$(cat .github/release-config.txt | tr -d '\n\r ' || echo '')
           BRANCH="{{target_branch}}"
           case "$BRANCH" in
-            main) IMAGE_ENV=dev ;;
-            stable) IMAGE_ENV=stage ;;
+            main|stable) ;;
             *) echo "Unsupported appliance branch: $BRANCH" >&2; exit 1 ;;
           esac
           SHORT_SHA=$(echo "{{revision}}" | cut -c1-7)
@@ -239,7 +238,6 @@ spec:
           sed -i "s|ARG RELEASE_TAGS=\"\"|ARG RELEASE_TAGS=\"$TAGS\"|" agent/Containerfile
           sed -i "s|ARG APPLIANCE_VERSION=\"\"|ARG APPLIANCE_VERSION=\"$APPLIANCE_VERSION\"|" agent/Containerfile
           sed -i "s|ARG BRANCH_TAG=\"\"|ARG BRANCH_TAG=\"$BRANCH\"|" agent/Containerfile
-          sed -i "s|ARG IMAGE_ENV=dev|ARG IMAGE_ENV=$IMAGE_ENV|" agent/Containerfile
           echo "Modified Containerfile ARG defaults successfully"
       - name: HERMETIC
         value: $(params.hermetic)
