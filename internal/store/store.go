@@ -121,3 +121,19 @@ func (u *usageInterceptor) ExecContext(ctx context.Context, query string, args .
 	u.last.Store(time.Now().UnixNano())
 	return u.inner.ExecContext(ctx, query, args...)
 }
+
+// AcquireConnection keeps an import on a single connection so its temporary
+// tables and transaction stay available across statements.
+func (u *usageInterceptor) AcquireConnection(ctx context.Context) (QueryInterceptor, func() error, error) {
+	u.last.Store(time.Now().UnixNano())
+
+	conn, release, err := pkgstore.AcquireConnection(ctx, u.inner)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, inTransaction := conn.(*sql.Tx)
+	if inTransaction {
+		return conn, release, nil
+	}
+	return &usageInterceptor{dbName: u.dbName, inner: conn, last: u.last}, release, nil
+}

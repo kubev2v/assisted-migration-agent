@@ -482,10 +482,23 @@ func (s *VMStore) GetGuestApps(ctx context.Context) ([]models.VMGuestApps, error
 	return r, rows.Err()
 }
 
-// DuckDB does not support ON CASCADE on FK
-// We need to remove the depending data first and after the vms.
-// Ref: https://duckdb.org/docs/1.4/sql/statements/create_table#limitations
+// DeleteByVCenter removes VMs and their dependent rows for the given source.
+func (s *VMStore) DeleteByVCenter(ctx context.Context, vCenterID string) error {
+	source := strings.ToLower(strings.TrimSpace(vCenterID))
+	query := sq.Select(`v."VM ID"`).From("vinfo v").Where(sq.Eq{`LOWER(TRIM(v."VI SDK UUID"))`: source})
+	return s.delete(ctx, query)
+}
+
 func (s *VMStore) Delete(ctx context.Context, filter sq.Sqlizer) error {
+	query := vmFilterSubquery
+	if filter != nil {
+		query = query.Where(filter)
+	}
+	return s.delete(ctx, query)
+}
+
+// DuckDB does not support cascading deletes for foreign keys.
+func (s *VMStore) delete(ctx context.Context, filterQuery sq.SelectBuilder) error {
 	dependentTables := []struct {
 		name       string
 		vmIDColumn string
@@ -499,11 +512,7 @@ func (s *VMStore) Delete(ctx context.Context, filter sq.Sqlizer) error {
 		{name: "concerns", vmIDColumn: `"VM_ID"`},
 		{name: "vm_inspection_status", vmIDColumn: `"VM ID"`},
 		{name: "vm_applications", vmIDColumn: "vm_id"},
-	}
-
-	filterQuery := vmFilterSubquery
-	if filter != nil {
-		filterQuery = filterQuery.Where(filter)
+		{name: "vm_vapp_products", vmIDColumn: "vm_id"},
 	}
 
 	query, args, err := filterQuery.ToSql()
@@ -1128,48 +1137,22 @@ func (s *VMStore) sourceCatalog(ctx context.Context) (string, error) {
 // database's vinfo, for VMs present in both. Labels whose keys appear in excludeLabels are
 // omitted. VMs absent from the attached database are silently skipped.
 func (s *VMStore) CopyLabelsToAttached(ctx context.Context, attachAlias string, excludeLabels map[string]bool) error {
-	cat, err := s.sourceCatalog(ctx)
-	if err != nil {
-		return err
-	}
-	srcVinfo := cat + ".main.vinfo"
-	exclusionArr := buildExclusionArray(excludeLabels)
-	filterExpr := fmt.Sprintf(
-		`list_filter(CAST(%s."labels" AS VARCHAR[]), lambda x: NOT list_contains(CAST(%s AS VARCHAR[]), x))`,
-		srcVinfo, exclusionArr,
-	)
-	query, args, err := sq.Update(attachAlias+".vinfo").
-		Set(`"labels"`, sq.Expr(filterExpr)).
-		From(srcVinfo).
-		Where(sq.Expr(srcVinfo + `."VM ID" = ` + attachAlias + `.vinfo."VM ID"`)).
-		Where(sq.Expr(srcVinfo + `."labels" != '[]'`)).
-		ToSql()
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, query, args...)
-	return err
+	return s.copyLabelsToAttached(ctx, attachAlias, excludeLabels, false)
 }
 
-// CopyMigrationExclusionToAttached sets migration_excluded=true in the attached schema's vinfo
-// for every VM that is excluded in this store. VMs absent from the attached schema are silently skipped.
+// CopyMigrationExclusionToAttached sets migration_excluded for matching VMs in the attached database.
 func (s *VMStore) CopyMigrationExclusionToAttached(ctx context.Context, attachAlias string) error {
-	cat, err := s.sourceCatalog(ctx)
+	return s.copyMigrationExclusionToAttached(ctx, attachAlias, false)
+}
+
+// CopyRVToolsVMSettingsToAttached copies settings for VMs with matching vCenter and VM IDs.
+func (s *VMStore) CopyRVToolsVMSettingsToAttached(ctx context.Context, attachAlias string) error {
+	err := s.copyLabelsToAttached(ctx, attachAlias, nil, true)
 	if err != nil {
-		return err
+		return fmt.Errorf("copying VM labels: %w", err)
 	}
-	srcVinfo := cat + ".main.vinfo"
-	query, args, err := sq.Update(attachAlias+".vinfo").
-		Set(`"migration_excluded"`, true).
-		From(srcVinfo).
-		Where(sq.Expr(srcVinfo + `."VM ID" = ` + attachAlias + `.vinfo."VM ID"`)).
-		Where(sq.Eq{srcVinfo + `."migration_excluded"`: true}).
-		ToSql()
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, query, args...)
-	return err
+
+	return s.copyMigrationExclusionToAttached(ctx, attachAlias, true)
 }
 
 // LabelNewVMsInAttached adds label to every VM in the attached schema whose VM ID does not
@@ -1471,4 +1454,57 @@ func (s *VMStore) CountDistinctClusters(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("counting distinct clusters: %w", err)
 	}
 	return count, nil
+}
+
+func (s *VMStore) copyLabelsToAttached(ctx context.Context, attachAlias string, excludeLabels map[string]bool, matchVCenter bool) error {
+	cat, err := s.sourceCatalog(ctx)
+	if err != nil {
+		return err
+	}
+	srcVinfo := cat + ".main.vinfo"
+	exclusionArr := buildExclusionArray(excludeLabels)
+	filterExpr := fmt.Sprintf(
+		`list_filter(CAST(%s."labels" AS VARCHAR[]), lambda x: NOT list_contains(CAST(%s AS VARCHAR[]), x))`,
+		srcVinfo, exclusionArr,
+	)
+	query, args, err := sq.Update(attachAlias+".vinfo").
+		Set(`"labels"`, sq.Expr(filterExpr)).
+		From(srcVinfo).
+		Where(attachedVMMatch(srcVinfo, attachAlias+".vinfo", matchVCenter)).
+		Where(sq.Expr(srcVinfo + `."labels" != '[]'`)).
+		ToSql()
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, query, args...)
+	return err
+}
+
+func (s *VMStore) copyMigrationExclusionToAttached(ctx context.Context, attachAlias string, matchVCenter bool) error {
+	cat, err := s.sourceCatalog(ctx)
+	if err != nil {
+		return err
+	}
+	srcVinfo := cat + ".main.vinfo"
+	query, args, err := sq.Update(attachAlias+".vinfo").
+		Set(`"migration_excluded"`, true).
+		From(srcVinfo).
+		Where(attachedVMMatch(srcVinfo, attachAlias+".vinfo", matchVCenter)).
+		Where(sq.Eq{srcVinfo + `."migration_excluded"`: true}).
+		ToSql()
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, query, args...)
+	return err
+}
+
+func attachedVMMatch(source, destination string, matchVCenter bool) sq.Sqlizer {
+	vmID := sq.Expr(source + `."VM ID" = ` + destination + `."VM ID"`)
+	if !matchVCenter {
+		return vmID
+	}
+
+	vCenter := sq.Expr(fmt.Sprintf(`LOWER(TRIM(%s."VI SDK UUID")) = LOWER(TRIM(%s."VI SDK UUID"))`, source, destination))
+	return sq.And{vmID, vCenter}
 }

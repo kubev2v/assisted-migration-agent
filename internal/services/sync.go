@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"time"
@@ -74,4 +75,24 @@ func RefreshGroupInventories(ctx context.Context, newSt *store.Store, groupSvc *
 		}
 	}
 	return changed, nil
+}
+
+func copyRVToolsVMSettings(ctx context.Context, previous *store.Store, incoming *store.Database) (err error) {
+	err = incoming.Close()
+	if err != nil {
+		return fmt.Errorf("closing incoming collection before attaching: %w", err)
+	}
+
+	const alias = "incoming_rvtools"
+	err = previous.AttachDatabase(ctx, incoming, alias, store.ReadWriteDatabase)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, previous.DetachDatabase(context.WithoutCancel(ctx), alias))
+	}()
+
+	return previous.WithTx(ctx, func(txCtx context.Context) error {
+		return previous.VM().CopyRVToolsVMSettingsToAttached(txCtx, alias)
+	})
 }

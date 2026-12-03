@@ -23,6 +23,7 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
 	"github.com/kubev2v/assisted-migration-agent/pkg/converters"
+	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 	"github.com/kubev2v/assisted-migration-agent/pkg/work"
 )
 
@@ -279,6 +280,46 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 					log.Warnw("rvtools validation warning", "file", file, "code", w.Code, "message", w.Message)
 				}
 
+				vCenterID, err := parser.VCenterID(ctx)
+				if err != nil {
+					r.Err = fmt.Errorf("reading the vCenter ID for %s: %w", file, err)
+					return r, r.Err
+				}
+				vCenterID = strings.ToLower(strings.TrimSpace(vCenterID))
+				if vCenterID == "" || vCenterID == "vm" || vCenterID == "aggregated" {
+					r.Err = fmt.Errorf("RVTools file %s has no usable vCenter ID", file)
+					return r, r.Err
+				}
+
+				err = tempStore.WithTx(ctx, func(txCtx context.Context) error {
+					return tempStore.Inventory().ScopeRVToolsSource(txCtx, vCenterID)
+				})
+				if err != nil {
+					r.Err = fmt.Errorf("scoping RVTools inventory for %s: %w", file, err)
+					return r, r.Err
+				}
+
+				collectionStore, err := collectionDb.Store()
+				if err != nil {
+					r.Err = fmt.Errorf("getting collection store for %s: %w", file, err)
+					return r, r.Err
+				}
+
+				if updateOp {
+					err = copyRVToolsVMSettings(ctx, collectionStore, collectionTemporaryDB)
+					if err != nil {
+						r.Err = fmt.Errorf("copying local VM settings for %s: %w", file, err)
+						return r, r.Err
+					}
+
+					tempStore, err = collectionTemporaryDB.Store()
+					if err != nil {
+						r.Err = fmt.Errorf("reopening temporary collection store for %s: %w", file, err)
+						return r, r.Err
+					}
+					parser = duckdb_parser.New(tempStore.Querier(), f.validator)
+				}
+
 				inv, err := parser.BuildInventory(ctx, nil)
 				if err != nil {
 					r.Err = &duckdb_parser.RVToolsProcessingError{
@@ -295,8 +336,9 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 					return r, r.Err
 				}
 
-				if err := tempStore.Inventory().SaveSubset(ctx, invBytes); err != nil {
-					r.Err = fmt.Errorf("saving inventory subset for %s: %w", file, err)
+				err = tempStore.Inventory().SaveSubset(ctx, invBytes)
+				if err != nil {
+					r.Err = fmt.Errorf("saving the vCenter snapshot for %s: %w", file, err)
 					return r, r.Err
 				}
 
@@ -315,7 +357,24 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 					return r, r.Err
 				}
 
-				if err := collectionDb.Append(ctx, collectionTemporaryDB); err != nil {
+				// DuckDB requires VM child rows to be committed before deleting their parents.
+				// Both operations run on the unpublished collection.
+				err = collectionStore.VM().DeleteByVCenter(ctx, vCenterID)
+				if err != nil {
+					r.Err = fmt.Errorf("removing previous VMs for %s: %w", file, err)
+					return r, r.Err
+				}
+
+				err = collectionStore.WithTx(ctx, func(txCtx context.Context) error {
+					return collectionStore.Inventory().DeleteRVToolsSource(txCtx, vCenterID)
+				})
+				if err != nil {
+					r.Err = fmt.Errorf("removing previous inventory for %s: %w", file, err)
+					return r, r.Err
+				}
+
+				err = collectionDb.AppendRVTools(ctx, collectionTemporaryDB)
+				if err != nil {
 					r.Err = fmt.Errorf("appending temporary collection database after ingesting %s: %w", file, err)
 					return r, r.Err
 				}
@@ -369,6 +428,12 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 				return r, r.Err
 			}
 
+			err = NewGroupService(st, parser).RefreshAll(ctx)
+			if err != nil {
+				r.Err = fmt.Errorf("refreshing group inventories: %w", err)
+				return r, r.Err
+			}
+
 			log.Info("inventory created from rvtools data")
 			r.Inventory = invBytes
 
@@ -413,6 +478,12 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 				return r, err
 			}
 
+			if err := ctx.Err(); err != nil {
+				r.Canceled = true
+				r.Err = err
+				return r, err
+			}
+
 			if err := mainSt.Collection().Delete(ctx, database); err != nil {
 				r.Err = err
 				return r, err
@@ -420,12 +491,6 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 
 			f.pool.Add(collectionDb)
 			r.Completed = true
-
-			if err := ctx.Err(); err != nil {
-				r.Canceled = true
-				r.Completed = false
-				return r, nil
-			}
 
 			zap.S().Infow("collection database added to pool", "id", collectionDb.ID, "path", collectionDb.Path)
 
@@ -489,6 +554,7 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 
 		var processing *duckdb_parser.RVToolsProcessingError
 		var validation *duckdb_parser.SchemaValidationError
+		var input *srvErrors.ValidationError
 		var workbook *duckdb_parser.XLSXError
 
 		stage := duckdb_parser.RVToolsStageParsing
@@ -506,6 +572,8 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 					message = text
 				}
 				zap.S().Errorw("RVTools schema validation failed", "issues", validation.Result.Errors)
+			case errors.As(result.Err, &input):
+				message = input.Error()
 			case errors.As(result.Err, &workbook):
 				message = workbook.Error()
 				zap.S().Errorw("failed to read RVTools workbook", "error", workbook.Cause)

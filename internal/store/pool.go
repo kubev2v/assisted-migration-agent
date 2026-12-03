@@ -197,6 +197,16 @@ func (d *Database) LastAccess() int64 {
 // Append copies all source tables into this database. The source must be closed.
 // This method tries to be agnostic of the db schema but, it assummes the source and dest schemas matches.
 func (d *Database) Append(ctx context.Context, source *Database) error {
+	return d.appendTables(ctx, source, false)
+}
+
+// AppendRVTools copies an RVTools snapshot without allowing another vCenter's VM IDs
+// to absorb the uploaded VM rows or their dependent records.
+func (d *Database) AppendRVTools(ctx context.Context, source *Database) error {
+	return d.appendTables(ctx, source, true)
+}
+
+func (d *Database) appendTables(ctx context.Context, source *Database, checkVMConflicts bool) error {
 	if source == nil || source == d {
 		return fmt.Errorf("source must be a different database")
 	}
@@ -217,6 +227,22 @@ func (d *Database) Append(ctx context.Context, source *Database) error {
 	defer func() {
 		_ = st.DetachDatabase(context.WithoutCancel(ctx), sourceName)
 	}()
+
+	if checkVMConflicts {
+		var conflicts bool
+		err := st.Querier().QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM main.vinfo existing
+				JOIN source_db.main.vinfo incoming USING ("VM ID")
+			)
+		`).Scan(&conflicts)
+		if err != nil {
+			return fmt.Errorf("checking RVTools VM IDs: %w", err)
+		}
+		if conflicts {
+			return fmt.Errorf("RVTools VM IDs overlap with another vCenter")
+		}
+	}
 
 	tablesQuery, args, err := sq.Select("database_name", "table_name").
 		From("duckdb_tables()").
