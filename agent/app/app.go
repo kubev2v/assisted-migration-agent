@@ -220,7 +220,7 @@ func NewAgentServiceManager(cfg *config.Configuration, pool *store.Pool, console
 	if err != nil {
 		return nil, fmt.Errorf("initializing image upgrade service: %w", err)
 	}
-	imageUpgrade.WithConsole(consoleClient, uuid.MustParse(cfg.Agent.SourceID))
+	imageUpgrade.WithConsole(consoleClient, uuid.MustParse(cfg.Agent.ID))
 	managerOpts = append(managerOpts, service.WithImageUpgradeService(imageUpgrade))
 	manager := service.NewServiceManager(cfg.Agent.DataFolder, managerOpts...)
 

@@ -209,7 +209,7 @@ require (
 	github.com/opencontainers/cgroups v0.1.0 // indirect
 	github.com/opencontainers/runtime-tools v0.9.1-0.20261017090856-bd3b0bd00f44 // indirect
 	github.com/opencontainers/selinux v1.15.1 // indirect
-	github.com/openshift/api v0.0.0-20261126211652-889c1f5c276a // indirect
+	github.com/openshift/api v0.0.0-20261201194038-3fb08047bd22 // indirect
 	github.com/openshift/client-go v0.0.0-20261109191322-505de3dc15d7 // indirect
 	github.com/openshift/custom-resource-status v1.1.2 // indirect
 	github.com/openshift/imagebuilder v1.2.22 // indirect
@@ -336,3 +336,5 @@ require (
 )
 
 replace github.com/go-ini/ini => gopkg.in/ini.v1 v1.68.0
+
+replace github.com/kubev2v/migration-planner => github.com/Jos-Jerus/migration-planner v0.0.0-20261203121732-fd80ce0c9715

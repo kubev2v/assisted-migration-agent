@@ -201,9 +201,9 @@ func (c *Client) UpdateSourceSubset(ctx context.Context, sourceID, subsetID uuid
 }
 
 // GetImageUpgradeStatus asks the planner whether a newer appliance image is available
-// GET /api/v1/sources/{id}/image-upgrade-status
-func (c *Client) GetImageUpgradeStatus(ctx context.Context, sourceID uuid.UUID) (*agentAPI.ImageUpgradeStatus, error) {
-	resp, err := c.httpClient.GetImageUpgradeStatus(ctx, sourceID)
+// GET /api/v1/agents/{id}/image-upgrade-status
+func (c *Client) GetImageUpgradeStatus(ctx context.Context, agentID uuid.UUID) (*agentAPI.ImageUpgradeStatus, error) {
+	resp, err := c.httpClient.GetImageUpgradeStatus(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}

@@ -49,7 +49,7 @@ type ImageUpgradeService struct {
 	version    string
 	mode       func(context.Context) (models.AgentMode, error)
 	console    *console.Client
-	sourceID   uuid.UUID
+	agentID    uuid.UUID
 	sem        chan struct{}
 	// mu protects the status fields below as one snapshot; it is never held across calls.
 	mu        sync.Mutex
@@ -101,8 +101,8 @@ func NewImageUpgradeService(dataFolder, version string, mode func(context.Contex
 }
 
 // WithConsole enables connected-mode upgrades through the planner's agent API.
-func (s *ImageUpgradeService) WithConsole(client *console.Client, sourceID uuid.UUID) {
-	s.console, s.sourceID = client, sourceID
+func (s *ImageUpgradeService) WithConsole(client *console.Client, agentID uuid.UUID) {
+	s.console, s.agentID = client, agentID
 }
 
 func (s *ImageUpgradeService) Upload(ctx context.Context, r io.Reader) (image models.ImageUpgradeImage, err error) {
@@ -247,7 +247,7 @@ func (s *ImageUpgradeService) plannerStatus(ctx context.Context) (models.ImageUp
 	ctx, cancel := context.WithTimeout(ctx, imageUpgradeCheckTimeout)
 	defer cancel()
 
-	status, err := s.console.GetImageUpgradeStatus(ctx, s.sourceID)
+	status, err := s.console.GetImageUpgradeStatus(ctx, s.agentID)
 	if err != nil {
 		return models.ImageUpgradeLatest{}, nil, srvErrors.NewImageUpgradeConsoleError(err)
 	}

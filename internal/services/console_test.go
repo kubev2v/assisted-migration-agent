@@ -122,7 +122,7 @@ var _ = Describe("Console Service", func() {
 			})
 			Expect(err).NotTo(HaveOccurred())
 			defer imageUpgrade.Stop()
-			imageUpgrade.WithConsole(client, uuid.MustParse(cfg.SourceID))
+			imageUpgrade.WithConsole(client, uuid.MustParse(cfg.ID))
 			mgr = services.NewServiceManager(tmpDir, services.WithPool(pool), services.WithImageUpgradeService(imageUpgrade))
 
 			consoleSrv, err := services.NewConsoleService(cfg, client, mgr, st)
