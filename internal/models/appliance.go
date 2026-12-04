@@ -76,28 +76,65 @@ const (
 	CustomRule
 )
 
-type Evidence struct {
-	RuleName          string
-	VirtualMachineID  string
-	MatchedConditions map[string]int // conditions name is the key, weight the value
-}
+// StatusType is the verdict of a rule or of one of its conditions.
+type StatusType uint8
 
+const (
+	NotEvaluatedStatus StatusType = iota
+	MatchedStatus
+	NoMatchStatus
+	DataUnavailableStatus
+)
+
+// DetectionResult is the outcome of evaluating one rule against one virtual
+// machine.
 type DetectionResult struct {
 	VirtualMachineID   string
 	VirtualMachineName string
+	RuleID             int64
 	RuleName           string
 	RuleVendor         string
+	RuleCategory       string
+	RuleOsvVerdict     OsvVerdict
 	RuleConfidence     ConfidenceLevel
-	MatchedConditions  []string
 	Confidence         ConfidenceLevel
+	Status             StatusType
+	Conditions         []ConditionResult
 }
 
+type VMEvaluatedAttributes map[string]any
+
+// ConditionResult is the outcome of one rule condition. Detection returns the
+// full condition list instead of only the matched ones, so a result explains
+// both why a rule matched and why it did not, and the store keeps that evidence
+// next to the verdict.
+type ConditionResult struct {
+	// Name identifies
+	Name string
+	// Description is the expression or the function that was evaluated
+	Description string
+	// Tier is the strength of a match, 1-2 high, 3-4 medium, 5-6 low. It drives
+	// the confidence the rule produces and is not stored, since it follows from
+	// the condition name.
+	Tier int
+	// Status is the condition verdict; only matched conditions count towards the
+	// rule's minimum matches.
+	Status StatusType
+	// VMValue is the VM attribute and value the condition looked at.
+	VMValue VMEvaluatedAttributes
+}
+
+// DetectionError reports a rule that could not be evaluated at all, for example
+// an expression that no longer parses. Detection fails the whole run instead of
+// reporting a result, because an unevaluated rule cannot be told apart from a
+// rule that did not match.
 type DetectionError struct {
 	VirtualMachineID string
 	RuleName         string
 	Err              error
 }
 
+// Rule is an appliance detection rule with its executable conditions.
 type Rule struct {
 	ID         int64
 	Name       string
@@ -144,9 +181,11 @@ const (
 )
 
 // ConditionFuncs maps a persisted function name to its implementation. An
-// implementation is either func(T, ApplianceVirtualMachine) (bool, error) or
-// func([]T, ApplianceVirtualMachine) (bool, error), depending on how many
-// values the condition carries.
+// implementation is either func(T, ApplianceVirtualMachine) (StatusType,
+// VMEvaluatedAttributes, error) or func([]T, ApplianceVirtualMachine)
+// (StatusType, VMEvaluatedAttributes, error), depending on how many values the
+// condition carries. The tuple makes a condition explain itself: the status is
+// the verdict, and the attributes are the VM values it was based on.
 type ConditionFuncs map[string]any
 
 // ExpressionCondition is a filter expression evaluated against
@@ -157,12 +196,15 @@ type ExpressionCondition struct {
 	Expression string
 }
 
+// FuncCondition pairs a condition with the predicate that evaluates it. The
+// registry resolves the function name once, at rule creation, so detection only
+// calls Func and never looks the name up per VM.
 type FuncCondition[T any] struct {
 	Data     T
 	Name     string
 	Tier     int
 	FuncName string
-	Func     func(value T, vm ApplianceVirtualMachine) (bool, error)
+	Func     func(value T, vm ApplianceVirtualMachine) (StatusType, VMEvaluatedAttributes, error)
 }
 
 // ApplianceRulesImportReport summarizes an appliance rules import.

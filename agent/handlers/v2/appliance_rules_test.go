@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	handlers "github.com/kubev2v/assisted-migration-agent/agent/handlers/v2"
 	"github.com/kubev2v/assisted-migration-agent/internal/config"
 	sharedhandlers "github.com/kubev2v/assisted-migration-agent/internal/handlers"
+	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	svc "github.com/kubev2v/assisted-migration-agent/internal/services"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
@@ -224,6 +226,38 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			}))
 		})
 
+		// Given two stored rules
+		// When the rule list is requested with a name filter
+		// Then only the matching rule is returned
+		It("should return only the rule matching the name filter", func() {
+			// Arrange
+			_, err := sqlDB.ExecContext(ctx, `
+				INSERT INTO rules (name, vendor, category, confidence)
+				VALUES ('oracle-oda', 'Oracle', 'Database', ?),
+				       ('other-rule', 'Test', 'Database', ?)
+			`, models.ConfidenceHighLevel, models.ConfidenceHighLevel)
+			Expect(err).NotTo(HaveOccurred())
+
+			_, err = sqlDB.ExecContext(ctx, `
+				INSERT INTO rule_conditions (rule_id, name, tier, expression)
+				SELECT id, 'annotation', 1, ? FROM rules WHERE name IN ('oracle-oda', 'other-rule')
+			`, `Name ~ /^ORA-/`)
+			Expect(err).NotTo(HaveOccurred())
+
+			// Act
+			path := "/appliances/rules?byExpression=" + url.QueryEscape(`name = "oracle-oda"`)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var list v2api.ApplianceRuleListResponse
+			Expect(json.Unmarshal(w.Body.Bytes(), &list)).To(Succeed())
+			Expect(list.Rules).To(HaveLen(1))
+			Expect(list.Rules[0].Name).To(Equal("oracle-oda"))
+		})
+
 		// Given a rule service that cannot be built
 		// When the rule list is requested
 		// Then the failure is reported as a server error, not as a missing resource
@@ -231,7 +265,7 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			// Arrange
 			failingRouter := gin.New()
 			failingHandler := handlers.NewHandler(config.Configuration{}, &applianceRulesProvider{rulesErr: errors.New("main database is gone")})
-			failingRouter.GET("/appliances/rules", failingHandler.ListApplianceRules)
+			v2api.RegisterHandlers(failingRouter, failingHandler)
 
 			// Act
 			w := httptest.NewRecorder()

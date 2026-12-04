@@ -6,6 +6,8 @@ import (
 	"encoding/csv"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -288,6 +290,30 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 		var downSQL []byte
 		var folder string
 
+		resetNetworkTopologyHistory := func() {
+			files, err := filepath.Glob("collection/down/*.sql")
+			Expect(err).NotTo(HaveOccurred())
+
+			// Recovery requires a contiguous history, and later migrations must
+			// be undone before their history entries are removed.
+			for _, file := range slices.Backward(files) {
+				prefix, _, _ := strings.Cut(filepath.Base(file), "_")
+				version, err := strconv.Atoi(prefix)
+				Expect(err).NotTo(HaveOccurred())
+				if version <= networkTopologyVersion {
+					break
+				}
+
+				downMigration, err := os.ReadFile(file)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = db.ExecContext(ctx, string(downMigration))
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			_, err = db.ExecContext(ctx, `DELETE FROM collection_schema_migrations WHERE version >= ?`, networkTopologyVersion)
+			Expect(err).NotTo(HaveOccurred())
+		}
+
 		BeforeEach(func() {
 			ctx = context.Background()
 			var err error
@@ -297,8 +323,7 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 			DeferCleanup(db.Close)
 			Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
-			Expect(err).NotTo(HaveOccurred())
+			resetNetworkTopologyHistory()
 
 			if legacy {
 				_, err = db.Exec(`
@@ -433,9 +458,8 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 
 		It("can upgrade again after a downgrade", func() {
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())
+			resetNetworkTopologyHistory()
 			_, err := db.Exec(string(downSQL))
-			Expect(err).NotTo(HaveOccurred())
-			_, err = db.Exec(`DELETE FROM collection_schema_migrations WHERE version = ?`, networkTopologyVersion)
 			Expect(err).NotTo(HaveOccurred())
 
 			Expect(migrations.RunCollection(ctx, db, "collection_100")).To(Succeed())

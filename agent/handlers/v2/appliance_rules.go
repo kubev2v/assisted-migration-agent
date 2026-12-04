@@ -16,14 +16,19 @@ import (
 
 // ListApplianceRules returns all appliance rules.
 // (GET /appliances/rules)
-func (h *Handler) ListApplianceRules(c *gin.Context) {
+func (h *Handler) ListApplianceRules(c *gin.Context, params v2.ListApplianceRulesParams) {
 	svc, err := h.svc.ApplianceRulesService()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	rules, err := svc.List(c.Request.Context())
+	byExpression := ""
+	if params.ByExpression != nil && len(strings.TrimSpace(*params.ByExpression)) > 0 {
+		byExpression = strings.TrimSpace(*params.ByExpression)
+	}
+
+	rules, err := svc.List(c.Request.Context(), byExpression)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to list appliance rules: %v", err)})
 		return

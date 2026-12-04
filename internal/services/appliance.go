@@ -41,29 +41,30 @@ func (s *ApplianceService) List(ctx context.Context, byExpression string) ([]mod
 	return s.store.Appliance().List(ctx, expression)
 }
 
-// Detect returns a list of all (rule,virtual machine) combination either detected as an appliance or not.
-// The product len(detectec) x len(notDetected) should be equal to the number of (rule, vm) combination.
-func (s *ApplianceService) Detect(ctx context.Context, filterExpression string) (detected, notDetected []models.DetectionResult, err error) {
-	virtualMachines, err := NewVMService(s.store).ListForApplianceDetection(ctx, filterExpression)
+func (s *ApplianceService) Save(ctx context.Context, results []models.DetectionResult) error {
+	return s.store.Appliance().InsertResults(ctx, results)
+}
+
+func (s *ApplianceService) Detect(ctx context.Context, vmFilter, ruleFilter string) ([]models.DetectionResult, error) {
+	virtualMachines, err := NewVMService(s.store).ListForApplianceDetection(ctx, vmFilter)
 	if err != nil {
-		return []models.DetectionResult{}, []models.DetectionResult{}, fmt.Errorf("listing VMs for estimation: %w", err)
+		return []models.DetectionResult{}, fmt.Errorf("listing VMs for estimation: %w", err)
 	}
 
 	if len(virtualMachines) == 0 {
-		return []models.DetectionResult{}, []models.DetectionResult{}, nil
+		return []models.DetectionResult{}, nil
 	}
 
-	rules, err := s.rulesService.List(ctx)
+	rules, err := s.rulesService.List(ctx, ruleFilter)
 	if err != nil {
-		return []models.DetectionResult{}, []models.DetectionResult{}, err
+		return []models.DetectionResult{}, err
 	}
 
 	if len(rules) == 0 {
-		return []models.DetectionResult{}, []models.DetectionResult{}, errors.NewNoRulesError()
+		return []models.DetectionResult{}, errors.NewNoRulesError()
 	}
 
-	detected = make([]models.DetectionResult, 0, len(virtualMachines)*len(rules))
-	notDetected = make([]models.DetectionResult, 0, len(virtualMachines)*len(rules))
+	results := make([]models.DetectionResult, 0, len(virtualMachines)*len(rules))
 	for _, vm := range virtualMachines {
 		for _, rule := range rules {
 			if !rule.Active {
@@ -72,25 +73,22 @@ func (s *ApplianceService) Detect(ctx context.Context, filterExpression string) 
 
 			result, err := evaluate(vm, rule)
 			if err != nil {
-				return []models.DetectionResult{}, []models.DetectionResult{}, err
+				return []models.DetectionResult{}, err
 			}
 
-			switch result.Confidence {
-			case models.NoConfidence:
-				notDetected = append(notDetected, result)
-			default:
-				detected = append(detected, result)
-			}
+			results = append(results, result)
 		}
 	}
 
-	return
+	return results, nil
 }
 
-// evaluate evaluates a matched rule against vm by computing the confidence.
-// In this context, a "matched" rule means the number of matched conditions should be greater than minMatches.
+// evaluate runs every condition of rule against virtualMachine and turns the
+// matched conditions into a verdict and a confidence level. A rule is a match
+// once it collects at least MinMatches matched conditions, and the weakest tier
+// among them decides the confidence the input is worth.
 func evaluate(virtualMachine models.ApplianceVirtualMachine, rule models.Rule) (models.DetectionResult, error) {
-	evidence, detectionErr := match(virtualMachine, rule)
+	results, detectionErr := evaluateConditions(virtualMachine, rule)
 	if detectionErr != nil {
 		return models.DetectionResult{}, detectionErr
 	}
@@ -98,19 +96,41 @@ func evaluate(virtualMachine models.ApplianceVirtualMachine, rule models.Rule) (
 	detectionResult := models.DetectionResult{
 		VirtualMachineID:   virtualMachine.ID,
 		VirtualMachineName: virtualMachine.Name,
+		RuleID:             rule.ID,
 		RuleName:           rule.Name,
 		RuleVendor:         rule.Vendor,
+		RuleCategory:       rule.Category,
 		RuleConfidence:     rule.Confidence,
-		MatchedConditions:  make([]string, 0, len(evidence.MatchedConditions)),
+		RuleOsvVerdict:     rule.OsvVerdict,
 		Confidence:         models.NoConfidence,
+		Conditions:         results,
 	}
 
-	for n := range evidence.MatchedConditions {
-		detectionResult.MatchedConditions = append(detectionResult.MatchedConditions, n)
+	matchedConditions := 0
+	tiers := make([]int, 0, len(results))
+
+	for _, r := range results {
+		if r.Status != models.MatchedStatus {
+			continue
+		}
+
+		matchedConditions++
+		tiers = append(tiers, r.Tier)
 	}
 
-	if len(evidence.MatchedConditions) >= rule.MinMatches {
-		detectionResult.Confidence = computeConfidence(evidence)
+	if matchedConditions >= rule.MinMatches && len(tiers) > 0 {
+		slices.Sort(tiers)
+
+		switch tiers[0] {
+		case 1, 2:
+			detectionResult.Confidence = models.ConfidenceHighLevel
+		case 3, 4:
+			detectionResult.Confidence = models.ConfidenceMediumLevel
+		case 5:
+			detectionResult.Confidence = models.ConfidenceLowerLevel
+		default:
+			detectionResult.Confidence = models.NoConfidence
+		}
 
 		// per design rule's value is acting as a cap
 		if rule.Confidence < detectionResult.Confidence {
@@ -118,124 +138,118 @@ func evaluate(virtualMachine models.ApplianceVirtualMachine, rule models.Rule) (
 		}
 	}
 
+	// The verdict follows the confidence: a rule whose matched conditions do not
+	// reach the weakest level is not reported as an appliance, even though its
+	// conditions matched.
+	detectionResult.Status = models.NoMatchStatus
+	if detectionResult.Confidence != models.NoConfidence {
+		detectionResult.Status = models.MatchedStatus
+	}
+
 	return detectionResult, nil
 }
 
-// match tries to evaluate each rule's condition against a virtual machine.
+// evaluateConditions tries to evaluate each rule's condition against a virtual machine.
 // It does not compute confidence.
-func match(vm models.ApplianceVirtualMachine, rule models.Rule) (models.Evidence, error) {
-	matched := make(map[string]int, len(rule.Conditions))
+func evaluateConditions(vm models.ApplianceVirtualMachine, rule models.Rule) ([]models.ConditionResult, error) {
+	results := make([]models.ConditionResult, 0, len(rule.Conditions))
 
 	for _, condition := range rule.Conditions {
 		switch c := condition.(type) {
 		case models.ExpressionCondition:
 			expr, err := pkgfilter.ParseExpression([]byte(c.Expression))
 			if err != nil {
-				return models.Evidence{}, errors.NewDetectionError(rule.Name, vm.ID, "expression", c.Name, "", fmt.Sprintf("invalid expression %q: %v", c.Expression, err))
+				return []models.ConditionResult{}, errors.NewDetectionError(rule.Name, vm.ID, "expression", c.Name, "", fmt.Sprintf("invalid expression %q: %v", c.Expression, err))
 			}
 
-			ok, err := pkgfilter.Eval(expr, vm)
+			fieldVals := models.VMEvaluatedAttributes{}
+			diagFn := func(name string, val any) {
+				fieldVals[name] = val
+			}
+			ok, err := pkgfilter.Evaluate(expr, vm, diagFn)
 			if err != nil {
-				return models.Evidence{}, errors.NewDetectionError(rule.Name, vm.ID, "expression", c.Name, "", err.Error())
+				return []models.ConditionResult{}, errors.NewDetectionError(rule.Name, vm.ID, "expression", c.Name, "", err.Error())
+			}
+
+			result := models.ConditionResult{
+				Name:        c.Name,
+				Status:      models.NoMatchStatus,
+				Description: c.Expression,
+				Tier:        c.Tier,
+				VMValue:     fieldVals,
 			}
 
 			if ok {
-				matched[c.Name] = c.Tier
+				result.Status = models.MatchedStatus
 			}
+
+			results = append(results, result)
 
 		case models.FuncCondition[models.DiskGeometry]:
-			ok, err := c.Func(c.Data, vm)
+			status, data, err := c.Func(c.Data, vm)
 			if err != nil {
-				return models.Evidence{}, errors.NewDetectionError(rule.Name, vm.ID, "disk_geometry", c.Name, "", err.Error())
+				return []models.ConditionResult{}, errors.NewDetectionError(rule.Name, vm.ID, "disk_geometry", c.Name, "", err.Error())
 			}
 
-			if ok {
-				matched[c.Name] = c.Tier
+			result := models.ConditionResult{
+				Name:        c.Name,
+				Description: c.FuncName,
+				Tier:        c.Tier,
+				Status:      status,
+				VMValue:     data,
 			}
+
+			results = append(results, result)
 
 		default:
-			return models.Evidence{}, errors.NewDetectionError(rule.Name, vm.ID, fmt.Sprintf("%T", condition), "", "", "unsupported condition type")
+			return []models.ConditionResult{}, errors.NewDetectionError(rule.Name, vm.ID, fmt.Sprintf("%T", condition), "", "", "unsupported condition type")
 		}
 	}
 
-	return models.Evidence{
-		RuleName:          rule.Name,
-		VirtualMachineID:  vm.ID,
-		MatchedConditions: matched,
-	}, nil
+	return results, nil
 }
 
-func computeConfidence(ev models.Evidence) models.ConfidenceLevel {
-	tiers := make([]int, 0, len(ev.MatchedConditions))
-
-	for _, v := range ev.MatchedConditions {
-		tiers = append(tiers, v)
+// matchDiskGeometry counts how many of the configured disk sizes the VM carries
+// within the tolerance, comparing sorted sizes. Exact mode also requires the
+// same number of disks; superset mode ignores the disks the rule does not
+// mention. The attributes it reports are the disk sizes the VM actually carries.
+func matchDiskGeometry(diskGeometry models.DiskGeometry, vm models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error) {
+	if len(vm.Disks) == 0 {
+		return models.DataUnavailableStatus, models.VMEvaluatedAttributes{"disk": "[]"}, nil
 	}
 
-	if len(tiers) == 0 {
-		return models.NoConfidence
-	}
-
-	slices.Sort(tiers)
-
-	switch tiers[0] {
-	case 1, 2:
-		return models.ConfidenceHighLevel
-	case 3, 4:
-		return models.ConfidenceMediumLevel
-	case 5:
-		return models.ConfidenceLowerLevel
-	default:
-		return models.NoConfidence
-	}
-}
-
-// matchDiskGeometry expects every persisted disk size to be present among the
-// VM disks, each one within the tolerance of its configured size. Order is
-// ignored. In exact mode the VM must carry the same number of disks; in
-// superset mode it may carry more.
-func matchDiskGeometry(diskGeometry models.DiskGeometry, vm models.ApplianceVirtualMachine) (bool, error) {
-	expected := slices.Clone(diskGeometry.Disks)
-	slices.Sort(expected)
-
-	actual := make([]int64, 0, len(vm.Disks))
+	disks := make([]int64, 0, len(vm.Disks))
 	for _, disk := range vm.Disks {
-		actual = append(actual, disk.Size)
+		disks = append(disks, disk.Size)
 	}
 
-	slices.Sort(actual)
+	slices.Sort(disks)
 
 	tolerance := int64(diskGeometry.Tolerance)
+	attributes := models.VMEvaluatedAttributes{"disks": slices.Clone(disks)}
+	disksCount := len(disks)
 
-	// Exact mode pairs the sizes one to one, so a different number of disks is
-	// a mismatch however large the tolerance is.
-	if diskGeometry.Mode == models.DiskGeometryExact {
-		if len(expected) != len(actual) {
-			return false, nil
+	matched := 0
+
+	for _, size := range diskGeometry.Disks {
+		index := slices.IndexFunc(disks, func(disk int64) bool {
+			return size-tolerance <= disk && disk <= size+tolerance
+		})
+		if index < 0 {
+			continue
 		}
 
-		for i, size := range expected {
-			if max(actual[i]-size, size-actual[i]) > tolerance {
-				return false, nil
-			}
-		}
-
-		return true, nil
+		matched++
+		disks = slices.Delete(disks, index, index+1) // one disk matches only once
 	}
 
-	i := 0
-
-	for _, size := range expected {
-		for i < len(actual) && actual[i] < size-tolerance {
-			i++
-		}
-
-		if i == len(actual) || actual[i] > size+tolerance {
-			return false, nil
-		}
-
-		i++
+	if matched < len(diskGeometry.Disks) {
+		return models.NoMatchStatus, attributes, nil
 	}
 
-	return true, nil
+	if diskGeometry.Mode == models.DiskGeometryExact && disksCount != len(diskGeometry.Disks) {
+		return models.NoMatchStatus, attributes, nil
+	}
+
+	return models.MatchedStatus, attributes, nil
 }

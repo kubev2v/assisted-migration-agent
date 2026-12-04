@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -28,8 +29,8 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// It answers with a sentinel error, so a spec can prove the wiring happened.
 		errPredicateCalled = errors.New("predicate called")
 
-		diskGeometryFunc = func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error) {
-			return false, errPredicateCalled
+		diskGeometryFunc = func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error) {
+			return models.NotEvaluatedStatus, nil, errPredicateCalled
 		}
 
 		conditionFuncs = models.ConditionFuncs{
@@ -157,7 +158,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertExpressionCondition(ruleID, "hostname", 1, `Name ~ /^ORA-/`)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -179,7 +180,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "exact", []int64{10240, 20480}, 0)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -208,7 +209,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "exact", []int64{2048}, 0)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -227,7 +228,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 3, "disk_geometry_superset", "superset", []int64{4096}, 512)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -247,7 +248,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "exact", []int64{2048}, 0)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -255,7 +256,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			condition, ok := rules[0].Conditions[0].(models.FuncCondition[models.DiskGeometry])
 			Expect(ok).To(BeTrue())
 
-			_, matchErr := condition.Func(condition.Data, models.ApplianceVirtualMachine{})
+			_, _, matchErr := condition.Func(condition.Data, models.ApplianceVirtualMachine{})
 			Expect(matchErr).To(MatchError(errPredicateCalled))
 		})
 
@@ -270,7 +271,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertExpressionCondition(ruleID, "alpha", 1, `Name = "alpha"`)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -293,7 +294,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			}
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -301,6 +302,47 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			Expect(rules[0].Name).To(Equal("alpha"))
 			Expect(rules[1].Name).To(Equal("bravo"))
 			Expect(rules[2].Name).To(Equal("charlie"))
+		})
+
+		// Given two rules with expression conditions
+		// When the rules are filtered by rule name
+		// Then the selected rule is returned with all its conditions
+		It("filters rules by name and keeps all conditions of the selected rule", func() {
+			// Arrange
+			var selectedID int64
+			err := s.Querier().QueryRowContext(ctx, `
+				INSERT INTO rules (name, vendor, category, confidence, min_matched, osv_verdict)
+				VALUES ('selected', 'Test', 'Test', ?, 1, ?)
+				RETURNING id
+			`, int(models.ConfidenceHighLevel), int(models.OsvUnknown)).Scan(&selectedID)
+			Expect(err).NotTo(HaveOccurred())
+
+			var otherID int64
+			err = s.Querier().QueryRowContext(ctx, `
+				INSERT INTO rules (name, vendor, category, confidence, min_matched, osv_verdict)
+				VALUES ('other', 'Test', 'Test', ?, 1, ?)
+				RETURNING id
+			`, int(models.ConfidenceHighLevel), int(models.OsvUnknown)).Scan(&otherID)
+			Expect(err).NotTo(HaveOccurred())
+
+			_, err = s.Querier().ExecContext(ctx, `
+				INSERT INTO rule_conditions (rule_id, name, tier, expression)
+				VALUES (?, 'hostname', 1, ?), (?, 'os', 2, ?), (?, 'selected', 1, ?)
+			`, selectedID, `Name = "app-01"`, selectedID, `OsName = "Linux"`, otherID, `Name = "app-02"`)
+			Expect(err).NotTo(HaveOccurred())
+
+			// Act
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, sq.Eq{"r.name": "selected"})
+
+			// Assert
+			Expect(err).NotTo(HaveOccurred())
+			Expect(rules).To(HaveLen(1))
+			Expect(rules[0].ID).To(Equal(selectedID))
+			Expect(rules[0].Name).To(Equal("selected"))
+			Expect(rules[0].Conditions).To(ConsistOf(
+				models.ExpressionCondition{Name: "hostname", Tier: 1, Expression: `Name = "app-01"`},
+				models.ExpressionCondition{Name: "os", Tier: 2, Expression: `OsName = "Linux"`},
+			))
 		})
 
 		// Given a rule whose kind column says custom
@@ -314,7 +356,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertExpressionCondition(ruleID, "hostname", 1, `Name = "alpha"`)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -329,7 +371,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertRule("no-conditions")
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -349,7 +391,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			_, err = s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err = s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("has no disk geometry row")))
@@ -364,7 +406,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "superset", []int64{2048}, 0)
 
 			// Act
-			_, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("does not match disk geometry mode")))
@@ -383,7 +425,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			_, err = s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err = s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("is not supported")))
@@ -398,7 +440,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_fuzzy", "fuzzy", []int64{2048}, 0)
 
 			// Act
-			_, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err := s.Appliance().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("is not registered")))

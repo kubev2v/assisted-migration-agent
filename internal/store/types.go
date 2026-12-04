@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 
 	duckdb "github.com/duckdb/duckdb-go/v2"
@@ -231,8 +232,86 @@ func toString(v interface{}) string {
 	if v == nil {
 		return ""
 	}
+
 	if s, ok := v.(string); ok {
 		return s
 	}
+
 	return fmt.Sprintf("%v", v)
+}
+
+// toInt64 converts a numeric value reported by the driver into an int64. The
+// width depends on the column type, so every integer width is accepted.
+func toInt64(v any) (int64, error) {
+	switch n := v.(type) {
+	case int8:
+		return int64(n), nil
+	case int16:
+		return int64(n), nil
+	case int32:
+		return int64(n), nil
+	case int64:
+		return n, nil
+	case uint8:
+		return int64(n), nil
+	case uint16:
+		return int64(n), nil
+	case uint32:
+		return int64(n), nil
+	case uint64:
+		return int64(n), nil
+	}
+
+	return 0, fmt.Errorf("expected an integer, got %T", v)
+}
+
+// applianceResultConditions scans the packed condition list of one (vm, rule)
+// pair.
+type applianceResultConditions []models.ConditionResult
+
+func (c *applianceResultConditions) Scan(src any) error {
+	if src == nil {
+		*c = nil
+		return nil
+	}
+
+	rows, ok := src.([]any)
+	if !ok {
+		return fmt.Errorf("scanning appliance result conditions: expected []any, got %T", src)
+	}
+
+	scanned := make(applianceResultConditions, 0, len(rows))
+
+	for _, row := range rows {
+		fields, ok := row.(map[string]any)
+		if !ok {
+			return fmt.Errorf("scanning appliance result condition: expected a struct, got %T", row)
+		}
+
+		name := toString(fields[resultsColConditionName])
+
+		status, err := toInt64(fields[resultsColConditionResult])
+		if err != nil {
+			return fmt.Errorf("scanning appliance result condition %q status: %w", name, err)
+		}
+
+		condition := models.ConditionResult{
+			Name:        name,
+			Description: toString(fields[resultsColConditionDescription]),
+			Status:      models.StatusType(status),
+		}
+
+		value := toString(fields[resultsColVMValue])
+		if value != "" {
+			err := json.Unmarshal([]byte(value), &condition.VMValue)
+			if err != nil {
+				return fmt.Errorf("decoding appliance result condition %q vm value: %w", name, err)
+			}
+		}
+
+		scanned = append(scanned, condition)
+	}
+
+	*c = scanned
+	return nil
 }

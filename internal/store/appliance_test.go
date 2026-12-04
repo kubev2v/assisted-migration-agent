@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -371,6 +372,279 @@ var _ = Describe("ApplianceStore", Ordered, func() {
 				// Assert
 				Expect(appliances).To(HaveLen(1))
 				Expect(appliances[0].Name).To(Equal("BIG-IP"))
+			})
+		})
+	})
+
+	Context("Given appliance detection results", func() {
+		newResult := func(vmID string, ruleID int64, conditions ...models.ConditionResult) models.DetectionResult {
+			return models.DetectionResult{
+				VirtualMachineID:   vmID,
+				VirtualMachineName: vmID + "-name",
+				RuleID:             ruleID,
+				RuleName:           fmt.Sprintf("rule-%d", ruleID),
+				RuleVendor:         "vendor",
+				RuleCategory:       "category",
+				RuleOsvVerdict:     models.OsvConditional,
+				RuleConfidence:     models.ConfidenceHighLevel,
+				Confidence:         models.ConfidenceMediumLevel,
+				Status:             models.MatchedStatus,
+				Conditions:         conditions,
+			}
+		}
+
+		matched := func(name, description string) models.ConditionResult {
+			return models.ConditionResult{
+				Name:        name,
+				Description: description,
+				Status:      models.MatchedStatus,
+				VMValue:     map[string]any{"guestId": "rhel9_64Guest"},
+			}
+		}
+
+		notMatched := func(name, description string) models.ConditionResult {
+			return models.ConditionResult{
+				Name:        name,
+				Description: description,
+				Status:      models.NoMatchStatus,
+			}
+		}
+
+		AfterEach(func() {
+			_, err := s.Querier().ExecContext(ctx, `DELETE FROM appliance_results`)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		When("results are inserted", func() {
+			// Given two VMs matched by rules with conditions
+			// When the results are inserted and listed
+			// Then there is one result per VM and rule, carrying its conditions
+			It("should store and list one result per vm and rule", func() {
+				// Act
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					newResult("vm-1", 1,
+						matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`),
+						notMatched("disk_500", "disk_geometry_exact"),
+					),
+					newResult("vm-2", 1, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`)),
+				})).To(Succeed())
+
+				results, err := s.Appliance().ListResults(ctx, nil)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(HaveLen(2))
+
+				first := results[0]
+				Expect(first.VirtualMachineID).To(Equal("vm-1"))
+				Expect(first.VirtualMachineName).To(Equal("vm-1-name"))
+				Expect(first.RuleID).To(Equal(int64(1)))
+				Expect(first.RuleName).To(Equal("rule-1"))
+				Expect(first.RuleVendor).To(Equal("vendor"))
+				Expect(first.RuleCategory).To(Equal("category"))
+				Expect(first.RuleOsvVerdict).To(Equal(models.OsvConditional))
+				Expect(first.RuleConfidence).To(Equal(models.ConfidenceHighLevel))
+				Expect(first.Confidence).To(Equal(models.ConfidenceMediumLevel))
+				Expect(first.Status).To(Equal(models.MatchedStatus))
+				Expect(first.Conditions).To(Equal([]models.ConditionResult{
+					notMatched("disk_500", "disk_geometry_exact"),
+					matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`),
+				}))
+
+				Expect(results[1].VirtualMachineID).To(Equal("vm-2"))
+				Expect(results[1].Conditions).To(HaveLen(1))
+			})
+		})
+
+		When("a result carries no conditions", func() {
+			// Given a result without conditions
+			// When it is inserted
+			// Then nothing is stored
+			It("should not store a row", func() {
+				// Act
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					{RuleID: 1, RuleName: "rule-1", Status: models.NotEvaluatedStatus},
+				})).To(Succeed())
+
+				results, err := s.Appliance().ListResults(ctx, nil)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(BeEmpty())
+			})
+		})
+
+		When("a result is inserted twice without clearing", func() {
+			// Given the same (vm, rule, condition) row written twice
+			// When the second insert runs
+			// Then the unique key rejects it
+			It("should return an error", func() {
+				// Arrange
+				result := newResult("vm-1", 1, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`))
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{result})).To(Succeed())
+
+				// Act
+				err := s.Appliance().InsertResults(ctx, []models.DetectionResult{result})
+
+				// Assert
+				Expect(err).To(HaveOccurred())
+			})
+		})
+
+		When("results are cleared", func() {
+			// Given stored results
+			// When they are cleared twice
+			// Then the table is empty and clearing stays idempotent
+			It("should remove every row and be idempotent", func() {
+				// Arrange
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					newResult("vm-1", 1, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`)),
+					newResult("vm-2", 2, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`)),
+				})).To(Succeed())
+
+				// Act
+				Expect(s.Appliance().ClearResults(ctx)).To(Succeed())
+				Expect(s.Appliance().ClearResults(ctx)).To(Succeed())
+
+				// Assert
+				results, err := s.Appliance().ListResults(ctx, nil)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(BeEmpty())
+			})
+		})
+
+		When("clear and insert run in one transaction", func() {
+			// Given stored results and a rollback
+			// When the transaction fails after the clear
+			// Then the previous results and not the new ones survive
+			It("should keep the previous results on rollback", func() {
+				// Arrange
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					newResult("vm-1", 1, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`)),
+				})).To(Succeed())
+
+				expectedErr := fmt.Errorf("stop")
+
+				// Act
+				err := s.WithTx(ctx, func(txCtx context.Context) error {
+					if err := s.Appliance().ClearResults(txCtx); err != nil {
+						return err
+					}
+
+					if err := s.Appliance().InsertResults(txCtx, []models.DetectionResult{
+						newResult("vm-2", 2, matched("disk_500", "disk_geometry_exact")),
+					}); err != nil {
+						return err
+					}
+
+					return expectedErr
+				})
+
+				// Assert
+				Expect(err).To(MatchError(expectedErr))
+
+				results, listErr := s.Appliance().ListResults(ctx, nil)
+				Expect(listErr).NotTo(HaveOccurred())
+				Expect(results).To(HaveLen(1))
+				Expect(results[0].VirtualMachineID).To(Equal("vm-1"))
+			})
+		})
+
+		When("more results than one insert statement carries", func() {
+			// Given one result with 600 conditions
+			// When it is inserted
+			// Then every condition is stored across the chunk boundary
+			It("should store all rows", func() {
+				// Arrange
+				conditions := make([]models.ConditionResult, 0, 600)
+				for i := int64(1); i <= 600; i++ {
+					conditions = append(conditions, matched(fmt.Sprintf("condition-%d", i), fmt.Sprintf("CpuCount = %d", i)))
+				}
+
+				// Act
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					newResult("vm-1", 1, conditions...),
+				})).To(Succeed())
+
+				results, err := s.Appliance().ListResults(ctx, nil)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(HaveLen(1))
+				Expect(results[0].Conditions).To(HaveLen(600))
+			})
+		})
+
+		When("results are listed with a filter", func() {
+			// Given results for two rules
+			// When the list is filtered by rule id
+			// Then only that rule is returned
+			It("should return only the matching rule", func() {
+				// Arrange
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					newResult("vm-1", 1, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`)),
+					newResult("vm-2", 2, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`)),
+				})).To(Succeed())
+
+				// Act
+				results, err := s.Appliance().ListResults(ctx, sq.Eq{"rule_id": 2})
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(HaveLen(1))
+				Expect(results[0].RuleID).To(Equal(int64(2)))
+			})
+		})
+
+		When("results are filtered by a condition column", func() {
+			// Given one pair whose conditions disagree on the outcome
+			// When the list is filtered by condition result
+			// Then the pair is returned with only the conditions that matched the filter
+			It("should keep the pair and trim its conditions", func() {
+				// Arrange
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					newResult("vm-1", 1,
+						matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`),
+						notMatched("disk_500", "disk_geometry_exact"),
+					),
+				})).To(Succeed())
+
+				// Act
+				results, err := s.Appliance().ListResults(ctx, sq.Eq{"condition_result": models.MatchedStatus})
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(HaveLen(1))
+				Expect(results[0].Conditions).To(HaveLen(1))
+				Expect(results[0].Conditions[0].Name).To(Equal("os_rhel"))
+			})
+		})
+
+		When("results are paginated", func() {
+			// Given three (vm, rule) pairs with two conditions each
+			// When a page of one pair is requested
+			// Then the result is not split across pages
+			It("should paginate over pairs and keep each result whole", func() {
+				// Arrange
+				Expect(s.Appliance().InsertResults(ctx, []models.DetectionResult{
+					newResult("vm-1", 1, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`), matched("disk_500", "disk_geometry_exact")),
+					newResult("vm-1", 2, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`), matched("disk_500", "disk_geometry_exact")),
+					newResult("vm-2", 1, matched("os_rhel", `OsName = "Red Hat Enterprise Linux"`), matched("disk_500", "disk_geometry_exact")),
+				})).To(Succeed())
+
+				// Act
+				results, err := s.Appliance().ListResults(ctx, nil,
+					store.WithOrderBy("rule_id DESC"),
+					store.WithLimit(1),
+					store.WithOffset(1),
+				)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(HaveLen(1))
+				Expect(results[0].VirtualMachineID).To(Equal("vm-1"))
+				Expect(results[0].RuleID).To(Equal(int64(1)))
+				Expect(results[0].Conditions).To(HaveLen(2))
 			})
 		})
 	})

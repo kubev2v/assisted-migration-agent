@@ -1746,6 +1746,12 @@ type VmUtilizationDetails struct {
 	VmName              string  `json:"vm_name"`
 }
 
+// ListApplianceRulesParams defines parameters for ListApplianceRules.
+type ListApplianceRulesParams struct {
+	// ByExpression Filter by expression
+	ByExpression *string `form:"byExpression,omitempty" json:"byExpression,omitempty"`
+}
+
 // CompareCollectionsDiffParams defines parameters for CompareCollectionsDiff.
 type CompareCollectionsDiffParams struct {
 	// Page Page number (1-based). Applied independently to onlyInA and onlyInB.
@@ -1900,9 +1906,6 @@ type UpdateApplianceRuleJSONRequestBody = ApplianceRuleRequest
 
 // CalculateClusterRequirementsJSONRequestBody defines body for CalculateClusterRequirements for application/json ContentType.
 type CalculateClusterRequirementsJSONRequestBody = ClusterRequirementsRequest
-
-// DetectAppliancesJSONRequestBody defines body for DetectAppliances for application/json ContentType.
-type DetectAppliancesJSONRequestBody = ApplianceDetectionRequest
 
 // CalculateMigrationComplexityJSONRequestBody defines body for CalculateMigrationComplexity for application/json ContentType.
 type CalculateMigrationComplexityJSONRequestBody = MigrationComplexityRequest

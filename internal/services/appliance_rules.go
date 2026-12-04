@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 
+	sq "github.com/Masterminds/squirrel"
+
+	"github.com/kubev2v/assisted-migration-agent/internal/filter"
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	svcErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
@@ -48,8 +51,17 @@ func NewApplianceRulesService(st *store.Store) (*ApplianceRulesService, error) {
 	}, nil
 }
 
-func (s *ApplianceRulesService) List(ctx context.Context) ([]models.Rule, error) {
-	return s.store.Appliance().ListRules(ctx, s.conditionFuncs)
+func (s *ApplianceRulesService) List(ctx context.Context, ruleFilter string) ([]models.Rule, error) {
+	var expression sq.Sqlizer
+	if ruleFilter != "" {
+		parsed, err := filter.ParseWithRuleMap([]byte(ruleFilter))
+		if err != nil {
+			return nil, svcErrors.NewInvalidFilterError(ruleFilter, err.Error())
+		}
+		expression = parsed
+	}
+
+	return s.store.Appliance().ListRules(ctx, s.conditionFuncs, expression)
 }
 
 func (s *ApplianceRulesService) Get(ctx context.Context, ruleId int64) (models.Rule, error) {
@@ -149,7 +161,7 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 		return report, err
 	}
 
-	existing, err := s.List(ctx)
+	existing, err := s.List(ctx, "")
 	if err != nil {
 		return models.ApplianceRulesImportReport{}, fmt.Errorf("listing appliance rules: %w", err)
 	}
@@ -348,7 +360,7 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 		// Evaluating against an empty VM catches expressions that reference
 		// attributes rules cannot match on, or that compare incompatible
 		// types.
-		if _, err := pkgfilter.Eval(expression, models.ApplianceVirtualMachine{}); err != nil {
+		if _, err := pkgfilter.Evaluate(expression, models.ApplianceVirtualMachine{}, func(string, any) {}); err != nil {
 			return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: expression %q cannot be evaluated: %v", index, input.Expression, err))
 		}
 
@@ -386,7 +398,7 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 				}
 			}
 
-			matchFunc, ok := match.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error))
+			matchFunc, ok := match.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error))
 			if !ok {
 				return nil, fmt.Errorf("condition function %q has unexpected type %T", funcName, match)
 			}

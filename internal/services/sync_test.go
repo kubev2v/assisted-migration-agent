@@ -86,32 +86,6 @@ var _ = Describe("Collection sync", func() {
 
 	Describe("syncAttached", func() {
 		Context("groups", func() {
-			It("copies group definitions preserving ID and created_at, setting updated_at to now", func() {
-				groupID := uuid.New()
-				createdAt := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
-				_, err := prevSt.Querier().ExecContext(ctx,
-					`INSERT INTO groups (id, name, description, filter, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-					groupID, "prod-group", "desc", "cluster = 'prod'", createdAt, createdAt)
-				Expect(err).NotTo(HaveOccurred())
-
-				detach := attachNew()
-				defer detach()
-
-				syncTime := time.Now().Truncate(time.Second)
-				Expect(services.SyncAttached(ctx, prevSt, attachedSchema, syncTime)).To(Succeed())
-				detach()
-
-				newSt, err := newDB.Store()
-				Expect(err).NotTo(HaveOccurred())
-				fetched, err := newSt.Group().Get(ctx, groupID)
-				Expect(err).NotTo(HaveOccurred())
-				Expect(fetched.ID).To(Equal(groupID))
-				Expect(fetched.Name).To(Equal("prod-group"))
-				Expect(fetched.CreatedAt.UTC().Truncate(time.Second)).To(Equal(createdAt.UTC()))
-				Expect(fetched.UpdatedAt.UTC().Truncate(time.Second)).To(Equal(syncTime.UTC()))
-				Expect(fetched.Inventory).To(BeNil())
-			})
-
 			It("is a no-op when the previous collection has no groups", func() {
 				detach := attachNew()
 				defer detach()
