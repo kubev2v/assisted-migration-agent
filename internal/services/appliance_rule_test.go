@@ -89,7 +89,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			// Then the list is empty and no error is returned
 			It("should return an empty list", func() {
 				// Act
-				rules, err := srv.List(ctx)
+				rules, err := srv.List(ctx, "")
 
 				// Assert
 				Expect(err).NotTo(HaveOccurred())
@@ -390,6 +390,71 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 				// Assert
 				Expect(err).To(HaveOccurred())
 				Expect(srvErrors.IsResourceNotFoundError(err)).To(BeTrue())
+			})
+		})
+	})
+
+	Context("Given an agent with two stored rules", func() {
+		BeforeEach(func() {
+			for _, name := range []string{"alpha", "beta"} {
+				_, err := srv.Create(ctx, models.Rule{
+					Name:       name,
+					Vendor:     "VMware",
+					Category:   "Backup",
+					OsvVerdict: models.OsvSupported,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{
+						models.ConditionInput{Name: "annotation", Expression: `Name = "vm-01"`},
+					},
+				})
+				Expect(err).NotTo(HaveOccurred())
+			}
+		})
+
+		AfterEach(func() {
+			clearRules()
+		})
+
+		When("the rules are listed with a filter", func() {
+			// Given two stored rules
+			// When the list is filtered by name
+			// Then only the selected rule is returned, with its conditions
+			It("should return the rule the filter selects", func() {
+				// Act
+				rules, err := srv.List(ctx, `name = "beta"`)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(rules).To(HaveLen(1))
+				Expect(rules[0].Name).To(Equal("beta"))
+				Expect(rules[0].Conditions).To(HaveLen(1))
+			})
+
+			// Given two stored rules
+			// When the list is filtered by a name that matches none of them
+			// Then the list is empty and no error is returned
+			It("should return an empty list when nothing matches", func() {
+				// Act
+				rules, err := srv.List(ctx, `name = "gamma"`)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(rules).To(BeEmpty())
+			})
+		})
+
+		When("the rule filter is not a valid expression", func() {
+			// Given a filter that names a field the rule model does not have
+			// When the list is requested
+			// Then an invalid filter error is returned
+			It("should return an invalid filter error", func() {
+				// Act
+				_, err := srv.List(ctx, `vendor = "VMware"`)
+
+				// Assert
+				Expect(err).To(HaveOccurred())
+				Expect(srvErrors.IsInvalidFilterError(err)).To(BeTrue())
 			})
 		})
 	})
@@ -982,7 +1047,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			return rule
 		}
 
-		importRules := func(defs ...map[string]any) models.ApplianceRulesImportReport {
+		importRules := func(defs ...map[string]any) services.ApplianceRulesImportReport {
 			payload, err := json.Marshal(defs)
 			Expect(err).NotTo(HaveOccurred())
 
@@ -993,7 +1058,7 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 		}
 
 		rulesByName := func() map[string]models.Rule {
-			rules, err := srv.List(ctx)
+			rules, err := srv.List(ctx, "")
 			Expect(err).NotTo(HaveOccurred())
 
 			byName := make(map[string]models.Rule, len(rules))

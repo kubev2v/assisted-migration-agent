@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 
+	sq "github.com/Masterminds/squirrel"
+
+	"github.com/kubev2v/assisted-migration-agent/internal/filter"
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	svcErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
@@ -48,12 +51,21 @@ func NewApplianceRulesService(st *store.Store) (*ApplianceRulesService, error) {
 	}, nil
 }
 
-func (s *ApplianceRulesService) List(ctx context.Context) ([]models.Rule, error) {
-	return s.store.Appliance().ListRules(ctx, s.conditionFuncs)
+func (s *ApplianceRulesService) List(ctx context.Context, ruleFilter string) ([]models.Rule, error) {
+	var expression sq.Sqlizer
+	if ruleFilter != "" {
+		parsed, err := filter.ParseWithRuleMap([]byte(ruleFilter))
+		if err != nil {
+			return nil, svcErrors.NewInvalidFilterError(ruleFilter, err.Error())
+		}
+		expression = parsed
+	}
+
+	return s.store.ApplianceRules().ListRules(ctx, s.conditionFuncs, expression)
 }
 
 func (s *ApplianceRulesService) Get(ctx context.Context, ruleId int64) (models.Rule, error) {
-	return s.store.Appliance().GetRule(ctx, s.conditionFuncs, ruleId)
+	return s.store.ApplianceRules().GetRule(ctx, s.conditionFuncs, ruleId)
 }
 
 func (s *ApplianceRulesService) Create(ctx context.Context, rule models.Rule) (models.Rule, error) {
@@ -67,12 +79,12 @@ func (s *ApplianceRulesService) Create(ctx context.Context, rule models.Rule) (m
 
 	var created models.Rule
 	err = s.store.WithTx(ctx, func(txCtx context.Context) error {
-		stored, err := s.store.Appliance().CreateRule(txCtx, resolved)
+		stored, err := s.store.ApplianceRules().CreateRule(txCtx, resolved)
 		if err != nil {
 			return err
 		}
 
-		created, err = s.store.Appliance().GetRule(txCtx, s.conditionFuncs, stored.ID)
+		created, err = s.store.ApplianceRules().GetRule(txCtx, s.conditionFuncs, stored.ID)
 		return err
 	})
 	if err != nil {
@@ -93,27 +105,27 @@ func (s *ApplianceRulesService) Update(ctx context.Context, r models.Rule) (rule
 	}
 
 	err = s.store.WithTx(ctx, func(txCtx context.Context) error {
-		_, err := s.store.Appliance().GetRule(txCtx, s.conditionFuncs, resolved.ID)
+		_, err := s.store.ApplianceRules().GetRule(txCtx, s.conditionFuncs, resolved.ID)
 		switch {
 		case err == nil:
-			if err := s.store.Appliance().UpdateRule(txCtx, resolved); err != nil {
+			if err := s.store.ApplianceRules().UpdateRule(txCtx, resolved); err != nil {
 				return err
 			}
 
-			rule, err = s.store.Appliance().GetRule(txCtx, s.conditionFuncs, resolved.ID)
+			rule, err = s.store.ApplianceRules().GetRule(txCtx, s.conditionFuncs, resolved.ID)
 
 			return err
 		case svcErrors.IsResourceNotFoundError(err):
 			// The id is assigned by the store, so the client id is dropped.
 			resolved.ID = 0
 
-			stored, err := s.store.Appliance().CreateRule(txCtx, resolved)
+			stored, err := s.store.ApplianceRules().CreateRule(txCtx, resolved)
 			if err != nil {
 				return err
 			}
 
 			created = true
-			rule, err = s.store.Appliance().GetRule(txCtx, s.conditionFuncs, stored.ID)
+			rule, err = s.store.ApplianceRules().GetRule(txCtx, s.conditionFuncs, stored.ID)
 
 			return err
 		default:
@@ -131,7 +143,7 @@ func (s *ApplianceRulesService) Update(ctx context.Context, r models.Rule) (rule
 // exist is not an error.
 func (s *ApplianceRulesService) Delete(ctx context.Context, id int64) error {
 	return s.store.WithTx(ctx, func(txCtx context.Context) error {
-		return s.store.Appliance().DeleteRule(txCtx, id)
+		return s.store.ApplianceRules().DeleteRule(txCtx, id)
 	})
 }
 
@@ -141,7 +153,7 @@ func (s *ApplianceRulesService) Delete(ctx context.Context, id int64) error {
 // reported. A default rule with the same name is updated in place, any other
 // valid rule is created, and a rule that cannot be written is reported and
 // skipped.
-func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models.ApplianceRulesImportReport, error) {
+func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (ApplianceRulesImportReport, error) {
 	ri := &RuleImporter{}
 
 	importedRules, report, err := ri.Read(ctx, r)
@@ -149,9 +161,9 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 		return report, err
 	}
 
-	existing, err := s.List(ctx)
+	existing, err := s.List(ctx, "")
 	if err != nil {
-		return models.ApplianceRulesImportReport{}, fmt.Errorf("listing appliance rules: %w", err)
+		return ApplianceRulesImportReport{}, fmt.Errorf("listing appliance rules: %w", err)
 	}
 
 	customNames := make(map[string]struct{}, len(existing))
@@ -168,7 +180,7 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 	for _, ir := range importedRules {
 		if _, duplicate := seenNames[ir.Name]; duplicate {
 			report.Skipped++
-			report.Errors = append(report.Errors, models.ApplianceRuleImportError{
+			report.Errors = append(report.Errors, ApplianceRuleImportError{
 				Name: ir.Name,
 				Err:  fmt.Errorf("duplicate rule name %q in import file", ir.Name),
 			})
@@ -179,7 +191,7 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 
 		if _, exists := customNames[ir.Name]; exists {
 			report.Skipped++
-			report.Errors = append(report.Errors, models.ApplianceRuleImportError{
+			report.Errors = append(report.Errors, ApplianceRuleImportError{
 				Name: ir.Name,
 				Err:  fmt.Errorf("a custom rule with the same name already exists"),
 			})
@@ -195,7 +207,7 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 		resolved, err := s.resolveRule(r)
 		if err != nil {
 			report.Skipped++
-			report.Errors = append(report.Errors, models.ApplianceRuleImportError{Name: r.Name, Err: err})
+			report.Errors = append(report.Errors, ApplianceRuleImportError{Name: r.Name, Err: err})
 			continue
 		}
 
@@ -223,16 +235,16 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 
 			var err error
 			if rule.ID == 0 {
-				_, err = s.store.Appliance().CreateRule(txCtx, rule)
+				_, err = s.store.ApplianceRules().CreateRule(txCtx, rule)
 			} else {
-				err = s.store.Appliance().UpdateRule(txCtx, rule)
+				err = s.store.ApplianceRules().UpdateRule(txCtx, rule)
 			}
 
 			if err != nil {
 				report.Skipped++
 				report.Errors = append(
 					report.Errors,
-					models.ApplianceRuleImportError{Name: rule.Name, Err: err},
+					ApplianceRuleImportError{Name: rule.Name, Err: err},
 				)
 				continue
 			}
@@ -257,14 +269,14 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models
 // every other stored field as it is.
 func (s *ApplianceRulesService) Activate(ctx context.Context, ruleID int64, active bool) error {
 	return s.store.WithTx(ctx, func(txCtx context.Context) error {
-		rule, err := s.store.Appliance().GetRule(txCtx, s.conditionFuncs, ruleID)
+		rule, err := s.store.ApplianceRules().GetRule(txCtx, s.conditionFuncs, ruleID)
 		if err != nil {
 			return err
 		}
 
 		rule.Active = active
 
-		return s.store.Appliance().UpdateRule(txCtx, rule)
+		return s.store.ApplianceRules().UpdateRule(txCtx, rule)
 	})
 }
 
@@ -348,7 +360,7 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 		// Evaluating against an empty VM catches expressions that reference
 		// attributes rules cannot match on, or that compare incompatible
 		// types.
-		if _, err := pkgfilter.Eval(expression, models.ApplianceVirtualMachine{}); err != nil {
+		if _, err := pkgfilter.Evaluate(expression, models.ApplianceVirtualMachine{}, func(string, any) {}); err != nil {
 			return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: expression %q cannot be evaluated: %v", index, input.Expression, err))
 		}
 
@@ -386,7 +398,7 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 				}
 			}
 
-			matchFunc, ok := match.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error))
+			matchFunc, ok := match.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error))
 			if !ok {
 				return nil, fmt.Errorf("condition function %q has unexpected type %T", funcName, match)
 			}

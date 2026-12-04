@@ -53,7 +53,7 @@ var _ = Describe("Evaluator", func() {
 		expr, err := ParseExpression([]byte(expression))
 		Expect(err).NotTo(HaveOccurred())
 
-		return Eval(expr, model)
+		return Evaluate(expr, model, nil)
 	}
 
 	Context("Given an expression and a model", func() {

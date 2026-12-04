@@ -117,7 +117,7 @@ var _ = ginkgo.Describe("Appliance rules JSON import v2 e2e tests", ginkgo.Order
 
 		// Assert
 		gm.Expect(imported).ToNot(gm.BeNil(), "imported rule %q not found", importedName)
-		gm.Expect(imported.Kind).To(gm.Equal(v2.Default))
+		gm.Expect(imported.Kind).To(gm.Equal(v2.ApplianceRuleKindDefault))
 		gm.Expect(imported.Vendor).To(gm.Equal("E2E"))
 		gm.Expect(imported.Category).To(gm.Equal("e2e"))
 		gm.Expect(imported.OsvVerdict).To(gm.Equal(v2.ApplianceRuleOsvVerdictSupported))
@@ -162,7 +162,7 @@ var _ = ginkgo.Describe("Appliance rules JSON import v2 e2e tests", ginkgo.Order
 		gm.Expect(occurrences).To(gm.Equal(1), "the imported rule was duplicated")
 		gm.Expect(again).ToNot(gm.BeNil())
 		gm.Expect(again.Id).To(gm.HaveValue(gm.Equal(originalID)), "the upsert changed the rule id")
-		gm.Expect(again.Kind).To(gm.Equal(v2.Default))
+		gm.Expect(again.Kind).To(gm.Equal(v2.ApplianceRuleKindDefault))
 		gm.Expect(again.Conditions).To(gm.HaveLen(1))
 	})
 })

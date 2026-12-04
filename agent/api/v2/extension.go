@@ -1,13 +1,11 @@
 package v2
 
 import (
-	"cmp"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -852,90 +850,178 @@ func NewApplicationList(apps []models.ApplicationOverview) []ApplicationOverview
 	return apiApps
 }
 
-func NewApplianceList(appliances []models.Appliance) ApplianceEvidenceListResponse {
-	apiAppliances := make(ApplianceEvidenceListResponse, 0, len(appliances))
+// NewApplianceList renders one page of detected appliances. The page math is the
+// caller's, so total and page count are passed in as they were requested.
+func NewApplianceList(appliances []models.DetectedAppliance, total, page, pageCount int) ApplianceEvidenceListResponse {
+	apiAppliances := make([]ApplianceEvidence, 0, len(appliances))
 
 	for _, appliance := range appliances {
 		vms := make([]ApplianceVM, 0, len(appliance.VirtualMachines))
 
-		for id, vm := range appliance.VirtualMachines {
-			vms = append(vms, ApplianceVM{Id: id, Name: vm.Name, ComputedConfidence: int(vm.Confidence)})
-		}
+		for _, vm := range appliance.VirtualMachines {
+			groups := make([]ApplianceVMGroup, 0, len(vm.Groups))
 
-		slices.SortFunc(vms, func(a, b ApplianceVM) int {
-			return cmp.Compare(a.Id, b.Id)
-		})
+			for _, group := range vm.Groups {
+				groups = append(groups, ApplianceVMGroup{Id: group.ID, Name: group.Name})
+			}
+
+			matchingRules := make([]ApplianceMatchingRule, 0, len(vm.MatchingRules))
+
+			for _, rule := range vm.MatchingRules {
+				matchingRules = append(matchingRules, ApplianceMatchingRule{
+					RuleId: strconv.FormatInt(rule.RuleID, 10),
+					Name:   rule.Name,
+				})
+			}
+
+			vms = append(vms, ApplianceVM{
+				Id:            vm.ID,
+				Name:          vm.Name,
+				Confidence:    applianceConfidence(vm.Confidence),
+				Labels:        vm.Labels,
+				Groups:        groups,
+				MatchingRules: matchingRules,
+			})
+		}
 
 		apiAppliances = append(apiAppliances, ApplianceEvidence{
-			Name:           appliance.Name,
-			Vendor:         appliance.Vendor,
-			Version:        appliance.Version,
-			RuleConfidence: int(appliance.Confidence),
-			VmCount:        len(vms),
-			Vms:            vms,
+			RuleId:             strconv.FormatInt(appliance.RuleID, 10),
+			Name:               appliance.Name,
+			Vendor:             appliance.Vendor,
+			Category:           appliance.Category,
+			Confidence:         applianceConfidence(appliance.Confidence),
+			MigrationReadiness: applianceMigrationReadiness(appliance.OsvVerdict),
+			VmCount:            len(vms),
+			Vms:                vms,
 		})
 	}
 
-	return apiAppliances
+	return ApplianceEvidenceListResponse{
+		Appliances: apiAppliances,
+		Total:      total,
+		Page:       page,
+		PageCount:  pageCount,
+	}
 }
 
-// NewApplianceDetectionResponse groups detection results by rule name. Each
-// detected rule becomes an appliance whose VMs keep their own confidence. A VM
-// is undetected when no rule classified it.
-func NewApplianceDetectionResponse(detected, notDetected []models.DetectionResult) ApplianceDetectionResponse {
-	appliancesByName := make(map[string]models.Appliance, len(detected))
-	detectedVMIDs := make(map[string]struct{}, len(detected))
+// NewRuleEvaluationList renders one page of rule verdict counts. The counts are
+// already aggregated by the store, so the list only renames them for the UI.
+func NewRuleEvaluationList(page models.RuleEvaluationPage) RuleEvidenceListResponse {
+	vms := make([]VMRuleEvidenceSummary, 0, len(page.VirtualMachines))
 
-	for _, result := range detected {
-		detectedVMIDs[result.VirtualMachineID] = struct{}{}
+	for _, summary := range page.VirtualMachines {
+		vms = append(vms, VMRuleEvidenceSummary{
+			Id:             summary.VirtualMachineID,
+			Name:           summary.VirtualMachineName,
+			RuleEvaluation: newRuleEvaluationCounts(summary),
+		})
+	}
 
-		appliance, found := appliancesByName[result.RuleName]
-		if !found {
-			appliance = models.Appliance{
-				Name:            result.RuleName,
-				Vendor:          result.RuleVendor,
-				Confidence:      result.RuleConfidence,
-				VirtualMachines: models.VirtualMachinesIdentites{},
+	return RuleEvidenceListResponse{
+		VirtualMachines: vms,
+		Total:           page.Total,
+		Page:            page.Page,
+		PageCount:       page.PageCount,
+	}
+}
+
+// NewVMRuleEvaluation renders every rule verdict of one VM together with the
+// conditions behind the verdict. A skipped rule has no conditions, so the field
+// stays absent instead of rendering an empty list.
+func NewVMRuleEvaluation(evaluation models.VMRuleEvaluation) VMRuleEvidenceResponse {
+	rules := make([]RuleEvidence, 0, len(evaluation.Rules))
+
+	for _, result := range evaluation.Rules {
+		rule := RuleEvidence{
+			RuleId: strconv.FormatInt(result.RuleID, 10),
+			Name:   result.RuleName,
+			Kind:   RuleEvidenceKindDefault,
+			Result: ruleEvidenceResult(result.Status),
+		}
+
+		if result.RuleKind == models.CustomRule {
+			rule.Kind = RuleEvidenceKindCustom
+		}
+
+		if result.Status != models.SkippedStatus {
+			confidence := applianceConfidence(result.Confidence)
+			minMatched := result.RuleMinMatches
+			matchedConditions := 0
+			for _, condition := range result.Conditions {
+				if condition.Status == models.MatchedStatus {
+					matchedConditions++
+				}
 			}
+
+			totalConditions := len(result.Conditions)
+
+			rule.Confidence = &confidence
+			rule.MinMatched = &minMatched
+			rule.MatchedConditions = &matchedConditions
+			rule.TotalConditions = &totalConditions
 		}
 
-		appliance.VirtualMachines[result.VirtualMachineID] = models.ApplianceVM{
-			Name:       result.VirtualMachineName,
-			Confidence: result.Confidence,
+		if len(result.Conditions) > 0 {
+			conditions := make([]RuleEvidenceCondition, 0, len(result.Conditions))
+
+			for _, condition := range result.Conditions {
+				conditions = append(conditions, RuleEvidenceCondition{
+					Name:           condition.Name,
+					Description:    condition.Description,
+					Result:         ruleEvidenceConditionResult(condition.Status),
+					CollectedValue: condition.VMValue,
+				})
+			}
+
+			rule.Conditions = &conditions
 		}
 
-		appliancesByName[result.RuleName] = appliance
+		rules = append(rules, rule)
 	}
 
-	appliances := make([]models.Appliance, 0, len(appliancesByName))
-	for _, appliance := range appliancesByName {
-		appliances = append(appliances, appliance)
+	return VMRuleEvidenceResponse{
+		VirtualMachine: VMIdentity{
+			Id:   evaluation.VirtualMachineID,
+			Name: evaluation.VirtualMachineName,
+		},
+		RuleEvaluation: newRuleEvaluationCounts(evaluation.Summary),
+		Rules:          rules,
 	}
+}
 
-	undetected := make([]VirtualMachineIdentity, 0)
-	seenUndetected := make(map[string]struct{}, len(notDetected))
-
-	for _, result := range notDetected {
-		if _, detected := detectedVMIDs[result.VirtualMachineID]; detected {
-			continue
-		}
-
-		if _, seen := seenUndetected[result.VirtualMachineID]; seen {
-			continue
-		}
-
-		seenUndetected[result.VirtualMachineID] = struct{}{}
-		undetected = append(undetected, VirtualMachineIdentity{Id: result.VirtualMachineID, Name: result.VirtualMachineName})
+func newRuleEvaluationCounts(summary models.RuleEvaluationSummary) RuleEvaluationCounts {
+	return RuleEvaluationCounts{
+		TotalRuleCount:       summary.TotalRuleCount,
+		MatchingRuleCount:    summary.MatchingRuleCount,
+		UnmatchedRuleCount:   summary.UnmatchedRuleCount,
+		MissingDataRuleCount: summary.MissingDataRuleCount,
+		SkippedRuleCount:     summary.SkippedRuleCount,
 	}
+}
 
-	slices.SortFunc(undetected, func(a, b VirtualMachineIdentity) int {
-		return cmp.Compare(a.Id, b.Id)
-	})
+func ruleEvidenceResult(status models.StatusType) RuleEvidenceResult {
+	switch status {
+	case models.MatchedStatus:
+		return RuleEvidenceResultMatched
+	case models.DataUnavailableStatus:
+		return RuleEvidenceResultDataUnavailable
+	case models.SkippedStatus:
+		return RuleEvidenceResultSkipped
+	default:
+		return RuleEvidenceResultDidNotMatch
+	}
+}
 
-	return ApplianceDetectionResponse{
-		Detected:          NewApplianceList(appliances),
-		UndetectedVmCount: len(undetected),
-		UndetectedVms:     undetected,
+func ruleEvidenceConditionResult(status models.StatusType) RuleEvidenceConditionResult {
+	switch status {
+	case models.MatchedStatus:
+		return RuleEvidenceConditionResultMatched
+	case models.DataUnavailableStatus:
+		return RuleEvidenceConditionResultDataUnavailable
+	case models.NotEvaluatedStatus:
+		return RuleEvidenceConditionResultNotEvaluated
+	default:
+		return RuleEvidenceConditionResultDidNotMatch
 	}
 }
 
@@ -945,12 +1031,40 @@ func NewApplianceDetectionResponse(detected, notDetected []models.DetectionResul
 // Only expression and disk geometry conditions have an API shape. A condition of
 // any other shape is an error, because dropping it would leave the response
 // describing a rule that does not exist.
+// applianceConfidence maps the internal confidence level to the level the API
+// reports. The percentage is a presentation detail, so it never leaves the agent.
+func applianceConfidence(level models.ConfidenceLevel) ApplianceConfidence {
+	switch level {
+	case models.ConfidenceHighLevel:
+		return ApplianceConfidenceHigh
+	case models.ConfidenceMediumLevel:
+		return ApplianceConfidenceMedium
+	default:
+		return ApplianceConfidenceLow
+	}
+}
+
+// applianceMigrationReadiness derives readiness from the OSV verdict of the rule,
+// because that is the only signal the agent has about the appliance.
+func applianceMigrationReadiness(verdict models.OsvVerdict) ApplianceMigrationReadiness {
+	switch verdict.MigrationReadiness() {
+	case models.ReadinessSupported:
+		return ApplianceMigrationReadinessSupported
+	case models.ReadinessPreparationNeeded:
+		return ApplianceMigrationReadinessPreparationNeeded
+	case models.ReadinessNotSupported:
+		return ApplianceMigrationReadinessNotSupported
+	default:
+		return ApplianceMigrationReadinessUnknown
+	}
+}
+
 func NewApplianceRuleFromModel(rule models.Rule) (ApplianceRule, error) {
 	id := strconv.FormatInt(rule.ID, 10)
 
-	kind := Default
+	kind := ApplianceRuleKindDefault
 	if rule.RuleKind == models.CustomRule {
-		kind = Custom
+		kind = ApplianceRuleKindCustom
 	}
 
 	osvVerdict := ApplianceRuleOsvVerdictUnknown

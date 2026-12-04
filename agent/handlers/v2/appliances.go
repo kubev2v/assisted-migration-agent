@@ -1,23 +1,22 @@
 package v2
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 
 	v2 "github.com/kubev2v/assisted-migration-agent/agent/api/v2"
 	vmfilter "github.com/kubev2v/assisted-migration-agent/internal/filter"
+	"github.com/kubev2v/assisted-migration-agent/internal/services"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
 
 // ListAppliances returns detected appliances for a collection.
 // (GET /collections/{id}/appliances)
-func (h *Handler) ListAppliances(c *gin.Context, id string) {
+func (h *Handler) ListAppliances(c *gin.Context, id string, params v2.ListAppliancesParams) {
 	applianceSvc, err := h.svc.ApplianceService(id)
 	if err != nil {
 		if srvErrors.IsResourceNotFoundError(err) {
@@ -28,19 +27,72 @@ func (h *Handler) ListAppliances(c *gin.Context, id string) {
 		return
 	}
 
-	noFilter := ""
-	appliances, err := applianceSvc.List(c.Request.Context(), noFilter)
+	if params.Page != nil && *params.Page < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid page: must be greater than 0"})
+		return
+	}
+
+	if params.PageSize != nil && *params.PageSize < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pageSize: must be greater than 0"})
+		return
+	}
+
+	pg := 1
+	if params.Page != nil {
+		pg = *params.Page
+	}
+
+	ps := defaultPageSize
+	if params.PageSize != nil {
+		ps = min(*params.PageSize, maxPageSize)
+	}
+
+	svcParams := services.ApplianceListParams{
+		Limit:  uint64(ps),
+		Offset: uint64((pg - 1) * ps),
+	}
+
+	if params.Sort != nil {
+		for _, value := range *params.Sort {
+			parts := strings.SplitN(value, ":", 2)
+			if len(parts) != 2 {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort format, expected 'field:direction' (e.g., 'name:asc')"})
+				return
+			}
+
+			field, direction := parts[0], parts[1]
+
+			if _, valid := applianceSortFields[field]; !valid {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort field: " + field})
+				return
+			}
+
+			if direction != "asc" && direction != "desc" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort direction: " + direction + ", must be 'asc' or 'desc'"})
+				return
+			}
+
+			svcParams.Sort = append(svcParams.Sort, services.SortField{Field: field, Desc: direction == "desc"})
+		}
+	}
+
+	appliances, total, err := applianceSvc.ListMatchedAppliances(c.Request.Context(), svcParams)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to list appliances: %v", err)})
 		return
 	}
 
-	c.JSON(http.StatusOK, v2.NewApplianceList(appliances))
+	pageCount := (total + ps - 1) / ps
+	if pageCount < 1 {
+		pageCount = 1
+	}
+
+	c.JSON(http.StatusOK, v2.NewApplianceList(appliances, total, pg, pageCount))
 }
 
 // ListGroupAppliances returns detected appliances for a group.
 // (GET /groups/{groupId}/appliances)
-func (h *Handler) ListGroupAppliances(c *gin.Context, groupId string) {
+func (h *Handler) ListGroupAppliances(c *gin.Context, groupId string, params v2.ListGroupAppliancesParams) {
 	gid, err := uuid.Parse(groupId)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid group ID"})
@@ -57,7 +109,56 @@ func (h *Handler) ListGroupAppliances(c *gin.Context, groupId string) {
 		return
 	}
 
-	appliances, err := groupSvc.ListAppliances(c.Request.Context(), gid)
+	if params.Page != nil && *params.Page < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid page: must be greater than 0"})
+		return
+	}
+
+	if params.PageSize != nil && *params.PageSize < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pageSize: must be greater than 0"})
+		return
+	}
+
+	pg := 1
+	if params.Page != nil {
+		pg = *params.Page
+	}
+
+	ps := defaultPageSize
+	if params.PageSize != nil {
+		ps = min(*params.PageSize, maxPageSize)
+	}
+
+	svcParams := services.ApplianceListParams{
+		Limit:  uint64(ps),
+		Offset: uint64((pg - 1) * ps),
+	}
+
+	if params.Sort != nil {
+		for _, value := range *params.Sort {
+			parts := strings.SplitN(value, ":", 2)
+			if len(parts) != 2 {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort format, expected 'field:direction' (e.g., 'name:asc')"})
+				return
+			}
+
+			field, direction := parts[0], parts[1]
+
+			if _, valid := applianceSortFields[field]; !valid {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort field: " + field})
+				return
+			}
+
+			if direction != "asc" && direction != "desc" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort direction: " + direction + ", must be 'asc' or 'desc'"})
+				return
+			}
+
+			svcParams.Sort = append(svcParams.Sort, services.SortField{Field: field, Desc: direction == "desc"})
+		}
+	}
+
+	appliances, total, err := groupSvc.ListAppliances(c.Request.Context(), gid, svcParams)
 	if err != nil {
 		if srvErrors.IsResourceNotFoundError(err) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -67,28 +168,17 @@ func (h *Handler) ListGroupAppliances(c *gin.Context, groupId string) {
 		return
 	}
 
-	c.JSON(http.StatusOK, v2.NewApplianceList(appliances))
+	pageCount := (total + ps - 1) / ps
+	if pageCount < 1 {
+		pageCount = 1
+	}
+
+	c.JSON(http.StatusOK, v2.NewApplianceList(appliances, total, pg, pageCount))
 }
 
-func (h *Handler) DetectAppliances(c *gin.Context, id string) {
-	var req v2.ApplianceDetectionRequest
-
-	// The body is optional: omitting it detects all VMs. When a body is present,
-	// the schema requires a non-empty filterExpression.
-	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": validationErrorMessage(err)})
-		return
-	}
-
-	filter := req.FilterExpression
-
-	if filter != "" {
-		if _, err := vmfilter.ParseWithDefaultMap([]byte(filter)); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("filter is invalid: %v", err)})
-			return
-		}
-	}
-
+// ListRuleEvidences returns the rule verdict counts of the VMs in a collection.
+// (GET /collections/{id}/rule-evidences)
+func (h *Handler) ListRuleEvidences(c *gin.Context, id string, params v2.ListRuleEvidencesParams) {
 	applianceSvc, err := h.svc.ApplianceService(id)
 	if err != nil {
 		if srvErrors.IsResourceNotFoundError(err) {
@@ -99,22 +189,190 @@ func (h *Handler) DetectAppliances(c *gin.Context, id string) {
 		return
 	}
 
-	detected, notDetected, err := applianceSvc.Detect(c.Request.Context(), filter)
-	if err != nil {
-		switch {
-		case srvErrors.IsInvalidFilterError(err):
-			fallthrough
-		case srvErrors.IsNoRulesError(err):
-			fallthrough
-		case srvErrors.IsInvalidRuleError(err):
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	pg := 1
+	if params.Page != nil && *params.Page > 0 {
+		pg = *params.Page
+	}
+
+	ps := defaultPageSize
+	if params.PageSize != nil && *params.PageSize > 0 {
+		ps = min(*params.PageSize, maxPageSize)
+	}
+
+	svcParams := services.RuleEvaluationListParams{
+		Limit:  uint64(ps),
+		Offset: uint64((pg - 1) * ps),
+	}
+
+	if params.ByExpression != nil {
+		if _, err := vmfilter.ParseWithRuleEvaluationMap([]byte(*params.ByExpression)); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("expression filter is invalid: %v", err)})
 			return
-		default:
-			zap.S().Errorw("Could not detect appliances", "collectionID", id, "error", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-			return
+		}
+
+		svcParams.Expression = *params.ByExpression
+	}
+
+	if params.Sort != nil {
+		for _, value := range *params.Sort {
+			parts := strings.SplitN(value, ":", 2)
+			if len(parts) != 2 {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort format, expected 'field:direction' (e.g., 'name:asc')"})
+				return
+			}
+
+			field, direction := parts[0], parts[1]
+
+			if _, valid := ruleEvaluationSortFields[field]; !valid {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort field: " + field})
+				return
+			}
+
+			if direction != "asc" && direction != "desc" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort direction: " + direction + ", must be 'asc' or 'desc'"})
+				return
+			}
+
+			svcParams.Sort = append(svcParams.Sort, services.SortField{Field: field, Desc: direction == "desc"})
 		}
 	}
 
-	c.JSON(http.StatusOK, v2.NewApplianceDetectionResponse(detected, notDetected))
+	page, err := applianceSvc.ListRuleEvaluations(c.Request.Context(), svcParams)
+	if err != nil {
+		if srvErrors.IsResourceNotFoundError(err) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, v2.NewRuleEvaluationList(page))
+}
+
+// GetVMRuleEvidences returns every rule verdict of one VM with the conditions
+// behind it.
+// (GET /collections/{id}/virtualmachines/{vmId}/rule-evidences)
+func (h *Handler) GetVMRuleEvidences(c *gin.Context, id string, vmId string) {
+	applianceSvc, err := h.svc.ApplianceService(id)
+	if err != nil {
+		if srvErrors.IsResourceNotFoundError(err) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "collection not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	evaluation, err := applianceSvc.GetVMRuleEvaluation(c.Request.Context(), vmId)
+	if err != nil {
+		if srvErrors.IsResourceNotFoundError(err) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, v2.NewVMRuleEvaluation(evaluation))
+}
+
+// ListGroupRuleEvidences returns the rule verdict counts of the VMs a group
+// matches.
+// (GET /groups/{groupId}/rule-evidences)
+func (h *Handler) ListGroupRuleEvidences(c *gin.Context, groupId string, params v2.ListGroupRuleEvidencesParams) {
+	gid, err := uuid.Parse(groupId)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid group ID"})
+		return
+	}
+
+	groupSvc, err := h.svc.LatestGroupService()
+	if err != nil {
+		if srvErrors.IsResourceNotFoundError(err) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "no collections found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	pg := 1
+	if params.Page != nil && *params.Page > 0 {
+		pg = *params.Page
+	}
+
+	ps := defaultPageSize
+	if params.PageSize != nil && *params.PageSize > 0 {
+		ps = min(*params.PageSize, maxPageSize)
+	}
+
+	svcParams := services.RuleEvaluationListParams{
+		Limit:  uint64(ps),
+		Offset: uint64((pg - 1) * ps),
+	}
+
+	if params.ByExpression != nil {
+		if _, err := vmfilter.ParseWithRuleEvaluationMap([]byte(*params.ByExpression)); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("expression filter is invalid: %v", err)})
+			return
+		}
+
+		svcParams.Expression = *params.ByExpression
+	}
+
+	if params.Sort != nil {
+		for _, value := range *params.Sort {
+			parts := strings.SplitN(value, ":", 2)
+			if len(parts) != 2 {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort format, expected 'field:direction' (e.g., 'name:asc')"})
+				return
+			}
+
+			field, direction := parts[0], parts[1]
+
+			if _, valid := ruleEvaluationSortFields[field]; !valid {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort field: " + field})
+				return
+			}
+
+			if direction != "asc" && direction != "desc" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort direction: " + direction + ", must be 'asc' or 'desc'"})
+				return
+			}
+
+			svcParams.Sort = append(svcParams.Sort, services.SortField{Field: field, Desc: direction == "desc"})
+		}
+	}
+
+	page, err := groupSvc.ListRuleEvaluations(c.Request.Context(), gid, svcParams)
+	if err != nil {
+		if srvErrors.IsResourceNotFoundError(err) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, v2.NewRuleEvaluationList(page))
+}
+
+var applianceSortFields = map[string]struct{}{
+	"name":               {},
+	"vendor":             {},
+	"category":           {},
+	"migrationReadiness": {},
+	"confidence":         {},
+	"vmCount":            {},
+	"ruleId":             {},
+}
+
+var ruleEvaluationSortFields = map[string]struct{}{
+	"name":                 {},
+	"totalRuleCount":       {},
+	"matchingRuleCount":    {},
+	"unmatchedRuleCount":   {},
+	"missingDataRuleCount": {},
+	"skippedRuleCount":     {},
 }

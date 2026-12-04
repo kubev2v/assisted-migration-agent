@@ -111,11 +111,15 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 		Expect(insertVMForHandler(ctx, sqlDB, "vm-3", "empty-server", nil)).To(Succeed())
 
 		_, err = sqlDB.ExecContext(ctx, `
-			INSERT INTO vm_vapp_products (vm_id, key, name, vendor, version)
+			INSERT INTO appliance_rule_results (
+				vm_id, vm_name, rule_id, rule_name, rule_vendor, rule_category, rule_kind,
+				rule_min_matched, rule_confidence, rule_osv_verdict, result,
+				computed_confidence, matched_conditions, total_conditions
+			)
 			VALUES
-				('vm-1', 1, 'DataSync', 'AWS', '2.0'),
-				('vm-2', 1, 'DataSync', 'AWS', '2.0'),
-				('vm-2', 2, 'BIG-IP', 'F5', '17.1')
+				('vm-1', 'web-server', 1, 'DataSync', 'AWS', 'backup', 1, 1, 3, 1, 1, 3, 1, 1),
+				('vm-2', 'db-server', 1, 'DataSync', 'AWS', 'backup', 1, 1, 3, 1, 1, 3, 1, 1),
+				('vm-2', 'db-server', 2, 'BIG-IP', 'F5', 'load_balancer', 1, 1, 2, 1, 1, 2, 1, 1)
 		`)
 		Expect(err).NotTo(HaveOccurred())
 
@@ -137,10 +141,12 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 
 		router = gin.New()
 		router.GET("/collections/:id/appliances", func(c *gin.Context) {
-			handler.ListAppliances(c, c.Param("id"))
+			sort := c.QueryArray("sort")
+			handler.ListAppliances(c, c.Param("id"), v2api.ListAppliancesParams{Sort: &sort})
 		})
 		router.GET("/groups/:groupId/appliances", func(c *gin.Context) {
-			handler.ListGroupAppliances(c, c.Param("groupId"))
+			sort := c.QueryArray("sort")
+			handler.ListGroupAppliances(c, c.Param("groupId"), v2api.ListGroupAppliancesParams{Sort: &sort})
 		})
 	})
 
@@ -164,16 +170,35 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 
 			var resp v2api.ApplianceEvidenceListResponse
 			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
-			Expect(resp).To(HaveLen(2))
+			Expect(resp.Total).To(Equal(2))
+			Expect(resp.Page).To(Equal(1))
+			Expect(resp.PageCount).To(Equal(1))
+			Expect(resp.Appliances).To(HaveLen(2))
 
-			Expect(resp[0].Name).To(Equal("BIG-IP"))
-			Expect(resp[0].VmCount).To(Equal(1))
+			Expect(resp.Appliances[0].Name).To(Equal("BIG-IP"))
+			Expect(resp.Appliances[0].VmCount).To(Equal(1))
 
-			Expect(resp[1].Name).To(Equal("DataSync"))
-			Expect(resp[1].VmCount).To(Equal(2))
-			Expect(resp[1].Vms).To(ConsistOf(
-				v2api.ApplianceVM{Id: "vm-1", Name: "web-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
-				v2api.ApplianceVM{Id: "vm-2", Name: "db-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
+			Expect(resp.Appliances[1].Name).To(Equal("DataSync"))
+			Expect(resp.Appliances[1].VmCount).To(Equal(2))
+			Expect(resp.Appliances[1].Vms).To(ConsistOf(
+				v2api.ApplianceVM{
+					Id:         "vm-1",
+					Name:       "web-server",
+					Confidence: v2api.ApplianceConfidenceHigh,
+					Labels:     []string{},
+					Groups:     []v2api.ApplianceVMGroup{{Id: uuid.MustParse(groupID), Name: "web-group"}},
+					MatchingRules: []v2api.ApplianceMatchingRule{
+						{Name: "DataSync", RuleId: "1"},
+					},
+				},
+				v2api.ApplianceVM{
+					Id:            "vm-2",
+					Name:          "db-server",
+					Confidence:    v2api.ApplianceConfidenceHigh,
+					Labels:        []string{},
+					Groups:        []v2api.ApplianceVMGroup{},
+					MatchingRules: []v2api.ApplianceMatchingRule{{Name: "DataSync", RuleId: "1"}},
+				},
 			))
 		})
 
@@ -187,7 +212,7 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 			})
 			notFoundRouter := gin.New()
 			notFoundRouter.GET("/collections/:id/appliances", func(c *gin.Context) {
-				notFoundHandler.ListAppliances(c, c.Param("id"))
+				notFoundHandler.ListAppliances(c, c.Param("id"), v2api.ListAppliancesParams{})
 			})
 
 			// Act
@@ -209,7 +234,7 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 			})
 			failingRouter := gin.New()
 			failingRouter.GET("/collections/:id/appliances", func(c *gin.Context) {
-				failingHandler.ListAppliances(c, c.Param("id"))
+				failingHandler.ListAppliances(c, c.Param("id"), v2api.ListAppliancesParams{})
 			})
 
 			// Act
@@ -219,6 +244,94 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 
 			// Assert
 			Expect(w.Code).To(Equal(http.StatusInternalServerError))
+		})
+	})
+
+	Context("ListAppliances pagination and sort", func() {
+		newRouter := func(page, pageSize int, sorts []string) *gin.Engine {
+			paged := gin.New()
+			paged.GET("/collections/:id/appliances", func(c *gin.Context) {
+				handler.ListAppliances(c, c.Param("id"), v2api.ListAppliancesParams{
+					Page:     &page,
+					PageSize: &pageSize,
+					Sort:     &sorts,
+				})
+			})
+
+			return paged
+		}
+
+		// Given two appliances, one of them on two VMs
+		// When a page is requested with a sort
+		// Then the page holds the sorted rows and the counts cover every appliance
+		It("should return the requested page of appliances", func() {
+			// Act
+			req := httptest.NewRequest(http.MethodGet, "/collections/col-1/appliances", nil)
+			w := httptest.NewRecorder()
+			newRouter(2, 1, []string{"vmCount:desc"}).ServeHTTP(w, req)
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var resp v2api.ApplianceEvidenceListResponse
+			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
+			Expect(resp.Total).To(Equal(2))
+			Expect(resp.Page).To(Equal(2))
+			Expect(resp.PageCount).To(Equal(2))
+			Expect(resp.Appliances).To(HaveLen(1))
+			Expect(resp.Appliances[0].Name).To(Equal("BIG-IP"))
+		})
+
+		// Given a page number below the first page
+		// When the appliances are listed
+		// Then the request is rejected
+		It("should return 400 when the page is not positive", func() {
+			// Act
+			req := httptest.NewRequest(http.MethodGet, "/collections/col-1/appliances", nil)
+			w := httptest.NewRecorder()
+			newRouter(0, 20, nil).ServeHTTP(w, req)
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusBadRequest))
+		})
+
+		// Given a page size below one
+		// When the appliances are listed
+		// Then the request is rejected
+		It("should return 400 when the page size is not positive", func() {
+			// Act
+			req := httptest.NewRequest(http.MethodGet, "/collections/col-1/appliances", nil)
+			w := httptest.NewRecorder()
+			newRouter(1, 0, nil).ServeHTTP(w, req)
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusBadRequest))
+		})
+
+		// Given a sort on a field the appliance model does not have
+		// When the appliances are listed
+		// Then the request is rejected
+		It("should return 400 for an unknown sort field", func() {
+			// Act
+			req := httptest.NewRequest(http.MethodGet, "/collections/col-1/appliances", nil)
+			w := httptest.NewRecorder()
+			newRouter(1, 20, []string{"memory:asc"}).ServeHTTP(w, req)
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusBadRequest))
+		})
+
+		// Given a sort without a direction
+		// When the appliances are listed
+		// Then the request is rejected
+		It("should return 400 for a malformed sort", func() {
+			// Act
+			req := httptest.NewRequest(http.MethodGet, "/collections/col-1/appliances", nil)
+			w := httptest.NewRecorder()
+			newRouter(1, 20, []string{"vmCount"}).ServeHTTP(w, req)
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusBadRequest))
 		})
 	})
 
@@ -259,7 +372,7 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 			})
 			noCollectionRouter := gin.New()
 			noCollectionRouter.GET("/groups/:groupId/appliances", func(c *gin.Context) {
-				noCollectionHandler.ListGroupAppliances(c, c.Param("groupId"))
+				noCollectionHandler.ListGroupAppliances(c, c.Param("groupId"), v2api.ListGroupAppliancesParams{})
 			})
 
 			// Act
@@ -285,11 +398,23 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 
 			var resp v2api.ApplianceEvidenceListResponse
 			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
-			Expect(resp).To(HaveLen(1))
-			Expect(resp[0].Name).To(Equal("DataSync"))
-			Expect(resp[0].VmCount).To(Equal(1))
-			Expect(resp[0].Vms).To(Equal([]v2api.ApplianceVM{
-				{Id: "vm-1", Name: "web-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
+			Expect(resp.Total).To(Equal(1))
+			Expect(resp.Page).To(Equal(1))
+			Expect(resp.PageCount).To(Equal(1))
+			Expect(resp.Appliances).To(HaveLen(1))
+			Expect(resp.Appliances[0].Name).To(Equal("DataSync"))
+			Expect(resp.Appliances[0].VmCount).To(Equal(1))
+			Expect(resp.Appliances[0].Vms).To(Equal([]v2api.ApplianceVM{
+				{
+					Id:         "vm-1",
+					Name:       "web-server",
+					Confidence: v2api.ApplianceConfidenceHigh,
+					Labels:     []string{},
+					Groups:     []v2api.ApplianceVMGroup{{Id: uuid.MustParse(groupID), Name: "web-group"}},
+					MatchingRules: []v2api.ApplianceMatchingRule{
+						{Name: "DataSync", RuleId: "1"},
+					},
+				},
 			}))
 		})
 
@@ -311,7 +436,13 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 
 			// Assert
 			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(w.Body.String()).To(Equal(`[]`))
+
+			var resp v2api.ApplianceEvidenceListResponse
+			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
+			Expect(resp.Total).To(Equal(0))
+			Expect(resp.Page).To(Equal(1))
+			Expect(resp.PageCount).To(Equal(1))
+			Expect(resp.Appliances).To(BeEmpty())
 		})
 	})
 })

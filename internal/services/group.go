@@ -16,6 +16,7 @@ import (
 	vmfilter "github.com/kubev2v/assisted-migration-agent/internal/filter"
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
+	"github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
 
 const (
@@ -30,6 +31,9 @@ type GroupService struct {
 	store            *store.Store
 	inventoryBuilder InventoryBuilder
 	eventSrv         *EventService
+	// The group shares the collection store with the appliance service, and only
+	// reads detections, so it does not need the rules service.
+	applianceSrv *ApplianceService
 }
 
 func NewGroupService(st *store.Store, builder InventoryBuilder) *GroupService {
@@ -37,6 +41,7 @@ func NewGroupService(st *store.Store, builder InventoryBuilder) *GroupService {
 		store:            st,
 		inventoryBuilder: builder,
 		eventSrv:         NewEventService(st),
+		applianceSrv:     &ApplianceService{store: st},
 	}
 }
 
@@ -299,33 +304,59 @@ func (s *GroupService) RefreshAll(ctx context.Context) error {
 	return nil
 }
 
-// ListAppliances returns appliances running on the VMs matched by the group.
-func (s *GroupService) ListAppliances(ctx context.Context, id uuid.UUID) ([]models.Appliance, error) {
+// ListAppliances returns one page of the appliances detection matched on the VMs
+// the group matches.
+func (s *GroupService) ListAppliances(ctx context.Context, id uuid.UUID, params ApplianceListParams) ([]models.DetectedAppliance, int, error) {
 	if _, err := s.store.Group().Get(ctx, id); err != nil {
-		return []models.Appliance{}, err
+		return []models.DetectedAppliance{}, 0, err
 	}
 
 	vmIDs, err := s.store.Group().GetMatchedIDs(ctx, id)
 	if err != nil {
-		return []models.Appliance{}, err
+		return []models.DetectedAppliance{}, 0, err
 	}
 
 	if len(vmIDs) == 0 {
-		return []models.Appliance{}, nil
+		return []models.DetectedAppliance{}, 0, nil
 	}
 
-	expression := fmt.Sprintf("vm_id in ['%s']", strings.Join(vmIDs, "','")) // => "vm_id in ['id1','id2']"
-	applianceFilter, err := vmfilter.ParseWithApplianceMap([]byte(expression))
+	params.Expression = fmt.Sprintf("vm_id in ['%s']", strings.Join(vmIDs, "','"))
+
+	return s.applianceSrv.ListMatchedAppliances(ctx, params)
+}
+
+// ListRuleEvaluations returns one page of the rule verdict counts of the VMs the
+// group matches.
+func (s *GroupService) ListRuleEvaluations(ctx context.Context, id uuid.UUID, params RuleEvaluationListParams) (models.RuleEvaluationPage, error) {
+	if _, err := s.store.Group().Get(ctx, id); err != nil {
+		return models.RuleEvaluationPage{}, err
+	}
+
+	vmIDs, err := s.store.Group().GetMatchedIDs(ctx, id)
 	if err != nil {
-		return []models.Appliance{}, err
+		return models.RuleEvaluationPage{}, err
 	}
 
-	appliances, err := s.store.Appliance().List(ctx, applianceFilter)
+	groupFilter := sq.Eq{"s.vm_id": vmIDs}
+
+	if params.Expression == "" {
+		if len(vmIDs) == 0 {
+			return models.RuleEvaluationPage{Page: 1, PageCount: 1}, nil
+		}
+
+		return listRuleEvaluations(ctx, s.store, groupFilter, params)
+	}
+
+	expression, err := vmfilter.ParseWithRuleEvaluationMap([]byte(params.Expression))
 	if err != nil {
-		return []models.Appliance{}, err
+		return models.RuleEvaluationPage{}, errors.NewInvalidFilterError(params.Expression, err.Error())
 	}
 
-	return appliances, nil
+	if len(vmIDs) == 0 {
+		return models.RuleEvaluationPage{Page: 1, PageCount: 1}, nil
+	}
+
+	return listRuleEvaluations(ctx, s.store, sq.And{groupFilter, expression}, params)
 }
 
 func buildGroupInventoryEventData(group *models.Group) ([]byte, error) {

@@ -12,6 +12,20 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 )
 
+// ApplianceRulesImportReport summarizes an appliance rules import.
+type ApplianceRulesImportReport struct {
+	Imported int
+	Total    int
+	Skipped  int
+	Errors   []ApplianceRuleImportError
+}
+
+// ApplianceRuleImportError describes a rule that was not imported.
+type ApplianceRuleImportError struct {
+	Name string
+	Err  error
+}
+
 // ruleDefinition is the on-disk shape of a rule. It mirrors the API request
 // body, but it is owned by the service so importing rules does not depend on
 // the HTTP layer.
@@ -50,22 +64,22 @@ type RuleImporter struct{}
 // Read decodes a JSON list of rule definitions. Every definition is decoded on
 // its own, so a definition with an unexpected shape is reported and skipped
 // instead of failing the whole document.
-func (ri *RuleImporter) Read(ctx context.Context, r io.Reader) ([]models.Rule, models.ApplianceRulesImportReport, error) {
+func (ri *RuleImporter) Read(ctx context.Context, r io.Reader) ([]models.Rule, ApplianceRulesImportReport, error) {
 	decoder := jsontext.NewDecoder(r)
 
 	var rawMessages []jsontext.Value
 	if err := json.UnmarshalDecode(decoder, &rawMessages); err != nil {
-		return []models.Rule{}, models.ApplianceRulesImportReport{}, fmt.Errorf("decoding appliance rules: %w", err)
+		return []models.Rule{}, ApplianceRulesImportReport{}, fmt.Errorf("decoding appliance rules: %w", err)
 	}
 
 	// The document must hold exactly one list. ReadToken reaches io.EOF only when
 	// nothing follows the list, so a second list or any trailing data is an error.
 	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
-		return []models.Rule{}, models.ApplianceRulesImportReport{}, fmt.Errorf("decoding appliance rules: unexpected data after the rule list")
+		return []models.Rule{}, ApplianceRulesImportReport{}, fmt.Errorf("decoding appliance rules: unexpected data after the rule list")
 	}
 
 	importedRules := make([]models.Rule, 0)
-	report := models.ApplianceRulesImportReport{}
+	report := ApplianceRulesImportReport{}
 
 	for i, rawMessage := range rawMessages {
 		report.Total++
@@ -73,7 +87,7 @@ func (ri *RuleImporter) Read(ctx context.Context, r io.Reader) ([]models.Rule, m
 		var definition ruleDefinition
 		if err := json.Unmarshal(rawMessage, &definition, json.MatchCaseInsensitiveNames(true)); err != nil {
 			report.Skipped++
-			report.Errors = append(report.Errors, models.ApplianceRuleImportError{
+			report.Errors = append(report.Errors, ApplianceRuleImportError{
 				Name: rawRuleName(rawMessage, i),
 				Err:  fmt.Errorf("decoding rule: %w", err),
 			})
@@ -83,7 +97,7 @@ func (ri *RuleImporter) Read(ctx context.Context, r io.Reader) ([]models.Rule, m
 		rule, err := ri.parseDefinition(definition)
 		if err != nil {
 			report.Skipped++
-			report.Errors = append(report.Errors, models.ApplianceRuleImportError{Name: definition.Name, Err: err})
+			report.Errors = append(report.Errors, ApplianceRuleImportError{Name: definition.Name, Err: err})
 			continue
 		}
 

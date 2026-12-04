@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -16,7 +17,7 @@ import (
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
 
-var _ = Describe("ApplianceRuleStore", Ordered, func() {
+var _ = Describe("ApplianceRulesStore", Ordered, func() {
 	var (
 		ctx    context.Context
 		s      *store.Store
@@ -28,8 +29,8 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// It answers with a sentinel error, so a spec can prove the wiring happened.
 		errPredicateCalled = errors.New("predicate called")
 
-		diskGeometryFunc = func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error) {
-			return false, errPredicateCalled
+		diskGeometryFunc = func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error) {
+			return models.NotEvaluatedStatus, nil, errPredicateCalled
 		}
 
 		conditionFuncs = models.ConditionFuncs{
@@ -42,7 +43,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		ctx = context.Background()
 
 		var err error
-		tmpDir, err = os.MkdirTemp("", "appliance-rule-store-test-*")
+		tmpDir, err = os.MkdirTemp("", "appliance-rules-store-test-*")
 		Expect(err).NotTo(HaveOccurred())
 
 		pool = store.NewPool(5 * time.Minute)
@@ -157,7 +158,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertExpressionCondition(ruleID, "hostname", 1, `Name ~ /^ORA-/`)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -179,7 +180,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "exact", []int64{10240, 20480}, 0)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -208,7 +209,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "exact", []int64{2048}, 0)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -227,7 +228,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 3, "disk_geometry_superset", "superset", []int64{4096}, 512)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -247,7 +248,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "exact", []int64{2048}, 0)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -255,7 +256,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			condition, ok := rules[0].Conditions[0].(models.FuncCondition[models.DiskGeometry])
 			Expect(ok).To(BeTrue())
 
-			_, matchErr := condition.Func(condition.Data, models.ApplianceVirtualMachine{})
+			_, _, matchErr := condition.Func(condition.Data, models.ApplianceVirtualMachine{})
 			Expect(matchErr).To(MatchError(errPredicateCalled))
 		})
 
@@ -270,7 +271,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertExpressionCondition(ruleID, "alpha", 1, `Name = "alpha"`)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -293,7 +294,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			}
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -301,6 +302,47 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			Expect(rules[0].Name).To(Equal("alpha"))
 			Expect(rules[1].Name).To(Equal("bravo"))
 			Expect(rules[2].Name).To(Equal("charlie"))
+		})
+
+		// Given two rules with expression conditions
+		// When the rules are filtered by rule name
+		// Then the selected rule is returned with all its conditions
+		It("filters rules by name and keeps all conditions of the selected rule", func() {
+			// Arrange
+			var selectedID int64
+			err := s.Querier().QueryRowContext(ctx, `
+				INSERT INTO rules (name, vendor, category, confidence, min_matched, osv_verdict)
+				VALUES ('selected', 'Test', 'Test', ?, 1, ?)
+				RETURNING id
+			`, int(models.ConfidenceHighLevel), int(models.OsvUnknown)).Scan(&selectedID)
+			Expect(err).NotTo(HaveOccurred())
+
+			var otherID int64
+			err = s.Querier().QueryRowContext(ctx, `
+				INSERT INTO rules (name, vendor, category, confidence, min_matched, osv_verdict)
+				VALUES ('other', 'Test', 'Test', ?, 1, ?)
+				RETURNING id
+			`, int(models.ConfidenceHighLevel), int(models.OsvUnknown)).Scan(&otherID)
+			Expect(err).NotTo(HaveOccurred())
+
+			_, err = s.Querier().ExecContext(ctx, `
+				INSERT INTO rule_conditions (rule_id, name, tier, expression)
+				VALUES (?, 'hostname', 1, ?), (?, 'os', 2, ?), (?, 'selected', 1, ?)
+			`, selectedID, `Name = "app-01"`, selectedID, `OsName = "Linux"`, otherID, `Name = "app-02"`)
+			Expect(err).NotTo(HaveOccurred())
+
+			// Act
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, sq.Eq{"r.name": "selected"})
+
+			// Assert
+			Expect(err).NotTo(HaveOccurred())
+			Expect(rules).To(HaveLen(1))
+			Expect(rules[0].ID).To(Equal(selectedID))
+			Expect(rules[0].Name).To(Equal("selected"))
+			Expect(rules[0].Conditions).To(ConsistOf(
+				models.ExpressionCondition{Name: "hostname", Tier: 1, Expression: `Name = "app-01"`},
+				models.ExpressionCondition{Name: "os", Tier: 2, Expression: `OsName = "Linux"`},
+			))
 		})
 
 		// Given a rule whose kind column says custom
@@ -314,7 +356,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertExpressionCondition(ruleID, "hostname", 1, `Name = "alpha"`)
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -329,7 +371,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertRule("no-conditions")
 
 			// Act
-			rules, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			rules, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -349,7 +391,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			_, err = s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err = s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("has no disk geometry row")))
@@ -364,7 +406,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_exact", "superset", []int64{2048}, 0)
 
 			// Act
-			_, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("does not match disk geometry mode")))
@@ -383,7 +425,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			_, err = s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err = s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("is not supported")))
@@ -398,7 +440,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertDiskGeometryCondition(ruleID, "disk_geometry", 5, "disk_geometry_fuzzy", "fuzzy", []int64{2048}, 0)
 
 			// Act
-			_, err := s.Appliance().ListRules(ctx, conditionFuncs)
+			_, err := s.ApplianceRules().ListRules(ctx, conditionFuncs, nil)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("is not registered")))
@@ -422,7 +464,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			insertExpressionCondition(otherID, "hostname", 1, `Name = "other"`)
 
 			// Act
-			rule, err := s.Appliance().GetRule(ctx, conditionFuncs, wantedID)
+			rule, err := s.ApplianceRules().GetRule(ctx, conditionFuncs, wantedID)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -440,7 +482,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// Then a resource not found error is returned
 		It("returns not found for an unknown id", func() {
 			// Act
-			_, err := s.Appliance().GetRule(ctx, conditionFuncs, 4040)
+			_, err := s.ApplianceRules().GetRule(ctx, conditionFuncs, 4040)
 
 			// Assert
 			Expect(srvErrors.IsResourceNotFoundError(err)).To(BeTrue())
@@ -467,13 +509,13 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			rule.Conditions = []any{models.ExpressionCondition{Name: "hostname", Tier: 1, Expression: `Name ~ /^ORA-/`}}
 
 			// Act
-			created, err := s.Appliance().CreateRule(ctx, rule)
+			created, err := s.ApplianceRules().CreateRule(ctx, rule)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
 			Expect(created.ID).NotTo(BeZero())
 
-			stored, err := s.Appliance().GetRule(ctx, conditionFuncs, created.ID)
+			stored, err := s.ApplianceRules().GetRule(ctx, conditionFuncs, created.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(stored.Name).To(Equal("oracle-oda"))
 			Expect(stored.Vendor).To(Equal("Oracle"))
@@ -492,7 +534,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			rule := newRule("disk-geometry", []any{newDiskGeometryCondition("disk_geometry_exact", models.DiskGeometryExact, []int64{2048, 4096}, 0)})
 
 			// Act
-			created, err := s.Appliance().CreateRule(ctx, rule)
+			created, err := s.ApplianceRules().CreateRule(ctx, rule)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -509,7 +551,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			`, created.ID).Scan(&payloads)).To(Succeed())
 			Expect(payloads).To(Equal(1))
 
-			stored, err := s.Appliance().GetRule(ctx, conditionFuncs, created.ID)
+			stored, err := s.ApplianceRules().GetRule(ctx, conditionFuncs, created.ID)
 			Expect(err).NotTo(HaveOccurred())
 
 			condition, ok := stored.Conditions[0].(models.FuncCondition[models.DiskGeometry])
@@ -529,7 +571,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			rule := newRule("expression", []any{models.ExpressionCondition{Name: "hostname", Tier: 1, Expression: `Name = "alpha"`}})
 
 			// Act
-			created, err := s.Appliance().CreateRule(ctx, rule)
+			created, err := s.ApplianceRules().CreateRule(ctx, rule)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -547,11 +589,11 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// Then a duplicate resource error is returned
 		It("rejects a duplicate rule name", func() {
 			// Arrange
-			_, err := s.Appliance().CreateRule(ctx, newRule("duplicate", nil))
+			_, err := s.ApplianceRules().CreateRule(ctx, newRule("duplicate", nil))
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			_, err = s.Appliance().CreateRule(ctx, newRule("duplicate", nil))
+			_, err = s.ApplianceRules().CreateRule(ctx, newRule("duplicate", nil))
 
 			// Assert
 			Expect(srvErrors.IsDuplicateResourceError(err)).To(BeTrue())
@@ -565,7 +607,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			rule := newRule("unsupported", []any{models.FuncCondition[string]{Name: "cpu", Tier: 1, FuncName: "cpu-at-least"}})
 
 			// Act
-			_, err := s.Appliance().CreateRule(ctx, rule)
+			_, err := s.ApplianceRules().CreateRule(ctx, rule)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("unsupported condition type")))
@@ -580,7 +622,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			rule := newRule("mismatch", []any{condition})
 
 			// Act
-			_, err := s.Appliance().CreateRule(ctx, rule)
+			_, err := s.ApplianceRules().CreateRule(ctx, rule)
 
 			// Assert
 			Expect(err).To(MatchError(ContainSubstring("does not match disk geometry mode")))
@@ -602,14 +644,14 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 				newDiskGeometryCondition("disk_geometry_exact", models.DiskGeometryExact, []int64{2048}, 0),
 			})
 
-			created, err := s.Appliance().CreateRule(ctx, rule)
+			created, err := s.ApplianceRules().CreateRule(ctx, rule)
 			Expect(err).NotTo(HaveOccurred())
 
 			created.Vendor = "Updated"
 			created.Conditions = []any{models.ExpressionCondition{Name: "hostname", Tier: 2, Expression: `Name = "beta"`}}
 
 			// Act
-			err = s.Appliance().UpdateRule(ctx, created)
+			err = s.ApplianceRules().UpdateRule(ctx, created)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -621,7 +663,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			Expect(s.Querier().QueryRowContext(ctx, `SELECT COUNT(*) FROM disk_geometry_condition`).Scan(&payloads)).To(Succeed())
 			Expect(payloads).To(BeZero())
 
-			stored, err := s.Appliance().GetRule(ctx, conditionFuncs, created.ID)
+			stored, err := s.ApplianceRules().GetRule(ctx, conditionFuncs, created.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(stored.Vendor).To(Equal("Updated"))
 			Expect(stored.Conditions).To(ConsistOf(models.ExpressionCondition{
@@ -636,19 +678,19 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// Then the id stays the same and the stored kind is not changed
 		It("keeps the id and the rule kind", func() {
 			// Arrange
-			created, err := s.Appliance().CreateRule(ctx, newRule("rule", []any{models.ExpressionCondition{Name: "hostname", Tier: 1, Expression: `Name = "alpha"`}}))
+			created, err := s.ApplianceRules().CreateRule(ctx, newRule("rule", []any{models.ExpressionCondition{Name: "hostname", Tier: 1, Expression: `Name = "alpha"`}}))
 			Expect(err).NotTo(HaveOccurred())
 
 			created.RuleKind = models.CustomRule
 			created.Confidence = models.ConfidenceLowerLevel
 
 			// Act
-			err = s.Appliance().UpdateRule(ctx, created)
+			err = s.ApplianceRules().UpdateRule(ctx, created)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
 
-			stored, err := s.Appliance().GetRule(ctx, conditionFuncs, created.ID)
+			stored, err := s.ApplianceRules().GetRule(ctx, conditionFuncs, created.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(stored.ID).To(Equal(created.ID))
 			Expect(stored.RuleKind).To(Equal(models.DefaultRule))
@@ -664,7 +706,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			rule.ID = 4040
 
 			// Act
-			err := s.Appliance().UpdateRule(ctx, rule)
+			err := s.ApplianceRules().UpdateRule(ctx, rule)
 
 			// Assert
 			Expect(srvErrors.IsResourceNotFoundError(err)).To(BeTrue())
@@ -675,16 +717,16 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// Then a duplicate resource error is returned
 		It("rejects a name used by another rule", func() {
 			// Arrange
-			_, err := s.Appliance().CreateRule(ctx, newRule("taken", nil))
+			_, err := s.ApplianceRules().CreateRule(ctx, newRule("taken", nil))
 			Expect(err).NotTo(HaveOccurred())
 
-			other, err := s.Appliance().CreateRule(ctx, newRule("mine", nil))
+			other, err := s.ApplianceRules().CreateRule(ctx, newRule("mine", nil))
 			Expect(err).NotTo(HaveOccurred())
 
 			other.Name = "taken"
 
 			// Act
-			err = s.Appliance().UpdateRule(ctx, other)
+			err = s.ApplianceRules().UpdateRule(ctx, other)
 
 			// Assert
 			Expect(srvErrors.IsDuplicateResourceError(err)).To(BeTrue())
@@ -706,11 +748,11 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 				newDiskGeometryCondition("disk_geometry_exact", models.DiskGeometryExact, []int64{2048}, 0),
 			})
 
-			created, err := s.Appliance().CreateRule(ctx, rule)
+			created, err := s.ApplianceRules().CreateRule(ctx, rule)
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			err = s.Appliance().DeleteRule(ctx, created.ID)
+			err = s.ApplianceRules().DeleteRule(ctx, created.ID)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -732,14 +774,14 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// Then only the rows of that rule are gone
 		It("keeps the conditions of other rules", func() {
 			// Arrange
-			kept, err := s.Appliance().CreateRule(ctx, newRule("kept", []any{newDiskGeometryCondition("disk_geometry_exact", models.DiskGeometryExact, []int64{1024}, 0)}))
+			kept, err := s.ApplianceRules().CreateRule(ctx, newRule("kept", []any{newDiskGeometryCondition("disk_geometry_exact", models.DiskGeometryExact, []int64{1024}, 0)}))
 			Expect(err).NotTo(HaveOccurred())
 
-			removed, err := s.Appliance().CreateRule(ctx, newRule("removed", []any{newDiskGeometryCondition("disk_geometry_exact", models.DiskGeometryExact, []int64{2048}, 0)}))
+			removed, err := s.ApplianceRules().CreateRule(ctx, newRule("removed", []any{newDiskGeometryCondition("disk_geometry_exact", models.DiskGeometryExact, []int64{2048}, 0)}))
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			err = s.Appliance().DeleteRule(ctx, removed.ID)
+			err = s.ApplianceRules().DeleteRule(ctx, removed.ID)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -756,7 +798,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 			`, kept.ID).Scan(&payloads)).To(Succeed())
 			Expect(payloads).To(Equal(1))
 
-			stored, err := s.Appliance().GetRule(ctx, conditionFuncs, kept.ID)
+			stored, err := s.ApplianceRules().GetRule(ctx, conditionFuncs, kept.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(stored.Conditions).To(HaveLen(1))
 		})
@@ -766,7 +808,7 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// Then the call succeeds
 		It("succeeds when the rule does not exist", func() {
 			// Act
-			err := s.Appliance().DeleteRule(ctx, 4040)
+			err := s.ApplianceRules().DeleteRule(ctx, 4040)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -777,13 +819,13 @@ var _ = Describe("ApplianceRuleStore", Ordered, func() {
 		// Then the call succeeds
 		It("succeeds when the rule is deleted twice", func() {
 			// Arrange
-			created, err := s.Appliance().CreateRule(ctx, newRule("rule", nil))
+			created, err := s.ApplianceRules().CreateRule(ctx, newRule("rule", nil))
 			Expect(err).NotTo(HaveOccurred())
 
-			Expect(s.Appliance().DeleteRule(ctx, created.ID)).To(Succeed())
+			Expect(s.ApplianceRules().DeleteRule(ctx, created.ID)).To(Succeed())
 
 			// Act
-			err = s.Appliance().DeleteRule(ctx, created.ID)
+			err = s.ApplianceRules().DeleteRule(ctx, created.ID)
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())

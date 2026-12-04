@@ -411,20 +411,48 @@ var ApplicationMapper filter.MapFunc = func(name string) (string, filter.FieldTy
 	}
 }
 
+// ApplianceMapper maps the columns of the detection snapshot. The references
+// stay qualified because the snapshot query joins the condition evidence.
 var ApplianceMapper filter.MapFunc = func(name string) (string, filter.FieldType, error) {
 	switch strings.ToLower(name) {
 	case "name":
-		return "name", filter.StringField, nil
+		return "r.rule_name", filter.StringField, nil
 	case "vendor":
-		return "vendor", filter.StringField, nil
-	case "version":
-		return "version", filter.StringField, nil
+		return "r.rule_vendor", filter.StringField, nil
+	case "category":
+		return "r.rule_category", filter.StringField, nil
+	case "rule_id":
+		return "r.rule_id", filter.NumericField, nil
 	case "vm_id":
-		return "vm_id", filter.StringField, nil
+		return "r.vm_id", filter.StringField, nil
 	case "vm_name":
-		return `v."VM"`, filter.StringField, nil
+		return "r.vm_name", filter.StringField, nil
+	case "result":
+		return "r.result", filter.NumericField, nil
 	default:
 		return "", 0, fmt.Errorf("unknown appliance filter field: %s", name)
+	}
+}
+
+// RuleEvaluationMapper maps the counted columns of a VM rule evaluation. The
+// counts are aggregated in a derived table aliased s, so the column references
+// stay qualified.
+var RuleEvaluationMapper filter.MapFunc = func(name string) (string, filter.FieldType, error) {
+	switch strings.ToLower(name) {
+	case "name":
+		return "s.vm_name", filter.StringField, nil
+	case "totalrulecount":
+		return "s.total_rule_count", filter.NumericField, nil
+	case "matchingrulecount":
+		return "s.matching_rule_count", filter.NumericField, nil
+	case "unmatchedrulecount":
+		return "s.unmatched_rule_count", filter.NumericField, nil
+	case "missingdatarulecount":
+		return "s.missing_data_rule_count", filter.NumericField, nil
+	case "skippedrulecount":
+		return "s.skipped_rule_count", filter.NumericField, nil
+	default:
+		return "", 0, fmt.Errorf("unknown rule evaluation filter field: %s", name)
 	}
 }
 
@@ -434,6 +462,17 @@ var InventoryMapper filter.MapFunc = func(name string) (string, filter.FieldType
 		return "id", filter.StringField, nil
 	default:
 		return "", 0, fmt.Errorf("unknown inventory filter field: %s", name)
+	}
+}
+
+// RuleMapper maps the rule filter fields. The name stays qualified because the
+// rules query joins rule_conditions, which carries a name column of its own.
+var RuleMapper filter.MapFunc = func(name string) (string, filter.FieldType, error) {
+	switch strings.ToLower(name) {
+	case "name":
+		return "r.name", filter.StringField, nil
+	default:
+		return "", 0, fmt.Errorf("unknown rule filter field: %s", name)
 	}
 }
 
@@ -467,13 +506,22 @@ func ParseWithApplicationMap(src []byte) (sq.Sqlizer, error) {
 	return filter.Parse(src, ApplicationMapper)
 }
 
-// ParseWithApplianceMap parses a filter expression using the ApplianceMapper.
-// Columns stay unqualified because the appliance store query aliases vm_vapp_products,
-// and DuckDB rejects table names that are shadowed by an alias.
+// ParseWithApplianceMap parses a filter expression using the ApplianceMapper
+// (detected appliance rows).
 func ParseWithApplianceMap(src []byte) (sq.Sqlizer, error) {
 	return filter.Parse(src, ApplianceMapper)
 }
 
+// ParseWithRuleEvaluationMap parses a filter expression using the
+// RuleEvaluationMapper (rule verdict counts).
+func ParseWithRuleEvaluationMap(src []byte) (sq.Sqlizer, error) {
+	return filter.Parse(src, RuleEvaluationMapper)
+}
+
 func ParseWithInventoryMap(src []byte) (sq.Sqlizer, error) {
 	return filter.Parse(src, InventoryMapper)
+}
+
+func ParseWithRuleMap(src []byte) (sq.Sqlizer, error) {
+	return filter.Parse(src, RuleMapper)
 }

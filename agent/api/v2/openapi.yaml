@@ -523,6 +523,34 @@ paths:
           description: Group ID
           schema:
             type: string
+        - name: page
+          in: query
+          description: Page number, starting at 1
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          description: Number of appliances per page
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: sort
+          in: query
+          description: >
+            Sort fields with direction (e.g. "name:asc"). Valid fields are name,
+            vendor, category, migrationReadiness, confidence, vmCount and ruleId.
+            migrationReadiness sorts from the best readiness (supported) to the
+            worst (not_supported), then unknown.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          example: ["vmCount:desc", "name:asc"]
       responses:
         '200':
           description: List of detected appliances
@@ -530,6 +558,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApplianceEvidenceListResponse'
+        '400':
+          description: Invalid group ID, page, pageSize, sort field or direction
         '404':
           description: No collections or group not found
         '500':
@@ -910,6 +940,34 @@ paths:
           description: Collection ID
           schema:
             type: string
+        - name: page
+          in: query
+          description: Page number, starting at 1
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          description: Number of appliances per page
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: sort
+          in: query
+          description: >
+            Sort fields with direction (e.g. "name:asc"). Valid fields are name,
+            vendor, category, migrationReadiness, confidence, vmCount and ruleId.
+            migrationReadiness sorts from the best readiness (supported) to the
+            worst (not_supported), then unknown.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          example: ["vmCount:desc", "name:asc"]
       responses:
         '200':
           description: List of detected appliances
@@ -917,35 +975,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApplianceEvidenceListResponse'
-        '404':
-          description: Collection not found
-        '500':
-          description: Internal server error
-    post:
-      tags: [Appliances]
-      summary: Start appliances detection
-      operationId: detectAppliances
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Collection ID
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ApplianceDetectionRequest'
-      responses:
-        '200':
-          description: Appliance detection result
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApplianceDetectionResponse'
         '400':
-          description: Rules are missing
+          description: Invalid page, pageSize, sort field or direction
         '404':
           description: Collection not found
         '500':
@@ -957,6 +988,12 @@ paths:
       tags: [Appliances]
       summary: List appliance rules
       operationId: listApplianceRules
+      parameters:
+        - name: byExpression
+          in: query
+          description: Filter by expression
+          schema:
+            type: string
       responses:
         '200':
           description: Return appliance rules
@@ -1097,6 +1134,159 @@ paths:
           description: Rule deleted, or no rule had this id
         '400':
           description: Rule ID is not a number
+        '500':
+          description: Internal server error
+
+  # ── Rule evidences ────────────────────────────────────────────────────
+  /collections/{id}/rule-evidences:
+    get:
+      tags: [Appliances]
+      summary: List VMs with their appliance rule evaluation summary
+      operationId: listRuleEvidences
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+        - name: byExpression
+          in: query
+          description: >
+            Filter over the rule evaluation counts of a VM, for example
+            "matchingRuleCount = 1". Valid fields are totalRuleCount,
+            matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and
+            skippedRuleCount.
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: >
+            Sort fields with direction (e.g. "name:asc"). Valid fields are name,
+            totalRuleCount, matchingRuleCount, unmatchedRuleCount,
+            missingDataRuleCount and skippedRuleCount.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          example: ["unmatchedRuleCount:desc", "name:asc"]
+        - name: page
+          in: query
+          description: Page number for pagination
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: pageSize
+          in: query
+          description: Number of items per page
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: VMs with their rule evaluation counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleEvidenceListResponse'
+        '400':
+          description: Invalid expression or sort field
+        '404':
+          description: Collection not found
+        '500':
+          description: Internal server error
+
+  /collections/{id}/virtualmachines/{vmId}/rule-evidences:
+    get:
+      tags: [Appliances]
+      summary: Get every rule evidence for one VM
+      operationId: getVMRuleEvidences
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+        - name: vmId
+          in: path
+          required: true
+          description: VM ID
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Rule evidences for the VM
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VMRuleEvidenceResponse'
+        '404':
+          description: Collection or VM not found
+        '500':
+          description: Internal server error
+
+  /groups/{groupId}/rule-evidences:
+    get:
+      tags: [Groups]
+      summary: List VMs of a group with their appliance rule evaluation summary
+      operationId: listGroupRuleEvidences
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          description: Group ID
+          schema:
+            type: string
+        - name: byExpression
+          in: query
+          description: >
+            Filter over the rule evaluation counts of a VM, for example
+            "matchingRuleCount = 1". Valid fields are totalRuleCount,
+            matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and
+            skippedRuleCount.
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: >
+            Sort fields with direction (e.g. "name:asc"). Valid fields are name,
+            totalRuleCount, matchingRuleCount, unmatchedRuleCount,
+            missingDataRuleCount and skippedRuleCount.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          example: ["unmatchedRuleCount:desc", "name:asc"]
+        - name: page
+          in: query
+          description: Page number for pagination
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: pageSize
+          in: query
+          description: Number of items per page
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: VMs of the group with their rule evaluation counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleEvidenceListResponse'
+        '400':
+          description: Invalid expression or sort field
+        '404':
+          description: No collections or group not found
         '500':
           description: Internal server error
 
@@ -3024,67 +3214,105 @@ components:
 
     # ── Appliances ──────────────────────────────────────────────────────
     ApplianceEvidenceListResponse:
-      type: array
-      items:
-        $ref: '#/components/schemas/ApplianceEvidence'
-
-    ApplianceDetectionResponse:
       type: object
+      description: Describe the matched rules with the associated vms
       required:
-        - detected
-        - undetectedVmCount
-        - undetectedVms
+        - appliances
+        - total
+        - page
+        - pageCount
       properties:
-        detected:
-          $ref: '#/components/schemas/ApplianceEvidenceListResponse'
-        undetectedVmCount:
-          type: integer
-          minimum: 0
-          description: Number of VMs for which no rule produced a detection
-        undetectedVms:
+        appliances:
           type: array
           items:
-            $ref: '#/components/schemas/VirtualMachineIdentity'
+            $ref: '#/components/schemas/ApplianceEvidence'
+        total:
+          type: integer
+          description: Number of appliances the request selects, across every page
+        page:
+          type: integer
+          description: Page number of this response
+        pageCount:
+          type: integer
+          description: Number of pages available
 
     ApplianceEvidence:
       type: object
       required:
+        - ruleId
         - name
         - vendor
-        - version
+        - category
+        - migrationReadiness
+        - confidence
         - vmCount
-        - ruleConfidence
         - vms
       properties:
+        ruleId:
+          type: string
+          description: ID of the rule that produced the detection, as a decimal string
         name:
           type: string
           description: Appliance product name
         vendor:
           type: string
-          description: Appliance vendor; defaults to Unknown when not reported
-        version:
+          description: Appliance vendor
+        category:
           type: string
-          description: Appliance product version; defaults to empty when not reported
-        ruleConfidence:
-          type: integer
-          minimum: 0
-          maximum: 3
-          description: >
-            Rule confidence cap: 0 none, 1 low, 2 medium, 3 high.
+          description: Appliance category
+        migrationReadiness:
+          $ref: '#/components/schemas/ApplianceMigrationReadiness'
+        confidence:
+          $ref: '#/components/schemas/ApplianceConfidence'
         vmCount:
           type: integer
           description: Number of VMs running this appliance
         vms:
           type: array
+          description: VMs detected as running this appliance
           items:
             $ref: '#/components/schemas/ApplianceVM'
 
+    ApplianceMigrationReadiness:
+      type: string
+      enum:
+        - not_supported
+        - preparation_needed
+        - supported
+        - unknown
+      x-enum-varnames:
+        - ApplianceMigrationReadinessNotSupported
+        - ApplianceMigrationReadinessPreparationNeeded
+        - ApplianceMigrationReadinessSupported
+        - ApplianceMigrationReadinessUnknown
+      description: >
+        Migration readiness derived from the rule's OSV verdict: blocked maps to
+        not_supported, conditional to preparation_needed, supported to supported,
+        and unknown to unknown.
+
+    ApplianceConfidence:
+      type: string
+      enum:
+        - high
+        - medium
+        - low
+      x-enum-varnames:
+        - ApplianceConfidenceHigh
+        - ApplianceConfidenceMedium
+        - ApplianceConfidenceLow
+      description: >
+        Detection confidence. The UI renders the percentage value.
+
     ApplianceVM:
       type: object
+      description: VM considered as an appliance
       required:
         - id
         - name
-        - computedConfidence
+        - confidence
+        - matchingRules
+        - labels
+        - groups
       properties:
         id:
           type: string
@@ -3092,14 +3320,145 @@ components:
         name:
           type: string
           description: VM name
-        computedConfidence:
-          type: integer
-          minimum: 1
-          maximum: 3
-          description: >
-            Detection confidence for this VM: 1 low, 2 medium, 3 high.
+        confidence:
+          $ref: '#/components/schemas/ApplianceConfidence'
+        matchingRules:
+          type: array
+          description: Rules that detected this VM as the appliance
+          items:
+            $ref: '#/components/schemas/ApplianceMatchingRule'
+        labels:
+          type: array
+          description: Labels assigned to the VM
+          items:
+            type: string
+        groups:
+          type: array
+          description: Groups that contain the VM
+          items:
+            $ref: '#/components/schemas/ApplianceVMGroup'
 
-    VirtualMachineIdentity:
+    ApplianceMatchingRule:
+      type: object
+      required:
+        - ruleId
+        - name
+      properties:
+        ruleId:
+          type: string
+          description: Rule ID as a decimal string
+        name:
+          type: string
+          description: Rule name
+
+    ApplianceVMGroup:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Group ID
+        name:
+          type: string
+          description: Group name
+
+    # ── Rule evidences ──────────────────────────────────────────────────
+    RuleEvidenceListResponse:
+      type: object
+      description: >
+        List of appliance detection results for every rule and virtual machines.
+        The list is structured arount the virtual machine: on record per vm
+      required:
+        - virtualMachines
+        - total
+        - page
+        - pageCount
+      properties:
+        virtualMachines:
+          type: array
+          items:
+            $ref: '#/components/schemas/VMRuleEvidenceSummary'
+        total:
+          type: integer
+          description: Total number of VMs matching the filter
+        page:
+          type: integer
+          description: Current page number
+        pageCount:
+          type: integer
+          description: Total number of pages
+
+    VMRuleEvidenceSummary:
+      type: object
+      required:
+        - id
+        - name
+        - ruleEvaluation
+      properties:
+        id:
+          type: string
+          description: VM ID
+        name:
+          type: string
+          description: VM name
+        ruleEvaluation:
+          $ref: '#/components/schemas/RuleEvaluationCounts'
+
+    RuleEvaluationCounts:
+      type: object
+      required:
+        - totalRuleCount
+        - matchingRuleCount
+        - unmatchedRuleCount
+        - missingDataRuleCount
+        - skippedRuleCount
+      properties:
+        totalRuleCount:
+          type: integer
+          minimum: 0
+          description: Number of rules considered for the VM, matched, unmatched or skipped
+        matchingRuleCount:
+          type: integer
+          minimum: 0
+          description: Number of rules the VM matched
+        unmatchedRuleCount:
+          type: integer
+          minimum: 0
+          description: Number of rules that were evaluated and did not match
+        missingDataRuleCount:
+          type: integer
+          minimum: 0
+          description: >
+            Number of rules that did not match and had at least one condition
+            that could not be evaluated because the VM was missing its data
+        skippedRuleCount:
+          type: integer
+          minimum: 0
+          description: >
+            Number of rules that did not run, either because they are inactive
+            or because they were absent from the last detection
+
+    VMRuleEvidenceResponse:
+      type: object
+      required:
+        - virtualMachine
+        - ruleEvaluation
+        - rules
+      properties:
+        virtualMachine:
+          $ref: '#/components/schemas/VMIdentity'
+        ruleEvaluation:
+          $ref: '#/components/schemas/RuleEvaluationCounts'
+        rules:
+          type: array
+          description: Every rule with its verdict and evidence, ordered by rule name
+          items:
+            $ref: '#/components/schemas/RuleEvidence'
+
+    VMIdentity:
       type: object
       required:
         - id
@@ -3111,6 +3470,105 @@ components:
         name:
           type: string
           description: VM name
+
+    RuleEvidence:
+      type: object
+      required:
+        - ruleId
+        - name
+        - kind
+        - result
+      properties:
+        ruleId:
+          type: string
+          description: Rule ID as a decimal string
+        name:
+          type: string
+          description: Rule name
+        kind:
+          type: string
+          enum:
+            - default
+            - custom
+          description: >
+            Kind of rule, either the built-in set or a user rule. The UI renders
+            default as Built-in.
+        result:
+          $ref: '#/components/schemas/RuleEvidenceResult'
+        confidence:
+          $ref: '#/components/schemas/ApplianceConfidence'
+        minMatched:
+          type: integer
+          minimum: 1
+          description: Number of conditions that must match before the rule fires
+        matchedConditions:
+          type: integer
+          minimum: 0
+          description: Number of conditions that matched
+        totalConditions:
+          type: integer
+          minimum: 1
+          description: Number of conditions of the rule
+        conditions:
+          type: array
+          description: >
+            Every condition with its verdict and the VM values it was evaluated
+            against. Absent when the rule was skipped.
+          items:
+            $ref: '#/components/schemas/RuleEvidenceCondition'
+
+    RuleEvidenceResult:
+      type: string
+      enum:
+        - matched
+        - did_not_match
+        - data_unavailable
+        - skipped
+      x-enum-varnames:
+        - RuleEvidenceResultMatched
+        - RuleEvidenceResultDidNotMatch
+        - RuleEvidenceResultDataUnavailable
+        - RuleEvidenceResultSkipped
+      description: >
+        Verdict of a rule for a VM. data_unavailable means the rule did not
+        match and at least one of its conditions could not be evaluated because
+        the VM was missing the data it matches on. skipped means the rule did
+        not run, because it is inactive or it was not part of the last detection.
+
+    RuleEvidenceCondition:
+      type: object
+      required:
+        - name
+        - description
+        - result
+        - collectedValue
+      properties:
+        name:
+          type: string
+          description: Condition name, for example annotation or guest_id
+        description:
+          type: string
+          description: Expression or predicate the condition evaluated
+        result:
+          $ref: '#/components/schemas/RuleEvidenceConditionResult'
+        collectedValue:
+          type: object
+          additionalProperties: true
+          description: VM attribute values the condition was evaluated against
+
+    RuleEvidenceConditionResult:
+      type: string
+      enum:
+        - matched
+        - did_not_match
+        - data_unavailable
+        - not_evaluated
+      x-enum-varnames:
+        - RuleEvidenceConditionResultMatched
+        - RuleEvidenceConditionResultDidNotMatch
+        - RuleEvidenceConditionResultDataUnavailable
+        - RuleEvidenceConditionResultNotEvaluated
+      description: Verdict of one condition
 
     # ── VM Operations ───────────────────────────────────────────────────
     VirtualMachineUpdateRequest:
@@ -4077,20 +4535,6 @@ components:
             Largest difference in MiB allowed between a required disk size and
             the size of a VM disk. Zero requires the sizes to match exactly.
     
-    ApplianceDetectionRequest:
-      type: object
-      required:
-        - filterExpression
-      properties:
-        filterExpression:
-          type: string
-          minLength: 1
-          x-oapi-codegen-extra-tags:
-            binding: "required,min=1"
-          description: >
-            Filter expression selecting VMs for detection.
-            Required when a request body is provided; omit the body to detect all VMs.
-
     # ── Cluster Requirements (Sizer) ─────────────────────────────────
     ClusterRequirementsRequest:
       type: object

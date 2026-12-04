@@ -74,21 +74,22 @@ func (s *Store) Checkpoint(ctx context.Context) error {
 	return err
 }
 
-func (s *Store) Configuration() *ConfigurationStore { return NewConfigurationStore(s.qi) }
-func (s *Store) Inventory() *InventoryStore         { return NewInventoryStore(s.qi) }
-func (s *Store) Metadata() *MetadataStore           { return NewMetadataStore(s.qi) }
-func (s *Store) VM() *VMStore                       { return NewVMStore(s.qi) }
-func (s *Store) Inspection() *InspectionStore       { return NewInspectionStore(s.qi) }
-func (s *Store) Group() *GroupStore                 { return NewGroupStore(s.qi) }
-func (s *Store) Vddk() *VddkStore                   { return NewVddkStore(s.qi) }
-func (s *Store) Outbox() *OutboxStore               { return NewOutboxStore(s.qi) }
-func (s *Store) RightSizing() *RightSizingStore     { return NewRightSizingStore(s.qi) }
-func (s *Store) Forecast() *ForecastStore           { return NewForecastStore(s.qi) }
-func (s *Store) Application() *ApplicationStore     { return NewApplicationStore(s.qi) }
-func (s *Store) Appliance() *ApplianceStore         { return NewApplianceStore(s.qi) }
-func (s *Store) Credentials() *CredentialsStore     { return NewCredentialsStore(s.qi) }
-func (s *Store) Collection() *CollectionStore       { return NewCollectionStore(s.qi) }
-func (s *Store) Export() *ExportStore               { return NewExportStore(s.qi) }
+func (s *Store) Configuration() *ConfigurationStore       { return NewConfigurationStore(s.qi) }
+func (s *Store) Inventory() *InventoryStore               { return NewInventoryStore(s.qi) }
+func (s *Store) Metadata() *MetadataStore                 { return NewMetadataStore(s.qi) }
+func (s *Store) VM() *VMStore                             { return NewVMStore(s.qi) }
+func (s *Store) Inspection() *InspectionStore             { return NewInspectionStore(s.qi) }
+func (s *Store) Group() *GroupStore                       { return NewGroupStore(s.qi) }
+func (s *Store) Vddk() *VddkStore                         { return NewVddkStore(s.qi) }
+func (s *Store) Outbox() *OutboxStore                     { return NewOutboxStore(s.qi) }
+func (s *Store) RightSizing() *RightSizingStore           { return NewRightSizingStore(s.qi) }
+func (s *Store) Forecast() *ForecastStore                 { return NewForecastStore(s.qi) }
+func (s *Store) Application() *ApplicationStore           { return NewApplicationStore(s.qi) }
+func (s *Store) ApplianceRules() *ApplianceRulesStore     { return NewApplianceRulesStore(s.qi) }
+func (s *Store) ApplianceResults() *ApplianceResultsStore { return NewApplianceResultsStore(s.qi) }
+func (s *Store) Credentials() *CredentialsStore           { return NewCredentialsStore(s.qi) }
+func (s *Store) Collection() *CollectionStore             { return NewCollectionStore(s.qi) }
+func (s *Store) Export() *ExportStore                     { return NewExportStore(s.qi) }
 
 func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	return s.transactor.WithTx(ctx, fn)

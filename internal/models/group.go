@@ -7,6 +7,12 @@ import (
 	"github.com/kubev2v/migration-planner/pkg/inventory"
 )
 
+// GroupIdentity identifies a group a resource belongs to.
+type GroupIdentity struct {
+	ID   uuid.UUID
+	Name string
+}
+
 type Group struct {
 	ID          uuid.UUID
 	Name        string
