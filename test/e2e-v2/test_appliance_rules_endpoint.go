@@ -143,7 +143,7 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 			ginkgo.DeferCleanup(func() { _, _ = agentSvc.DeleteApplianceRule(*created.Id) })
 
 			// Assert
-			gm.Expect(created.Kind).To(gm.Equal(v2.Custom))
+			gm.Expect(created.Kind).To(gm.Equal(v2.ApplianceRuleKindCustom))
 			gm.Expect(created.Name).To(gm.Equal(req.Name))
 			gm.Expect(created.Vendor).To(gm.Equal("E2E"))
 			gm.Expect(created.Category).To(gm.Equal("e2e"))
@@ -463,7 +463,7 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 			gm.Expect(stored.Name).To(gm.Equal(req.Name))
 			gm.Expect(stored.Vendor).To(gm.Equal(req.Vendor))
 			gm.Expect(stored.Category).To(gm.Equal(req.Category))
-			gm.Expect(stored.Kind).To(gm.Equal(v2.Custom))
+			gm.Expect(stored.Kind).To(gm.Equal(v2.ApplianceRuleKindCustom))
 			gm.Expect(stored.Conditions).To(gm.Equal(req.Conditions))
 		})
 

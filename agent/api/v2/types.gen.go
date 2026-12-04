@@ -29,6 +29,21 @@ const (
 	AgentStatusModeDisconnected AgentStatusMode = "disconnected"
 )
 
+// Defines values for ApplianceConfidence.
+const (
+	ApplianceConfidenceHigh   ApplianceConfidence = "high"
+	ApplianceConfidenceLow    ApplianceConfidence = "low"
+	ApplianceConfidenceMedium ApplianceConfidence = "medium"
+)
+
+// Defines values for ApplianceMigrationReadiness.
+const (
+	ApplianceMigrationReadinessNotSupported      ApplianceMigrationReadiness = "not_supported"
+	ApplianceMigrationReadinessPreparationNeeded ApplianceMigrationReadiness = "preparation_needed"
+	ApplianceMigrationReadinessSupported         ApplianceMigrationReadiness = "supported"
+	ApplianceMigrationReadinessUnknown           ApplianceMigrationReadiness = "unknown"
+)
+
 // Defines values for ApplianceRuleConfidence.
 const (
 	ApplianceRuleConfidenceHigh   ApplianceRuleConfidence = "high"
@@ -38,8 +53,8 @@ const (
 
 // Defines values for ApplianceRuleKind.
 const (
-	Custom  ApplianceRuleKind = "custom"
-	Default ApplianceRuleKind = "default"
+	ApplianceRuleKindCustom  ApplianceRuleKind = "custom"
+	ApplianceRuleKindDefault ApplianceRuleKind = "default"
 )
 
 // Defines values for ApplianceRuleOsvVerdict.
@@ -174,6 +189,28 @@ const (
 	RDMBackingCompatibilityModeVirtual  RDMBackingCompatibilityMode = "virtual"
 )
 
+// Defines values for RuleEvidenceKind.
+const (
+	RuleEvidenceKindCustom  RuleEvidenceKind = "custom"
+	RuleEvidenceKindDefault RuleEvidenceKind = "default"
+)
+
+// Defines values for RuleEvidenceConditionResult.
+const (
+	RuleEvidenceConditionResultDataUnavailable RuleEvidenceConditionResult = "data_unavailable"
+	RuleEvidenceConditionResultDidNotMatch     RuleEvidenceConditionResult = "did_not_match"
+	RuleEvidenceConditionResultMatched         RuleEvidenceConditionResult = "matched"
+	RuleEvidenceConditionResultNotEvaluated    RuleEvidenceConditionResult = "not_evaluated"
+)
+
+// Defines values for RuleEvidenceResult.
+const (
+	RuleEvidenceResultDataUnavailable RuleEvidenceResult = "data_unavailable"
+	RuleEvidenceResultDidNotMatch     RuleEvidenceResult = "did_not_match"
+	RuleEvidenceResultMatched         RuleEvidenceResult = "matched"
+	RuleEvidenceResultSkipped         RuleEvidenceResult = "skipped"
+)
+
 // Defines values for VirtualMachineIssueCategory.
 const (
 	VirtualMachineIssueCategoryAdvisory    VirtualMachineIssueCategory = "Advisory"
@@ -237,42 +274,61 @@ type AgentStatusConsoleConnectionStatus string
 // AgentStatusMode Target mode for the agent
 type AgentStatusMode string
 
-// ApplianceDetectionRequest defines model for ApplianceDetectionRequest.
-type ApplianceDetectionRequest struct {
-	// FilterExpression Filter expression selecting VMs for detection. Required when a request body is provided; omit the body to detect all VMs.
-	FilterExpression string `binding:"required,min=1" json:"filterExpression"`
-}
-
-// ApplianceDetectionResponse defines model for ApplianceDetectionResponse.
-type ApplianceDetectionResponse struct {
-	Detected ApplianceEvidenceListResponse `json:"detected"`
-
-	// UndetectedVmCount Number of VMs for which no rule produced a detection
-	UndetectedVmCount int                      `json:"undetectedVmCount"`
-	UndetectedVms     []VirtualMachineIdentity `json:"undetectedVms"`
-}
+// ApplianceConfidence Detection confidence. The UI renders the percentage value.
+type ApplianceConfidence string
 
 // ApplianceEvidence defines model for ApplianceEvidence.
 type ApplianceEvidence struct {
+	// Category Appliance category
+	Category string `json:"category"`
+
+	// Confidence Detection confidence. The UI renders the percentage value.
+	Confidence ApplianceConfidence `json:"confidence"`
+
+	// MigrationReadiness Migration readiness derived from the rule's OSV verdict: blocked maps to not_supported, conditional to preparation_needed, supported to supported, and unknown to unknown.
+	MigrationReadiness ApplianceMigrationReadiness `json:"migrationReadiness"`
+
 	// Name Appliance product name
 	Name string `json:"name"`
 
-	// RuleConfidence Rule confidence cap: 0 none, 1 low, 2 medium, 3 high.
-	RuleConfidence int `json:"ruleConfidence"`
+	// RuleId ID of the rule that produced the detection, as a decimal string
+	RuleId string `json:"ruleId"`
 
-	// Vendor Appliance vendor; defaults to Unknown when not reported
+	// Vendor Appliance vendor
 	Vendor string `json:"vendor"`
 
-	// Version Appliance product version; defaults to empty when not reported
-	Version string `json:"version"`
-
 	// VmCount Number of VMs running this appliance
-	VmCount int           `json:"vmCount"`
-	Vms     []ApplianceVM `json:"vms"`
+	VmCount int `json:"vmCount"`
+
+	// Vms VMs detected as running this appliance
+	Vms []ApplianceVM `json:"vms"`
 }
 
-// ApplianceEvidenceListResponse defines model for ApplianceEvidenceListResponse.
-type ApplianceEvidenceListResponse = []ApplianceEvidence
+// ApplianceEvidenceListResponse Describe the matched rules with the associated vms
+type ApplianceEvidenceListResponse struct {
+	Appliances []ApplianceEvidence `json:"appliances"`
+
+	// Page Page number of this response
+	Page int `json:"page"`
+
+	// PageCount Number of pages available
+	PageCount int `json:"pageCount"`
+
+	// Total Number of appliances the request selects, across every page
+	Total int `json:"total"`
+}
+
+// ApplianceMatchingRule defines model for ApplianceMatchingRule.
+type ApplianceMatchingRule struct {
+	// Name Rule name
+	Name string `json:"name"`
+
+	// RuleId Rule ID as a decimal string
+	RuleId string `json:"ruleId"`
+}
+
+// ApplianceMigrationReadiness Migration readiness derived from the rule's OSV verdict: blocked maps to not_supported, conditional to preparation_needed, supported to supported, and unknown to unknown.
+type ApplianceMigrationReadiness string
 
 // ApplianceRule defines model for ApplianceRule.
 type ApplianceRule struct {
@@ -364,15 +420,33 @@ type ApplianceRuleRequestConfidence string
 // ApplianceRuleRequestOsvVerdict defines model for ApplianceRuleRequest.OsvVerdict.
 type ApplianceRuleRequestOsvVerdict string
 
-// ApplianceVM defines model for ApplianceVM.
+// ApplianceVM VM considered as an appliance
 type ApplianceVM struct {
-	// ComputedConfidence Detection confidence for this VM: 1 low, 2 medium, 3 high.
-	ComputedConfidence int `json:"computedConfidence"`
+	// Confidence Detection confidence. The UI renders the percentage value.
+	Confidence ApplianceConfidence `json:"confidence"`
+
+	// Groups Groups that contain the VM
+	Groups []ApplianceVMGroup `json:"groups"`
 
 	// Id VM ID
 	Id string `json:"id"`
 
+	// Labels Labels assigned to the VM
+	Labels []string `json:"labels"`
+
+	// MatchingRules Rules that detected this VM as the appliance
+	MatchingRules []ApplianceMatchingRule `json:"matchingRules"`
+
 	// Name VM name
+	Name string `json:"name"`
+}
+
+// ApplianceVMGroup defines model for ApplianceVMGroup.
+type ApplianceVMGroup struct {
+	// Id Group ID
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Group name
 	Name string `json:"name"`
 }
 
@@ -1198,6 +1272,91 @@ type RightsizingClusterUtilization struct {
 	VmCount                  int     `json:"vm_count"`
 }
 
+// RuleEvaluationCounts defines model for RuleEvaluationCounts.
+type RuleEvaluationCounts struct {
+	// MatchingRuleCount Number of rules the VM matched
+	MatchingRuleCount int `json:"matchingRuleCount"`
+
+	// MissingDataRuleCount Number of rules that did not match and had at least one condition that could not be evaluated because the VM was missing its data
+	MissingDataRuleCount int `json:"missingDataRuleCount"`
+
+	// SkippedRuleCount Number of rules that did not run, either because they are inactive or because they were absent from the last detection
+	SkippedRuleCount int `json:"skippedRuleCount"`
+
+	// TotalRuleCount Number of rules considered for the VM, matched, unmatched or skipped
+	TotalRuleCount int `json:"totalRuleCount"`
+
+	// UnmatchedRuleCount Number of rules that were evaluated and did not match
+	UnmatchedRuleCount int `json:"unmatchedRuleCount"`
+}
+
+// RuleEvidence defines model for RuleEvidence.
+type RuleEvidence struct {
+	// Conditions Every condition with its verdict and the VM values it was evaluated against. Absent when the rule was skipped.
+	Conditions *[]RuleEvidenceCondition `json:"conditions,omitempty"`
+
+	// Confidence Detection confidence. The UI renders the percentage value.
+	Confidence *ApplianceConfidence `json:"confidence,omitempty"`
+
+	// Kind Kind of rule, either the built-in set or a user rule. The UI renders default as Built-in.
+	Kind RuleEvidenceKind `json:"kind"`
+
+	// MatchedConditions Number of conditions that matched
+	MatchedConditions *int `json:"matchedConditions,omitempty"`
+
+	// MinMatched Number of conditions that must match before the rule fires
+	MinMatched *int `json:"minMatched,omitempty"`
+
+	// Name Rule name
+	Name string `json:"name"`
+
+	// Result Verdict of a rule for a VM. data_unavailable means the rule did not match and at least one of its conditions could not be evaluated because the VM was missing the data it matches on. skipped means the rule did not run, because it is inactive or it was not part of the last detection.
+	Result RuleEvidenceResult `json:"result"`
+
+	// RuleId Rule ID as a decimal string
+	RuleId string `json:"ruleId"`
+
+	// TotalConditions Number of conditions of the rule
+	TotalConditions *int `json:"totalConditions,omitempty"`
+}
+
+// RuleEvidenceKind Kind of rule, either the built-in set or a user rule. The UI renders default as Built-in.
+type RuleEvidenceKind string
+
+// RuleEvidenceCondition defines model for RuleEvidenceCondition.
+type RuleEvidenceCondition struct {
+	// CollectedValue VM attribute values the condition was evaluated against
+	CollectedValue map[string]interface{} `json:"collectedValue"`
+
+	// Description Expression or predicate the condition evaluated
+	Description string `json:"description"`
+
+	// Name Condition name, for example annotation or guest_id
+	Name string `json:"name"`
+
+	// Result Verdict of one condition
+	Result RuleEvidenceConditionResult `json:"result"`
+}
+
+// RuleEvidenceConditionResult Verdict of one condition
+type RuleEvidenceConditionResult string
+
+// RuleEvidenceListResponse List of appliance detection results for every rule and virtual machines. The list is structured arount the virtual machine: on record per vm
+type RuleEvidenceListResponse struct {
+	// Page Current page number
+	Page int `json:"page"`
+
+	// PageCount Total number of pages
+	PageCount int `json:"pageCount"`
+
+	// Total Total number of VMs matching the filter
+	Total           int                     `json:"total"`
+	VirtualMachines []VMRuleEvidenceSummary `json:"virtualMachines"`
+}
+
+// RuleEvidenceResult Verdict of a rule for a VM. data_unavailable means the rule did not match and at least one of its conditions could not be evaluated because the VM was missing the data it matches on. skipped means the rule did not run, because it is inactive or it was not part of the last detection.
+type RuleEvidenceResult string
+
 // Savings Infrastructure savings comparison
 type Savings struct {
 	// Description Human-readable description of savings source
@@ -1319,6 +1478,15 @@ type VMFilterOptionsResponse struct {
 	OsTools []string `json:"osTools"`
 }
 
+// VMIdentity defines model for VMIdentity.
+type VMIdentity struct {
+	// Id VM ID
+	Id string `json:"id"`
+
+	// Name VM name
+	Name string `json:"name"`
+}
+
 // VMLabelsResponse defines model for VMLabelsResponse.
 type VMLabelsResponse struct {
 	// Counts Number of VMs with each label (same order as labels array)
@@ -1326,6 +1494,25 @@ type VMLabelsResponse struct {
 
 	// Labels Distinct labels currently in use
 	Labels []string `json:"labels"`
+}
+
+// VMRuleEvidenceResponse defines model for VMRuleEvidenceResponse.
+type VMRuleEvidenceResponse struct {
+	RuleEvaluation RuleEvaluationCounts `json:"ruleEvaluation"`
+
+	// Rules Every rule with its verdict and evidence, ordered by rule name
+	Rules          []RuleEvidence `json:"rules"`
+	VirtualMachine VMIdentity     `json:"virtualMachine"`
+}
+
+// VMRuleEvidenceSummary defines model for VMRuleEvidenceSummary.
+type VMRuleEvidenceSummary struct {
+	// Id VM ID
+	Id string `json:"id"`
+
+	// Name VM name
+	Name           string               `json:"name"`
+	RuleEvaluation RuleEvaluationCounts `json:"ruleEvaluation"`
 }
 
 // VMkernelInterface defines model for VMkernelInterface.
@@ -1652,15 +1839,6 @@ type VirtualMachineDisk struct {
 	ThinProvisioned *bool `json:"thinProvisioned,omitempty"`
 }
 
-// VirtualMachineIdentity defines model for VirtualMachineIdentity.
-type VirtualMachineIdentity struct {
-	// Id VM ID
-	Id string `json:"id"`
-
-	// Name VM name
-	Name string `json:"name"`
-}
-
 // VirtualMachineInspectionConcern defines model for VirtualMachineInspectionConcern.
 type VirtualMachineInspectionConcern struct {
 	Category string `json:"category"`
@@ -1767,6 +1945,12 @@ type VmUtilizationDetails struct {
 	VmName              string  `json:"vm_name"`
 }
 
+// ListApplianceRulesParams defines parameters for ListApplianceRules.
+type ListApplianceRulesParams struct {
+	// ByExpression Filter by expression
+	ByExpression *string `form:"byExpression,omitempty" json:"byExpression,omitempty"`
+}
+
 // CompareCollectionsDiffParams defines parameters for CompareCollectionsDiff.
 type CompareCollectionsDiffParams struct {
 	// Page Page number (1-based). Applied independently to onlyInA and onlyInB.
@@ -1778,6 +1962,18 @@ type CompareCollectionsDiffParams struct {
 
 // CompareCollectionsDiffParamsDimension defines parameters for CompareCollectionsDiff.
 type CompareCollectionsDiffParamsDimension string
+
+// ListAppliancesParams defines parameters for ListAppliances.
+type ListAppliancesParams struct {
+	// Page Page number, starting at 1
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize Number of appliances per page
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Sort Sort fields with direction (e.g. "name:asc"). Valid fields are name, vendor, category, migrationReadiness, confidence, vmCount and ruleId. migrationReadiness sorts from the best readiness (supported) to the worst (not_supported), then unknown.
+	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
+}
 
 // ExportCollectionParams defines parameters for ExportCollection.
 type ExportCollectionParams struct {
@@ -1806,6 +2002,21 @@ type ListGroupsParams struct {
 // GetGroupParams defines parameters for GetGroup.
 type GetGroupParams struct {
 	// Sort Sort fields with direction (e.g., "name:asc", "cluster:desc"). Valid fields are name, vCenterState, cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg, guestOs.
+	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Page Page number for pagination
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize Number of items per page
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
+// ListRuleEvidencesParams defines parameters for ListRuleEvidences.
+type ListRuleEvidencesParams struct {
+	// ByExpression Filter over the rule evaluation counts of a VM, for example "matchingRuleCount = 1". Valid fields are totalRuleCount, matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and skippedRuleCount.
+	ByExpression *string `form:"byExpression,omitempty" json:"byExpression,omitempty"`
+
+	// Sort Sort fields with direction (e.g. "name:asc"). Valid fields are name, totalRuleCount, matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and skippedRuleCount.
 	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// Page Page number for pagination
@@ -1857,6 +2068,33 @@ type ListLatestGroupsParams struct {
 // GetLatestGroupParams defines parameters for GetLatestGroup.
 type GetLatestGroupParams struct {
 	// Sort Sort fields with direction (e.g., "name:asc", "cluster:desc"). Valid fields are name, vCenterState, cluster, diskSize, memory, issues, cpuUsage, diskUsage, ramUsage, cpuAvg, memAvg, guestOs.
+	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Page Page number for pagination
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize Number of items per page
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
+// ListGroupAppliancesParams defines parameters for ListGroupAppliances.
+type ListGroupAppliancesParams struct {
+	// Page Page number, starting at 1
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize Number of appliances per page
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Sort Sort fields with direction (e.g. "name:asc"). Valid fields are name, vendor, category, migrationReadiness, confidence, vmCount and ruleId. migrationReadiness sorts from the best readiness (supported) to the worst (not_supported), then unknown.
+	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// ListGroupRuleEvidencesParams defines parameters for ListGroupRuleEvidences.
+type ListGroupRuleEvidencesParams struct {
+	// ByExpression Filter over the rule evaluation counts of a VM, for example "matchingRuleCount = 1". Valid fields are totalRuleCount, matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and skippedRuleCount.
+	ByExpression *string `form:"byExpression,omitempty" json:"byExpression,omitempty"`
+
+	// Sort Sort fields with direction (e.g. "name:asc"). Valid fields are name, totalRuleCount, matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and skippedRuleCount.
 	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// Page Page number for pagination
@@ -1921,9 +2159,6 @@ type UpdateApplianceRuleJSONRequestBody = ApplianceRuleRequest
 
 // CalculateClusterRequirementsJSONRequestBody defines body for CalculateClusterRequirements for application/json ContentType.
 type CalculateClusterRequirementsJSONRequestBody = ClusterRequirementsRequest
-
-// DetectAppliancesJSONRequestBody defines body for DetectAppliances for application/json ContentType.
-type DetectAppliancesJSONRequestBody = ApplianceDetectionRequest
 
 // CalculateMigrationComplexityJSONRequestBody defines body for CalculateMigrationComplexity for application/json ContentType.
 type CalculateMigrationComplexityJSONRequestBody = MigrationComplexityRequest

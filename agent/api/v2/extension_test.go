@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -152,46 +153,65 @@ var _ = Describe("Inventory schema", func() {
 })
 
 var _ = Describe("NewApplianceList", func() {
-	It("should map appliance fields and count its VMs", func() {
+	It("should map a detected appliance with its VMs and matching rules", func() {
 		// Arrange
-		appliances := []models.Appliance{{
+		appliances := []models.DetectedAppliance{{
+			RuleID:     7,
 			Name:       "DataSync",
 			Vendor:     "AWS",
-			Version:    "2.0",
+			Category:   "backup",
 			Confidence: models.ConfidenceHighLevel,
-			VirtualMachines: models.VirtualMachinesIdentites{
-				"vm-1": {Name: "web-server", Confidence: models.ConfidenceHighLevel},
-				"vm-2": {Name: "db-server", Confidence: models.ConfidenceMediumLevel},
-			},
+			OsvVerdict: models.OsvConditional,
+			VirtualMachines: []models.DetectedApplianceVM{{
+				ID:         "vm-1",
+				Name:       "web-server",
+				Confidence: models.ConfidenceMediumLevel,
+				Labels:     []string{"prod"},
+				Groups:     []models.GroupIdentity{{ID: uuid.New(), Name: "web"}},
+				MatchingRules: []models.ApplianceMatchingRule{{
+					RuleID: 7,
+					Name:   "DataSync",
+				}},
+			}},
 		}}
 
 		// Act
-		result := v2.NewApplianceList(appliances)
+		result := v2.NewApplianceList(appliances, 3, 2, 2)
 
 		// Assert
-		Expect(result).To(HaveLen(1))
-		Expect(result[0].Name).To(Equal("DataSync"))
-		Expect(result[0].Vendor).To(Equal("AWS"))
-		Expect(result[0].Version).To(Equal("2.0"))
-		Expect(result[0].RuleConfidence).To(Equal(int(models.ConfidenceHighLevel)))
-		Expect(result[0].VmCount).To(Equal(2))
-		Expect(result[0].Vms).To(ConsistOf(
-			v2.ApplianceVM{Id: "vm-1", Name: "web-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
-			v2.ApplianceVM{Id: "vm-2", Name: "db-server", ComputedConfidence: int(models.ConfidenceMediumLevel)},
-		))
+		Expect(result.Total).To(Equal(3))
+		Expect(result.Page).To(Equal(2))
+		Expect(result.PageCount).To(Equal(2))
+		Expect(result.Appliances).To(HaveLen(1))
+
+		Expect(result.Appliances[0].RuleId).To(Equal("7"))
+		Expect(result.Appliances[0].Name).To(Equal("DataSync"))
+		Expect(result.Appliances[0].Vendor).To(Equal("AWS"))
+		Expect(result.Appliances[0].Category).To(Equal("backup"))
+		Expect(result.Appliances[0].Confidence).To(Equal(v2.ApplianceConfidenceHigh))
+		Expect(result.Appliances[0].MigrationReadiness).To(Equal(v2.ApplianceMigrationReadinessPreparationNeeded))
+		Expect(result.Appliances[0].VmCount).To(Equal(1))
+		Expect(result.Appliances[0].Vms).To(HaveLen(1))
+		Expect(result.Appliances[0].Vms[0].Id).To(Equal("vm-1"))
+		Expect(result.Appliances[0].Vms[0].Confidence).To(Equal(v2.ApplianceConfidenceMedium))
+		Expect(result.Appliances[0].Vms[0].Labels).To(Equal([]string{"prod"}))
+		Expect(result.Appliances[0].Vms[0].Groups).To(HaveLen(1))
+		Expect(result.Appliances[0].Vms[0].Groups[0].Name).To(Equal("web"))
+		Expect(result.Appliances[0].Vms[0].MatchingRules).To(Equal([]v2.ApplianceMatchingRule{{RuleId: "7", Name: "DataSync"}}))
 	})
 
-	It("should return a non-nil empty list", func() {
+	It("should return an empty page instead of a null list", func() {
 		// Act
-		result := v2.NewApplianceList(nil)
+		result := v2.NewApplianceList(nil, 0, 1, 1)
 
 		// Assert
-		Expect(result).ToNot(BeNil())
-		Expect(result).To(BeEmpty())
+		Expect(result.Appliances).ToNot(BeNil())
+		Expect(result.Appliances).To(BeEmpty())
+		Expect(result.Total).To(Equal(0))
 
 		raw, err := json.Marshal(result)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(string(raw)).To(Equal(`[]`))
+		Expect(string(raw)).To(Equal(`{"appliances":[],"page":1,"pageCount":1,"total":0}`))
 	})
 })
 
@@ -329,7 +349,7 @@ var _ = Describe("NewApplianceRuleFromModel", func() {
 		Expect(apiRule.Name).To(Equal("oracle-oda"))
 		Expect(apiRule.Vendor).To(Equal("Oracle"))
 		Expect(apiRule.Category).To(Equal("Database"))
-		Expect(apiRule.Kind).To(Equal(v2.Custom))
+		Expect(apiRule.Kind).To(Equal(v2.ApplianceRuleKindCustom))
 		Expect(apiRule.OsvVerdict).To(Equal(v2.ApplianceRuleOsvVerdictConditional))
 		Expect(apiRule.Confidence).To(Equal(v2.ApplianceRuleConfidenceMedium))
 		Expect(apiRule.MinMatched).To(Equal(json.Number("2")))
@@ -453,8 +473,8 @@ var _ = DescribeTable("NewApplianceRuleFromModel kind",
 		Expect(err).NotTo(HaveOccurred())
 		Expect(apiRule.Kind).To(Equal(want))
 	},
-	Entry("default", models.DefaultRule, v2.Default),
-	Entry("custom", models.CustomRule, v2.Custom),
+	Entry("default", models.DefaultRule, v2.ApplianceRuleKindDefault),
+	Entry("custom", models.CustomRule, v2.ApplianceRuleKindCustom),
 )
 
 var _ = Describe("NewRuleFromRequest", func() {

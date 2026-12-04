@@ -32,7 +32,7 @@ var _ = Describe("RuleImporter", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("decoding appliance rules"))
 				Expect(rules).To(BeEmpty())
-				Expect(report).To(Equal(models.ApplianceRulesImportReport{}))
+				Expect(report).To(Equal(services.ApplianceRulesImportReport{}))
 			})
 
 			// Given a payload that is a JSON object instead of a list
@@ -46,7 +46,7 @@ var _ = Describe("RuleImporter", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("decoding appliance rules"))
 				Expect(rules).To(BeEmpty())
-				Expect(report).To(Equal(models.ApplianceRulesImportReport{}))
+				Expect(report).To(Equal(services.ApplianceRulesImportReport{}))
 			})
 
 			// Given an empty JSON document
@@ -59,7 +59,7 @@ var _ = Describe("RuleImporter", func() {
 				// Assert
 				Expect(err).NotTo(HaveOccurred())
 				Expect(rules).To(BeEmpty())
-				Expect(report).To(Equal(models.ApplianceRulesImportReport{}))
+				Expect(report).To(Equal(services.ApplianceRulesImportReport{}))
 			})
 
 			// Given a rule list followed by another JSON value
@@ -74,7 +74,7 @@ var _ = Describe("RuleImporter", func() {
 					Expect(err).To(HaveOccurred())
 					Expect(err.Error()).To(ContainSubstring("after the rule list"))
 					Expect(rules).To(BeEmpty())
-					Expect(report).To(Equal(models.ApplianceRulesImportReport{}))
+					Expect(report).To(Equal(services.ApplianceRulesImportReport{}))
 				},
 				Entry("another list", `[{"name": "alpha"}] [{"name": "beta"}]`),
 				Entry("trailing garbage", `[{"name": "alpha"}] }`),
@@ -560,7 +560,7 @@ var _ = Describe("RuleImporter", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("duplicate object member name"))
 				Expect(rules).To(BeEmpty())
-				Expect(report).To(Equal(models.ApplianceRulesImportReport{}))
+				Expect(report).To(Equal(services.ApplianceRulesImportReport{}))
 			})
 
 			// Given a definition that carries a kind and an unknown property
@@ -752,16 +752,16 @@ func importerDiskGeometry(disks []any, mode string, toleranceMib int) map[string
 	}
 }
 
-func readImporterRules(defs ...map[string]any) ([]models.Rule, models.ApplianceRulesImportReport, error) {
+func readImporterRules(defs ...map[string]any) ([]models.Rule, services.ApplianceRulesImportReport, error) {
 	payload, err := json.Marshal(defs)
 	if err != nil {
-		return nil, models.ApplianceRulesImportReport{}, err
+		return nil, services.ApplianceRulesImportReport{}, err
 	}
 
 	return readImporterDocument(string(payload))
 }
 
-func readImporterDocument(document string) ([]models.Rule, models.ApplianceRulesImportReport, error) {
+func readImporterDocument(document string) ([]models.Rule, services.ApplianceRulesImportReport, error) {
 	importer := &services.RuleImporter{}
 
 	return importer.Read(context.Background(), strings.NewReader(document))

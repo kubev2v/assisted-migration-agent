@@ -73,132 +73,31 @@ var listRulesStm = sq.Select(
 	LeftJoin("disk_geometry_condition d ON d.rule_condition_id = c.id").
 	OrderBy("r.name", "r.id", "c.tier", "c.name", "c.id")
 
-type ApplianceStore struct {
+// ApplianceRulesStore owns the detection rules, which live in the main database.
+// Rule conditions are persisted by name, so reads take the map that turns those
+// names back into predicates.
+type ApplianceRulesStore struct {
 	db QueryInterceptor
 }
 
-func NewApplianceStore(db QueryInterceptor) *ApplianceStore {
-	return &ApplianceStore{db: db}
-}
-
-// List returns appliances grouped by product name, sorted alphabetically.
-func (s *ApplianceStore) List(ctx context.Context, filter sq.Sqlizer) ([]models.Appliance, error) {
-	selectQuery := sq.Select(
-		`p.name`,
-		`p.vendor`,
-		`p.version`,
-		`p.full_version`,
-		`p.vendor_url`,
-		`p.product_url`,
-		`p.app_url`,
-		`p.vm_id`,
-		`v."VM"`,
-	).From("vm_vapp_products p").
-		LeftJoin(`vinfo v ON v."VM ID" = p.vm_id`).
-		Where(sq.And{sq.NotEq{"p.name": nil}, sq.NotEq{"p.name": ""}})
-
-	if filter != nil {
-		selectQuery = selectQuery.Where(filter)
-	}
-
-	selectQuery = selectQuery.OrderBy("p.name", "p.vm_id", "p.key")
-
-	query, args, err := selectQuery.ToSql()
-	if err != nil {
-		return nil, fmt.Errorf("building list query: %w", err)
-	}
-
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var results []models.Appliance
-	var current *models.Appliance
-
-	for rows.Next() {
-		var (
-			vmID, name                                                          string
-			vendor, version, fullVersion, vendorUrl, productUrl, appUrl, vmName sql.NullString
-		)
-
-		if err := rows.Scan(
-			&name,
-			&vendor,
-			&version,
-			&fullVersion,
-			&vendorUrl,
-			&productUrl,
-			&appUrl,
-			&vmID,
-			&vmName,
-		); err != nil {
-			return nil, err
-		}
-
-		if current == nil || current.Name != name {
-			if current != nil {
-				results = append(results, *current)
-			}
-
-			current = &models.Appliance{
-				Name:            name,
-				Vendor:          "Unknown",
-				Confidence:      models.ConfidenceHighLevel,
-				VirtualMachines: models.VirtualMachinesIdentites{},
-			}
-
-			if vendor.Valid && vendor.String != "" {
-				current.Vendor = vendor.String
-			}
-			if version.Valid {
-				current.Version = version.String
-			}
-			if fullVersion.Valid {
-				current.FullVersion = fullVersion.String
-			}
-			if vendorUrl.Valid {
-				current.VendorUrl = vendorUrl.String
-			}
-			if productUrl.Valid {
-				current.ProductUrl = productUrl.String
-			}
-			if appUrl.Valid {
-				current.ApplicationUrl = appUrl.String
-			}
-		}
-
-		n := ""
-		if vmName.Valid {
-			n = vmName.String
-		}
-		current.VirtualMachines[vmID] = models.ApplianceVM{
-			Name:       n,
-			Confidence: models.ConfidenceHighLevel,
-		}
-	}
-
-	if current != nil {
-		results = append(results, *current)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return results, nil
+func NewApplianceRulesStore(db QueryInterceptor) *ApplianceRulesStore {
+	return &ApplianceRulesStore{db: db}
 }
 
 // ListRules returns the appliance detection rules with their conditions.
 // Function conditions are persisted by name, so the caller supplies the map
 // that turns those names back into predicates.
-func (s *ApplianceStore) ListRules(ctx context.Context, conditionFuncs models.ConditionFuncs) ([]models.Rule, error) {
-	return s.readRules(ctx, conditionFuncs, listRulesStm)
+func (s *ApplianceRulesStore) ListRules(ctx context.Context, conditionFuncs models.ConditionFuncs, filter sq.Sqlizer) ([]models.Rule, error) {
+	q := listRulesStm
+	if filter != nil {
+		q = q.Where(filter)
+	}
+
+	return s.readRules(ctx, conditionFuncs, q)
 }
 
 // GetRule returns the rule with the given id.
-func (s *ApplianceStore) GetRule(ctx context.Context, conditionFuncs models.ConditionFuncs, id int64) (models.Rule, error) {
+func (s *ApplianceRulesStore) GetRule(ctx context.Context, conditionFuncs models.ConditionFuncs, id int64) (models.Rule, error) {
 	rules, err := s.readRules(ctx, conditionFuncs, listRulesStm.Where(sq.Eq{"r.id": id}))
 	if err != nil {
 		return models.Rule{}, err
@@ -213,7 +112,7 @@ func (s *ApplianceStore) GetRule(ctx context.Context, conditionFuncs models.Cond
 
 // CreateRule inserts a rule and its conditions, and returns it with the
 // generated id. The caller owns the transaction.
-func (s *ApplianceStore) CreateRule(ctx context.Context, rule models.Rule) (models.Rule, error) {
+func (s *ApplianceRulesStore) CreateRule(ctx context.Context, rule models.Rule) (models.Rule, error) {
 	query, args, err := sq.Insert(rulesTable).
 		Columns(
 			ruleColName,
@@ -261,7 +160,7 @@ func (s *ApplianceStore) CreateRule(ctx context.Context, rule models.Rule) (mode
 
 // UpdateRule replaces the rule fields and its whole condition set. The rule
 // kind is fixed at creation. The caller owns the transaction.
-func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error {
+func (s *ApplianceRulesStore) UpdateRule(ctx context.Context, rule models.Rule) error {
 	// Conditions and their payloads are removed before the rule row is updated
 	// because DuckDB refuses to update a row that is still referenced by a
 	// foreign key.
@@ -303,7 +202,7 @@ func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error
 	return s.insertConditions(ctx, rule.ID, rule.Conditions)
 }
 
-func (s *ApplianceStore) DeleteRules(ctx context.Context, filter sq.Sqlizer) error {
+func (s *ApplianceRulesStore) DeleteRules(ctx context.Context, filter sq.Sqlizer) error {
 	idQuery := sq.Select(ruleColID).From(rulesTable)
 	if filter != nil {
 		idQuery = idQuery.Where(filter)
@@ -388,7 +287,7 @@ func (s *ApplianceStore) DeleteRules(ctx context.Context, filter sq.Sqlizer) err
 
 // DeleteRule removes a rule and its conditions. It is idempotent: deleting a
 // rule that does not exist is not an error. The caller owns the transaction.
-func (s *ApplianceStore) DeleteRule(ctx context.Context, id int64) error {
+func (s *ApplianceRulesStore) DeleteRule(ctx context.Context, id int64) error {
 	if err := s.deleteConditions(ctx, id); err != nil {
 		return err
 	}
@@ -409,7 +308,7 @@ func (s *ApplianceStore) DeleteRule(ctx context.Context, id int64) error {
 // conditions also write their arguments to the table that owns them; the
 // condition row id is the foreign key, so the payload row can only exist for a
 // condition that exists.
-func (s *ApplianceStore) insertConditions(ctx context.Context, ruleID int64, conditions []any) error {
+func (s *ApplianceRulesStore) insertConditions(ctx context.Context, ruleID int64, conditions []any) error {
 	for _, condition := range conditions {
 		switch c := condition.(type) {
 		case models.ExpressionCondition:
@@ -468,7 +367,7 @@ func (s *ApplianceStore) insertConditions(ctx context.Context, ruleID int64, con
 // deleteConditions removes the payload rows of a rule before the conditions
 // they belong to. DuckDB has no ON DELETE CASCADE and refuses to touch a row
 // that is still referenced by a foreign key.
-func (s *ApplianceStore) deleteConditions(ctx context.Context, ruleID int64) error {
+func (s *ApplianceRulesStore) deleteConditions(ctx context.Context, ruleID int64) error {
 	conditionIDs, conditionArgs, err := sq.Select(conditionColID).
 		From(ruleConditionsTable).
 		Where(sq.Eq{conditionColRuleID: ruleID}).
@@ -501,7 +400,7 @@ func (s *ApplianceStore) deleteConditions(ctx context.Context, ruleID int64) err
 }
 
 // readRules scans one row per condition of the given rules query.
-func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.ConditionFuncs, query sq.SelectBuilder) ([]models.Rule, error) {
+func (s *ApplianceRulesStore) readRules(ctx context.Context, conditionFuncs models.ConditionFuncs, query sq.SelectBuilder) ([]models.Rule, error) {
 	stmt, args, err := query.ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("building rules query: %w", err)
@@ -603,9 +502,9 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 			return nil, fmt.Errorf("rule %q condition %q: condition function %q is not registered", ruleName, conditionName, funcName.String)
 		}
 
-		fn, ok := implementation.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error))
+		fn, ok := implementation.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error))
 		if !ok {
-			return nil, fmt.Errorf("rule %q condition %q: condition function %q is %T, expected func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error)", ruleName, conditionName, funcName.String, implementation)
+			return nil, fmt.Errorf("rule %q condition %q: condition function %q is %T, expected func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error)", ruleName, conditionName, funcName.String, implementation)
 		}
 
 		rule.Conditions = append(rule.Conditions, models.FuncCondition[models.DiskGeometry]{

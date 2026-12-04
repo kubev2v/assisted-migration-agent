@@ -13,10 +13,12 @@ func ParseExpression(src []byte) (Expression, error) {
 	return parse(src)
 }
 
-// Eval evaluates a parsed expression against model.
-// Variables in the expression are field names in model.
-func Eval(e Expression, model any) (bool, error) {
-	v, err := eval(e, model)
+// Evaluate evaluates a parsed expression against model.
+// Variables in the expression are field names in model. diagFn, when it is not
+// nil, is called with every attribute the evaluation looks up, which is how a
+// caller collects the values an expression was decided on.
+func Evaluate(e Expression, model any, diagFn func(name string, val any)) (bool, error) {
+	v, err := eval(e, model, diagFn)
 	if err != nil {
 		return false, err
 	}
@@ -27,12 +29,95 @@ func Eval(e Expression, model any) (bool, error) {
 	return b, nil
 }
 
-func eval(e Expression, model any) (any, error) {
+func eval(e Expression, model any, diagFn func(name string, val any)) (any, error) {
 	switch e := e.(type) {
 	case *binaryExpression:
-		return evalBinary(e, model)
+		switch e.Op {
+		case and, or:
+			left, err := evalBool(e.Left, model, diagFn)
+			if err != nil {
+				return nil, err
+			}
+			if e.Op == and && !left {
+				return false, nil
+			}
+			if e.Op == or && left {
+				return true, nil
+			}
+
+			return evalBool(e.Right, model, diagFn)
+		}
+
+		left, err := eval(e.Left, model, diagFn)
+		if err != nil {
+			return nil, err
+		}
+
+		right, err := eval(e.Right, model, diagFn)
+		if err != nil {
+			return nil, err
+		}
+
+		switch e.Op {
+		case equal:
+			cmp, ok := compare(left, right)
+			if !ok {
+				return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
+			}
+			return cmp == 0, nil
+		case notEqual:
+			cmp, ok := compare(left, right)
+			if !ok {
+				return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
+			}
+			return cmp != 0, nil
+		case greater:
+			cmp, ok := compare(left, right)
+			if !ok {
+				return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
+			}
+			return cmp > 0, nil
+		case gte:
+			cmp, ok := compare(left, right)
+			if !ok {
+				return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
+			}
+			return cmp >= 0, nil
+		case less:
+			cmp, ok := compare(left, right)
+			if !ok {
+				return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
+			}
+			return cmp < 0, nil
+		case lte:
+			cmp, ok := compare(left, right)
+			if !ok {
+				return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
+			}
+			return cmp <= 0, nil
+		case like, notLike:
+			re, ok := right.(*regexp.Regexp)
+			if !ok {
+				return nil, fmt.Errorf("pattern for %s must be a regex", e.Op)
+			}
+			field, ok := left.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s is %T, not a string", e.Left.String(), left)
+			}
+			return re.MatchString(field) != (e.Op == notLike), nil
+		}
+		return nil, fmt.Errorf("unsupported operator %s", e.Op)
 	case *varExpression:
-		return lookup(model, e.Name)
+		val, err := lookup(model, e.Name)
+		if err != nil {
+			return val, err
+		}
+
+		if diagFn != nil {
+			diagFn(e.Name, val)
+		}
+
+		return val, err
 	case *stringExpression:
 		return e.Value, nil
 	case *booleanExpression:
@@ -42,7 +127,7 @@ func eval(e Expression, model any) (any, error) {
 	case *regexExpression:
 		return regexp.Compile(e.Pattern)
 	case *inExpression:
-		left, err := eval(e.Left, model)
+		left, err := eval(e.Left, model, diagFn)
 		if err != nil {
 			return nil, err
 		}
@@ -59,7 +144,7 @@ func eval(e Expression, model any) (any, error) {
 		}
 		return found != e.Negated, nil
 	case *containsExpression:
-		left, err := eval(e.Left, model)
+		left, err := eval(e.Left, model, diagFn)
 		if err != nil {
 			return nil, err
 		}
@@ -72,84 +157,8 @@ func eval(e Expression, model any) (any, error) {
 	return nil, fmt.Errorf("unsupported expression %T", e)
 }
 
-func evalBinary(e *binaryExpression, model any) (any, error) {
-	switch e.Op {
-	case and, or:
-		left, err := evalBool(e.Left, model)
-		if err != nil {
-			return nil, err
-		}
-		if e.Op == and && !left {
-			return false, nil
-		}
-		if e.Op == or && left {
-			return true, nil
-		}
-		return evalBool(e.Right, model)
-	}
-
-	left, err := eval(e.Left, model)
-	if err != nil {
-		return nil, err
-	}
-	right, err := eval(e.Right, model)
-	if err != nil {
-		return nil, err
-	}
-
-	switch e.Op {
-	case equal:
-		cmp, ok := compare(left, right)
-		if !ok {
-			return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
-		}
-		return cmp == 0, nil
-	case notEqual:
-		cmp, ok := compare(left, right)
-		if !ok {
-			return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
-		}
-		return cmp != 0, nil
-	case greater:
-		cmp, ok := compare(left, right)
-		if !ok {
-			return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
-		}
-		return cmp > 0, nil
-	case gte:
-		cmp, ok := compare(left, right)
-		if !ok {
-			return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
-		}
-		return cmp >= 0, nil
-	case less:
-		cmp, ok := compare(left, right)
-		if !ok {
-			return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
-		}
-		return cmp < 0, nil
-	case lte:
-		cmp, ok := compare(left, right)
-		if !ok {
-			return false, fmt.Errorf("%s: cannot compare %T and %T", e.String(), left, right)
-		}
-		return cmp <= 0, nil
-	case like, notLike:
-		re, ok := right.(*regexp.Regexp)
-		if !ok {
-			return nil, fmt.Errorf("pattern for %s must be a regex", e.Op)
-		}
-		field, ok := left.(string)
-		if !ok {
-			return nil, fmt.Errorf("%s is %T, not a string", e.Left.String(), left)
-		}
-		return re.MatchString(field) != (e.Op == notLike), nil
-	}
-	return nil, fmt.Errorf("unsupported operator %s", e.Op)
-}
-
-func evalBool(e Expression, model any) (bool, error) {
-	v, err := eval(e, model)
+func evalBool(e Expression, model any, diagFn func(name string, val any)) (bool, error) {
+	v, err := eval(e, model, diagFn)
 	if err != nil {
 		return false, err
 	}

@@ -519,11 +519,15 @@ var _ = Describe("GroupService", func() {
 			Expect(database.Migrate(ctx, test.InsertVMs)).To(Succeed())
 
 			_, err := st.Querier().ExecContext(ctx, `
-				INSERT INTO vm_vapp_products (vm_id, key, name, vendor, version)
+				INSERT INTO appliance_rule_results (
+					vm_id, vm_name, rule_id, rule_name, rule_vendor, rule_category, rule_kind,
+					rule_min_matched, rule_confidence, rule_osv_verdict, result,
+					computed_confidence, matched_conditions, total_conditions
+				)
 				VALUES
-					('vm-001', 1, 'DataSync', 'AWS', '2.0'),
-					('vm-002', 1, 'DataSync', 'AWS', '2.0'),
-					('vm-005', 1, 'BIG-IP', 'F5', '17.1')
+					('vm-001', 'web-server-1', 1, 'DataSync', 'AWS', 'backup', 1, 1, 3, 1, 1, 3, 1, 1),
+					('vm-002', 'web-server-2', 1, 'DataSync', 'AWS', 'backup', 1, 1, 3, 1, 1, 3, 1, 1),
+					('vm-005', 'app-server-1', 2, 'BIG-IP', 'F5', 'load_balancer', 1, 1, 3, 1, 1, 3, 1, 1)
 			`)
 			Expect(err).NotTo(HaveOccurred())
 		})
@@ -536,20 +540,18 @@ var _ = Describe("GroupService", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			appliances, err := srv.ListAppliances(ctx, created.ID)
+			appliances, _, err := srv.ListAppliances(ctx, created.ID, services.ApplianceListParams{})
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
 			Expect(appliances).To(HaveLen(1))
 			Expect(appliances[0].Name).To(Equal("DataSync"))
-			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-001", models.ApplianceVM{
-				Name:       "web-server-1",
-				Confidence: models.ConfidenceHighLevel,
-			}))
-			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-002", models.ApplianceVM{
-				Name:       "web-server-2",
-				Confidence: models.ConfidenceHighLevel,
-			}))
+			Expect(appliances[0].VirtualMachines).To(HaveLen(2))
+			Expect(appliances[0].VirtualMachines[0].ID).To(Equal("vm-001"))
+			Expect(appliances[0].VirtualMachines[0].Name).To(Equal("web-server-1"))
+			Expect(appliances[0].VirtualMachines[0].Confidence).To(Equal(models.ConfidenceHighLevel))
+			Expect(appliances[0].VirtualMachines[1].ID).To(Equal("vm-002"))
+			Expect(appliances[0].VirtualMachines[1].Name).To(Equal("web-server-2"))
 		})
 
 		It("should return appliance metadata and the matching VM", func() {
@@ -560,19 +562,19 @@ var _ = Describe("GroupService", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			appliances, err := srv.ListAppliances(ctx, created.ID)
+			appliances, _, err := srv.ListAppliances(ctx, created.ID, services.ApplianceListParams{})
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
 			Expect(appliances).To(HaveLen(1))
 			Expect(appliances[0].Name).To(Equal("BIG-IP"))
 			Expect(appliances[0].Vendor).To(Equal("F5"))
-			Expect(appliances[0].Version).To(Equal("17.1"))
+			Expect(appliances[0].Category).To(Equal("load_balancer"))
+			Expect(appliances[0].RuleID).To(Equal(int64(2)))
 			Expect(appliances[0].Confidence).To(Equal(models.ConfidenceHighLevel))
-			Expect(appliances[0].VirtualMachines).To(HaveKeyWithValue("vm-005", models.ApplianceVM{
-				Name:       "app-server-1",
-				Confidence: models.ConfidenceHighLevel,
-			}))
+			Expect(appliances[0].VirtualMachines).To(HaveLen(1))
+			Expect(appliances[0].VirtualMachines[0].ID).To(Equal("vm-005"))
+			Expect(appliances[0].VirtualMachines[0].Name).To(Equal("app-server-1"))
 		})
 
 		It("should return all appliances across the group's VMs", func() {
@@ -583,13 +585,34 @@ var _ = Describe("GroupService", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			appliances, err := srv.ListAppliances(ctx, created.ID)
+			appliances, _, err := srv.ListAppliances(ctx, created.ID, services.ApplianceListParams{})
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
 			Expect(appliances).To(HaveLen(2))
 			Expect(appliances[0].Name).To(Equal("BIG-IP"))
 			Expect(appliances[1].Name).To(Equal("DataSync"))
+		})
+
+		It("should sort the group's appliances and report the total", func() {
+			// Arrange
+			created, err := srv.Create(ctx, models.Group{
+				Name: "sorted-appliances", Filter: "memory > 0",
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			// Act: the appliance with more VMs first
+			appliances, total, err := srv.ListAppliances(ctx, created.ID, services.ApplianceListParams{
+				Sort: []services.SortField{{Field: "vmCount", Desc: true}},
+			})
+
+			// Assert
+			Expect(err).NotTo(HaveOccurred())
+			Expect(total).To(Equal(2))
+			Expect(appliances).To(HaveLen(2))
+			Expect(appliances[0].Name).To(Equal("DataSync"))
+			Expect(appliances[0].VirtualMachines).To(HaveLen(2))
+			Expect(appliances[1].Name).To(Equal("BIG-IP"))
 		})
 
 		It("should return empty list when the group matches no VMs", func() {
@@ -600,7 +623,7 @@ var _ = Describe("GroupService", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			appliances, err := srv.ListAppliances(ctx, created.ID)
+			appliances, _, err := srv.ListAppliances(ctx, created.ID, services.ApplianceListParams{})
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -615,7 +638,7 @@ var _ = Describe("GroupService", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Act
-			appliances, err := srv.ListAppliances(ctx, created.ID)
+			appliances, _, err := srv.ListAppliances(ctx, created.ID, services.ApplianceListParams{})
 
 			// Assert
 			Expect(err).NotTo(HaveOccurred())
@@ -624,7 +647,7 @@ var _ = Describe("GroupService", func() {
 
 		It("should return not found for non-existent group", func() {
 			// Act
-			appliances, err := srv.ListAppliances(ctx, uuid.New())
+			appliances, _, err := srv.ListAppliances(ctx, uuid.New(), services.ApplianceListParams{})
 
 			// Assert
 			Expect(err).To(HaveOccurred())

@@ -264,16 +264,16 @@ func initShared(cfg *config.Configuration) (*console.Client, *crypto.KeyManager,
 
 // importApplianceRules opens the configured rules file and hands its content to
 // the appliance rules service. The service owns parsing and applying the rules.
-func importApplianceRules(ctx context.Context, path string, manager *service.ServiceManager) (models.ApplianceRulesImportReport, error) {
+func importApplianceRules(ctx context.Context, path string, manager *service.ServiceManager) (service.ApplianceRulesImportReport, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return models.ApplianceRulesImportReport{}, err
+		return service.ApplianceRulesImportReport{}, err
 	}
 	defer func() { _ = file.Close() }()
 
 	rulesSvc, err := manager.ApplianceRulesService()
 	if err != nil {
-		return models.ApplianceRulesImportReport{}, err
+		return service.ApplianceRulesImportReport{}, err
 	}
 
 	return rulesSvc.Import(ctx, file)
