@@ -782,53 +782,6 @@ func (a *AgentSvc) ListAppliances(collectionID string) (v2.ApplianceEvidenceList
 	return result, nil
 }
 
-// DetectAppliances starts appliance detection for a collection. A nil request
-// omits the body, which means detect all VMs.
-func (a *AgentSvc) DetectAppliances(collectionID string, req *v2.ApplianceDetectionRequest) (*v2.ApplianceDetectionResponse, error) {
-	path := fmt.Sprintf("/api/v2/collections/%s/appliances", url.PathEscape(collectionID))
-
-	var (
-		resp *http.Response
-		err  error
-	)
-	if req == nil {
-		resp, err = a.doRaw(http.MethodPost, path, nil)
-	} else {
-		resp, err = a.doJSON(http.MethodPost, path, req)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("unexpected status code: %d, body: %s", resp.StatusCode, string(bodyBytes))
-	}
-
-	var result v2.ApplianceDetectionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decoding response: %w", err)
-	}
-	return &result, nil
-}
-
-func (a *AgentSvc) DetectAppliancesRaw(collectionID string, body []byte) (int, string, error) {
-	path := fmt.Sprintf("/api/v2/collections/%s/appliances", url.PathEscape(collectionID))
-	resp, err := a.doRaw(http.MethodPost, path, body)
-	if err != nil {
-		return 0, "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return resp.StatusCode, "", fmt.Errorf("reading response: %w", err)
-	}
-
-	return resp.StatusCode, string(bodyBytes), nil
-}
-
 // --- Group Appliances (latest-collection shortcut) ---
 
 func (a *AgentSvc) ListGroupAppliances(groupID string) (v2.ApplianceEvidenceListResponse, error) {

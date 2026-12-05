@@ -921,35 +921,6 @@ paths:
           description: Collection not found
         '500':
           description: Internal server error
-    post:
-      tags: [Appliances]
-      summary: Start appliances detection
-      operationId: detectAppliances
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Collection ID
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ApplianceDetectionRequest'
-      responses:
-        '200':
-          description: Appliance detection result
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApplianceDetectionResponse'
-        '400':
-          description: Rules are missing
-        '404':
-          description: Collection not found
-        '500':
-          description: Internal server error
 
   # ── Appliance rules ───────────────────────────────────────────────────
   /appliances/rules:
@@ -957,6 +928,12 @@ paths:
       tags: [Appliances]
       summary: List appliance rules
       operationId: listApplianceRules
+      parameters:
+        - name: byExpression
+          in: query
+          description: Filter by expression
+          schema:
+            type: string
       responses:
         '200':
           description: Return appliance rules

@@ -437,6 +437,17 @@ var InventoryMapper filter.MapFunc = func(name string) (string, filter.FieldType
 	}
 }
 
+// RuleMapper maps the rule filter fields. The name stays qualified because the
+// rules query joins rule_conditions, which carries a name column of its own.
+var RuleMapper filter.MapFunc = func(name string) (string, filter.FieldType, error) {
+	switch strings.ToLower(name) {
+	case "name":
+		return "r.name", filter.StringField, nil
+	default:
+		return "", 0, fmt.Errorf("unknown rule filter field: %s", name)
+	}
+}
+
 // ParseWithDefaultMap parses a filter expression using the DefaultMapper (VM fields).
 // This is a convenience wrapper around filter.Parse() for VM filtering operations.
 func ParseWithDefaultMap(src []byte) (sq.Sqlizer, error) {
@@ -476,4 +487,8 @@ func ParseWithApplianceMap(src []byte) (sq.Sqlizer, error) {
 
 func ParseWithInventoryMap(src []byte) (sq.Sqlizer, error) {
 	return filter.Parse(src, InventoryMapper)
+}
+
+func ParseWithRuleMap(src []byte) (sq.Sqlizer, error) {
+	return filter.Parse(src, RuleMapper)
 }

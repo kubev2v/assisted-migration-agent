@@ -1,10 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -44,7 +47,45 @@ const (
 	// diskGeometryFuncPrefix prefixes every disk geometry predicate name, so a
 	// persisted func_name can be checked against the payload mode.
 	diskGeometryFuncPrefix = "disk_geometry_"
+
+	applianceResultsTable = "appliance_results"
+
+	resultsColVMID                 = "vm_id"
+	resultsColVMName               = "vm_name"
+	resultsColRuleID               = "rule_id"
+	resultsColRuleName             = "rule_name"
+	resultsColRuleVendor           = "rule_vendor"
+	resultsColRuleCategory         = "rule_category"
+	resultsColRuleConfidence       = "rule_confidence"
+	resultsColRuleOsvVerdict       = "rule_osv_verdict"
+	resultsColConditionName        = "condition_name"
+	resultsColConditionDescription = "condition_description"
+	resultsColConditionResult      = "condition_result"
+	resultsColVMValue              = "vm_value"
+	resultsColComputedConfidence   = "computed_confidence"
+	resultsColResult               = "result"
+
+	// One statement binds 14 columns, so rows per statement stay bounded.
+	resultsInsertChunk = 500
 )
+
+// applianceResultRow is one (vm, rule, condition) row prepared for insertion.
+type applianceResultRow struct {
+	VMID                 string
+	VMName               string
+	RuleID               int64
+	RuleName             string
+	RuleVendor           string
+	RuleCategory         string
+	RuleConfidence       int
+	RuleOsvVerdict       int
+	ConditionName        string
+	ConditionDescription string
+	ConditionStatus      int
+	VMValue              string
+	ComputedConfidence   int
+	Status               int
+}
 
 // listRulesStm reads one row per condition. Expression conditions carry the
 // expression and no payload. Function conditions carry a func_name and their
@@ -193,8 +234,13 @@ func (s *ApplianceStore) List(ctx context.Context, filter sq.Sqlizer) ([]models.
 // ListRules returns the appliance detection rules with their conditions.
 // Function conditions are persisted by name, so the caller supplies the map
 // that turns those names back into predicates.
-func (s *ApplianceStore) ListRules(ctx context.Context, conditionFuncs models.ConditionFuncs) ([]models.Rule, error) {
-	return s.readRules(ctx, conditionFuncs, listRulesStm)
+func (s *ApplianceStore) ListRules(ctx context.Context, conditionFuncs models.ConditionFuncs, filter sq.Sqlizer) ([]models.Rule, error) {
+	q := listRulesStm
+	if filter != nil {
+		q = q.Where(filter)
+	}
+
+	return s.readRules(ctx, conditionFuncs, q)
 }
 
 // GetRule returns the rule with the given id.
@@ -405,6 +451,232 @@ func (s *ApplianceStore) DeleteRule(ctx context.Context, id int64) error {
 	return nil
 }
 
+// InsertResults writes one row per detected condition. A result without
+// conditions writes nothing.
+//
+// The method is not atomic on its own and does not clear the table: the unique
+// key rejects a second copy of the same (vm, rule, condition) row, so callers
+// call ClearResults first and run both in one transaction.
+//
+// Results live in the collection database while rules live in the main one, so
+// rule_id is a snapshot reference with no foreign key behind it.
+func (s *ApplianceStore) InsertResults(ctx context.Context, results []models.DetectionResult) error {
+	rows := make([]applianceResultRow, 0, len(results))
+
+	for _, result := range results {
+		for _, condition := range result.Conditions {
+			vmValue, err := json.Marshal(condition.VMValue)
+			if err != nil {
+				return fmt.Errorf("marshaling vm value for vm %s rule %d condition %s: %w", result.VirtualMachineID, result.RuleID, condition.Name, err)
+			}
+
+			rows = append(rows, applianceResultRow{
+				VMID:                 result.VirtualMachineID,
+				VMName:               result.VirtualMachineName,
+				RuleID:               result.RuleID,
+				RuleName:             result.RuleName,
+				RuleVendor:           result.RuleVendor,
+				RuleCategory:         result.RuleCategory,
+				RuleConfidence:       int(result.RuleConfidence),
+				RuleOsvVerdict:       int(result.RuleOsvVerdict),
+				ConditionName:        condition.Name,
+				ConditionDescription: condition.Description,
+				ConditionStatus:      int(condition.Status),
+				VMValue:              string(vmValue),
+				ComputedConfidence:   int(result.Confidence),
+				Status:               int(result.Status),
+			})
+		}
+	}
+
+	if len(rows) == 0 {
+		return nil
+	}
+
+	// Rows are written sorted by vm_id so the zonemaps prune vm-scoped reads.
+	slices.SortFunc(rows, func(a, b applianceResultRow) int {
+		if byVM := strings.Compare(a.VMID, b.VMID); byVM != 0 {
+			return byVM
+		}
+
+		if byRule := cmp.Compare(a.RuleID, b.RuleID); byRule != 0 {
+			return byRule
+		}
+
+		return strings.Compare(a.ConditionName, b.ConditionName)
+	})
+
+	for start := 0; start < len(rows); start += resultsInsertChunk {
+		end := min(start+resultsInsertChunk, len(rows))
+
+		builder := sq.Insert(applianceResultsTable).Columns(
+			resultsColVMID,
+			resultsColVMName,
+			resultsColRuleID,
+			resultsColRuleName,
+			resultsColRuleVendor,
+			resultsColRuleCategory,
+			resultsColRuleConfidence,
+			resultsColRuleOsvVerdict,
+			resultsColConditionName,
+			resultsColConditionDescription,
+			resultsColConditionResult,
+			resultsColVMValue,
+			resultsColComputedConfidence,
+			resultsColResult,
+		)
+
+		for _, row := range rows[start:end] {
+			builder = builder.Values(
+				row.VMID,
+				row.VMName,
+				row.RuleID,
+				row.RuleName,
+				row.RuleVendor,
+				row.RuleCategory,
+				uint8(row.RuleConfidence),
+				uint8(row.RuleOsvVerdict),
+				row.ConditionName,
+				row.ConditionDescription,
+				uint8(row.ConditionStatus),
+				row.VMValue,
+				uint8(row.ComputedConfidence),
+				uint8(row.Status),
+			)
+		}
+
+		query, args, err := builder.ToSql()
+		if err != nil {
+			return fmt.Errorf("building appliance results insert: %w", err)
+		}
+
+		if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("inserting appliance results %d:%d: %w", start, end, err)
+		}
+	}
+
+	return nil
+}
+
+// ClearResults removes every detection row. It is idempotent.
+func (s *ApplianceStore) ClearResults(ctx context.Context) error {
+	query, args, err := sq.Delete(applianceResultsTable).ToSql()
+	if err != nil {
+		return fmt.Errorf("building clear appliance results query: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("clearing appliance results: %w", err)
+	}
+
+	return nil
+}
+
+// ListResults returns one entry per (vm, rule) pair with its conditions.
+//
+// Grouping by all rule-level columns keeps the pairing explicit: every
+// condition row repeats them, so a pair that disagreed with itself would surface
+// as a second entry instead of being silently collapsed.
+//
+// A filter selects rows, so it runs before grouping: a predicate over the
+// rule-level columns drops whole pairs (they repeat on every condition row),
+// while a predicate over a condition column also trims the conditions of the
+// pairs that survive. Filter and ordering must reference columns of
+// appliance_results, and only vm_id and rule_id can be ordered since every
+// other column is an aggregate.
+func (s *ApplianceStore) ListResults(ctx context.Context, filter sq.Sqlizer, opts ...ListOption) ([]models.DetectionResult, error) {
+	const conditionsSelect = `
+list(struct_pack(
+	condition_name := condition_name,
+	condition_description := condition_description,
+	condition_result := condition_result,
+	vm_value := vm_value
+) ORDER BY condition_name)
+`
+
+	builder := sq.Select(
+		resultsColVMID,
+		resultsColVMName,
+		resultsColRuleID,
+		resultsColRuleName,
+		resultsColRuleVendor,
+		resultsColRuleCategory,
+		resultsColRuleConfidence,
+		resultsColRuleOsvVerdict,
+		resultsColComputedConfidence,
+		resultsColResult,
+		conditionsSelect,
+	).From(applianceResultsTable).
+		GroupBy("ALL")
+
+	if filter != nil {
+		builder = builder.Where(filter)
+	}
+
+	for _, opt := range opts {
+		builder = opt(builder)
+	}
+
+	query, args, err := builder.OrderBy(resultsColVMID, resultsColRuleID).ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("building appliance results query: %w", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("querying appliance results: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var results []models.DetectionResult
+	for rows.Next() {
+		var (
+			vmID, vmName, ruleName, ruleVendor, ruleCategory string
+			ruleID                                           int64
+			ruleConfidence, ruleOsvVerdict                   int
+			computedConfidence, status                       int
+			conditions                                       applianceResultConditions
+		)
+
+		err := rows.Scan(
+			&vmID,
+			&vmName,
+			&ruleID,
+			&ruleName,
+			&ruleVendor,
+			&ruleCategory,
+			&ruleConfidence,
+			&ruleOsvVerdict,
+			&computedConfidence,
+			&status,
+			&conditions,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("scanning appliance result: %w", err)
+		}
+
+		results = append(results, models.DetectionResult{
+			VirtualMachineID:   vmID,
+			VirtualMachineName: vmName,
+			RuleID:             ruleID,
+			RuleName:           ruleName,
+			RuleVendor:         ruleVendor,
+			RuleCategory:       ruleCategory,
+			RuleOsvVerdict:     models.OsvVerdict(ruleOsvVerdict),
+			RuleConfidence:     models.ConfidenceLevel(ruleConfidence),
+			Confidence:         models.ConfidenceLevel(computedConfidence),
+			Status:             models.StatusType(status),
+			Conditions:         conditions,
+		})
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating appliance results: %w", err)
+	}
+
+	return results, nil
+}
+
 // insertConditions writes one rule_conditions row per condition. Function
 // conditions also write their arguments to the table that owns them; the
 // condition row id is the foreign key, so the payload row can only exist for a
@@ -603,9 +875,9 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 			return nil, fmt.Errorf("rule %q condition %q: condition function %q is not registered", ruleName, conditionName, funcName.String)
 		}
 
-		fn, ok := implementation.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error))
+		fn, ok := implementation.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error))
 		if !ok {
-			return nil, fmt.Errorf("rule %q condition %q: condition function %q is %T, expected func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error)", ruleName, conditionName, funcName.String, implementation)
+			return nil, fmt.Errorf("rule %q condition %q: condition function %q is %T, expected func(models.DiskGeometry, models.ApplianceVirtualMachine) (models.StatusType, models.VMEvaluatedAttributes, error)", ruleName, conditionName, funcName.String, implementation)
 		}
 
 		rule.Conditions = append(rule.Conditions, models.FuncCondition[models.DiskGeometry]{
