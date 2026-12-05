@@ -506,8 +506,8 @@ github.com/kubev2v/migration-planner v0.33.1-0.20261203131305-0ddb2034862d h1:3O
 github.com/kubev2v/migration-planner v0.33.1-0.20261203131305-0ddb2034862d/go.mod h1:ARLkmcQVDUI1T7Z6NG1Tbw0dbBP8WV769e8dj3lyl8A=
 github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346 h1:yMQwB1P9XzJQYbhUDi4Ku2RFXZg14c5vDXOdL4/3EUs=
 github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346/go.mod h1:61ut7Ah7mEo5PUGFQ+OluucCko1L9tWek172ZofSjCg=
-github.com/kubev2v/vm-migration-detective v0.0.0-20261124153838-859bc76ef369 h1:a0KUcRVFBIwKr+Mhk63nvqcqMRkilP+ob7jid/uLZQ0=
-github.com/kubev2v/vm-migration-detective v0.0.0-20261124153838-859bc76ef369/go.mod h1:aQVT6iNeEhKrHLYPkgZJaKSXDL2FbALpBbMM7yIcj0w=
+github.com/kubev2v/vm-migration-detective v0.0.0-20261201110305-d4f20e705c3d h1:Jin5rmNqs/UvVjAi/AhIJRsfA9P92pMPBXgbdfe6vqA=
+github.com/kubev2v/vm-migration-detective v0.0.0-20261201110305-d4f20e705c3d/go.mod h1:aQVT6iNeEhKrHLYPkgZJaKSXDL2FbALpBbMM7yIcj0w=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lann/builder v0.0.0-20180802200727-47ae307949d0 h1:SOEGU9fKiNWd/HOJuq6+3iTQz8KNCLtVX6idSoTLdUw=
