@@ -49,17 +49,18 @@ skopeo copy --override-os linux --override-arch amd64 --format oci \
 Choose the appliance's architecture. The validated digest is the exported OCI
 manifest digest, which can differ from the registry's Docker manifest digest.
 
-The required `io.kubev2v.oma.min-upgrade-version` label is compared with the
-running appliance version during upload validation:
+The required `io.kubev2v.oma.min-upgrade-version` label is always a production
+version (`vX.Y.Z`). It is compared with the running appliance version during
+upload validation:
 
 | Versions being compared | Comparison |
 |-------------|------------|
 | Both production (`vX.Y.Z`) | Compare major, minor, and patch numerically; the running version must meet or exceed the minimum. |
-| Either version is dev (`main-release-X.Y-<sha>`) or stable / stage (`stable-release-X.Y-<sha>`) | Compare only major and minor numerically across channels; ignore patches and SHAs. Equal or newer releases are accepted. A higher major version satisfies the minimum even if its minor version is lower. |
+| Running version is dev or stage, minimum is `vX.Y.Z` | Compare only major and minor numerically across channels; ignore patches and SHAs. Equal or newer releases are accepted. A higher major version satisfies the minimum even if its minor version is lower. |
 
 Version parsing follows the planner: numeric components may have leading zeros;
 branch SHAs must be exactly seven lowercase hexadecimal digits. Compatibility
-for non-production comparisons is defined at major/minor release granularity.
+for cross-channel comparisons is defined at major/minor release granularity.
 SHAs are validated for format but are ignored in the comparison and are never
 sorted lexically.
 Missing or empty minimums, invalid versions (including `unknown`, `DEV`, and
