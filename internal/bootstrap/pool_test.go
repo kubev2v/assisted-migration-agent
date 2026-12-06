@@ -646,6 +646,10 @@ func seedStartupCollection(folder string) {
 		INSERT INTO collection_schema_migrations(version) VALUES (1);
 		CREATE TABLE vdisk ("VM ID" VARCHAR);
 		CREATE TABLE vdatastore ("Name" VARCHAR);
+		CREATE TABLE vnetwork ("VM ID" VARCHAR);
+		CREATE TABLE dvport ("Port" VARCHAR);
+		CREATE TABLE vport ("Host" VARCHAR);
+		CREATE TABLE dvswitch ("Name" VARCHAR);
 		CREATE TABLE vm_applications (
 			app_name VARCHAR NOT NULL,
 			app_desc VARCHAR NOT NULL,

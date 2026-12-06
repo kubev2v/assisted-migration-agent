@@ -220,6 +220,7 @@ func (a *Agent) ToOption() AgentOption {
 		to.DataFolder = a.DataFolder
 		to.AutoMigrate = a.AutoMigrate
 		to.OpaPoliciesFolder = a.OpaPoliciesFolder
+		to.ApplianceRulesFile = a.ApplianceRulesFile
 		to.UpdateInterval = a.UpdateInterval
 	}
 }
@@ -236,6 +237,7 @@ func (a *Agent) DebugMap() map[string]any {
 	debugMap["DataFolder"] = helpers.DebugValue(a.DataFolder, false)
 	debugMap["AutoMigrate"] = helpers.DebugValue(a.AutoMigrate, false)
 	debugMap["OpaPoliciesFolder"] = helpers.DebugValue(a.OpaPoliciesFolder, false)
+	debugMap["ApplianceRulesFile"] = helpers.DebugValue(a.ApplianceRulesFile, false)
 	debugMap["UpdateInterval"] = helpers.DebugValue(a.UpdateInterval, false)
 	return debugMap
 }
@@ -316,6 +318,13 @@ func WithAutoMigrate(autoMigrate bool) AgentOption {
 func WithOpaPoliciesFolder(opaPoliciesFolder string) AgentOption {
 	return func(a *Agent) {
 		a.OpaPoliciesFolder = opaPoliciesFolder
+	}
+}
+
+// WithApplianceRulesFile returns an option that can set ApplianceRulesFile on a Agent
+func WithApplianceRulesFile(applianceRulesFile string) AgentOption {
+	return func(a *Agent) {
+		a.ApplianceRulesFile = applianceRulesFile
 	}
 }
 

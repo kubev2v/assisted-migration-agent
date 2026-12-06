@@ -529,7 +529,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ApplianceListResponse'
+                $ref: '#/components/schemas/ApplianceEvidenceListResponse'
         '404':
           description: No collections or group not found
         '500':
@@ -916,7 +916,36 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ApplianceListResponse'
+                $ref: '#/components/schemas/ApplianceEvidenceListResponse'
+        '404':
+          description: Collection not found
+        '500':
+          description: Internal server error
+    post:
+      tags: [Appliances]
+      summary: Start appliances detection
+      operationId: detectAppliances
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplianceDetectionRequest'
+      responses:
+        '200':
+          description: Appliance detection result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplianceDetectionResponse'
+        '400':
+          description: Rules are missing
         '404':
           description: Collection not found
         '500':
@@ -971,6 +1000,36 @@ paths:
           description: Rule ID
           schema:
             type: string
+      responses:
+        '200':
+          description: Rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplianceRule'
+        '400':
+          description: Rule ID is not a number
+        '404':
+          description: Rule not found
+        '500':
+          description: Internal server error
+    patch:
+      tags: [Appliances]
+      summary: Activate or deactivate a rule
+      operationId: activateApplianceRule
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          description: Rule ID
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplianceRulePatchRequest'
       responses:
         '200':
           description: Rule
@@ -1670,11 +1729,14 @@ paths:
   /image-upgrades:
     post:
       tags: [ImageUpgrade]
-      summary: Upload an OCI image for a disconnected appliance image upgrade
-      description: Validate the complete upload and atomically place the archive in the watched directory. The host owns upgrade execution. Read imageUpgradeStatus in GET /agent for upload activity and the last host result.
+      summary: Start an appliance image upgrade
+      description: |
+        Disconnected mode: upload the OCI archive as multipart/form-data. The agent validates the complete upload and atomically places it in the watched directory.
+        Connected mode: send no request body. The agent asks the console for the offered image, downloads it in the background, and validates it like an upload. Read imageUpgradeStatus.latest in GET /agent for what the console offers.
+        The host owns upgrade execution. Read imageUpgradeStatus in GET /agent for download or upload activity and the last host result.
       operationId: postImageUpgrade
       requestBody:
-        required: true
+        required: false
         content:
           multipart/form-data:
             schema:
@@ -1688,11 +1750,11 @@ paths:
                   description: OCI archive; maximum file payload is 3 GiB
       responses:
         '202':
-          description: Validated image handed to the host; installation is asynchronous and may restart the agent
+          description: Upload validated and handed to the host, or download started; installation is asynchronous and may restart the agent
         '400':
-          description: Invalid multipart input, OCI image, platform, or upgrade version
+          description: Invalid multipart input, OCI image, platform, or upgrade version, or a request body that is not multipart/form-data
         '409':
-          description: Connected mode, another image upload in progress, or a published archive still pending host resolution
+          description: Upload in connected mode or download in disconnected mode, no in-place update offered by the console, another download or upload in progress, or a published archive still pending host resolution
         '413':
           description: File exceeds 3 GiB or multipart framing exceeds 1 MiB
         '507':
@@ -1700,7 +1762,7 @@ paths:
         '500':
           description: Internal error
         '503':
-          description: Image upgrade service unavailable, or upload interrupted by cancellation or timeout
+          description: Image upgrade service unavailable, upload interrupted by cancellation or timeout, or console unreachable or not yet serving the image
   # ── Recommendations ──────────────────────────────────────────────────
   /complexity-estimation:
     post:
@@ -1721,6 +1783,84 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MigrationComplexityResponse"
+        "400":
+          description: Bad Request
+        "404":
+          description: Not found
+        "500":
+          description: Internal error
+
+  /migration-estimation:
+    post:
+      tags:
+        - Recommendations
+      description: Calculate migration time estimation for the latest collection
+      operationId: calculateMigrationEstimation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MigrationEstimationRequest"
+        required: true
+      responses:
+        "200":
+          description: Migration estimation calculation successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MigrationEstimationResponse"
+        "400":
+          description: Bad Request
+        "404":
+          description: Not found
+        "500":
+          description: Internal error
+
+  /migration-estimation/by-complexity:
+    post:
+      tags:
+        - Recommendations
+      description: Calculate migration time estimation broken down by combined OS+Disk complexity
+      operationId: CalculateMigrationEstimationByComplexity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MigrationEstimationRequest"
+        required: true
+      responses:
+        "200":
+          description: Migration estimation by complexity calculation successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MigrationEstimationByComplexityResponse"
+        "400":
+          description: Bad Request
+        "404":
+          description: Not found
+        "500":
+          description: Internal error
+
+  /cluster-requirements:
+    post:
+      tags:
+        - Recommendations
+      description: Calculate cluster sizing for the latest collection
+      operationId: calculateClusterRequirements
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClusterRequirementsRequest"
+        required: true
+      responses:
+        "200":
+          description: Cluster sizing calculation successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterRequirementsResponse"
         "400":
           description: Bad Request
         "404":
@@ -1930,7 +2070,7 @@ components:
         - inventory
       properties:
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d0c6361703a98449e7d98eca950ab3b03c09d8fc/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
 
     # ── VCenter Credentials ──────────────────────────────────────────────
     VcenterCredentials:
@@ -2269,6 +2409,11 @@ components:
           format: int32
           minimum: 0
           description: Adapter count reported by the source; 0 when unavailable
+        hostVmkernelInterfaces:
+          type: array
+          description: VMkernel interfaces reported on the VM's host
+          items:
+            $ref: '#/components/schemas/VMkernelInterface'
         nics:
           type: array
           items:
@@ -2277,10 +2422,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VirtualMachineDevice'
-        guestNetworks:
-          type: array
-          items:
-            $ref: '#/components/schemas/GuestNetwork'
         issues:
           type: array
           items:
@@ -2488,7 +2629,7 @@ components:
           type: array
           description: Source-reported VASA arrays associated with this datastore, when available
           items:
-            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d0c6361703a98449e7d98eca950ab3b03c09d8fc/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
+            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
         storageContainerId:
           type: string
           description: Source-reported storage container identifier, when available
@@ -2497,6 +2638,7 @@ components:
       type: object
       required:
         - id
+        - linkSpeedMbps
       properties:
         id:
           type: string
@@ -2504,11 +2646,61 @@ components:
         linkSpeedMbps:
           type: integer
           format: int32
-          description: Reported link speed in Mbps; omitted when unknown. This is not measured throughput.
+          nullable: true
+          description: Reported link speed in Mbps; null when unknown. This is not measured throughput.
+
+    VirtualSwitch:
+      type: object
+      required: [type, mtu]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          description: Standard or distributed switch configuration
+        mtu:
+          type: integer
+          format: int32
+          nullable: true
+          description: Reported configured switch MTU in bytes for either switch type; null when unknown.
+    NetworkPortGroup:
+      type: object
+      required: [name, type]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        switch:
+          $ref: '#/components/schemas/VirtualSwitch'
+    VMkernelInterface:
+      type: object
+      required: [device, mtu]
+      properties:
+        device:
+          type: string
+          description: Interface device identity scoped to the VM host
+        mtu:
+          type: integer
+          format: int32
+          nullable: true
+          description: Reported MTU in bytes; null when unknown
+        portGroupRef:
+          type: string
+          description: Source-reported port-group reference, retained even when unresolved
+        portGroup:
+          $ref: '#/components/schemas/NetworkPortGroup'
 
     VirtualMachineNIC:
       type: object
       properties:
+        portGroup:
+          $ref: '#/components/schemas/NetworkPortGroup'
+
         adapter:
           type: string
           description: Virtual adapter model, such as Vmxnet3 or E1000
@@ -2541,26 +2733,6 @@ components:
         kind:
           type: string
           description: Device type (cdrom, floppy, usb, serial, parallel)
-
-    GuestNetwork:
-      type: object
-      properties:
-        device:
-          type: string
-          description: Network device name inside the guest
-        mac:
-          type: string
-          description: MAC address as seen by the guest
-        ip:
-          type: string
-          description: IP address
-        prefixLength:
-          type: integer
-          format: int32
-          description: Network prefix length (CIDR)
-        network:
-          type: string
-          description: Network name from the guest
 
     VirtualMachineIssue:
       type: object
@@ -2706,7 +2878,7 @@ components:
         group:
           $ref: '#/components/schemas/Group'
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d0c6361703a98449e7d98eca950ab3b03c09d8fc/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
         vms:
           type: array
           items:
@@ -2823,24 +2995,37 @@ components:
           description: VM name
 
     # ── Appliances ──────────────────────────────────────────────────────
-    ApplianceListResponse:
+    ApplianceEvidenceListResponse:
+      type: array
+      items:
+        $ref: '#/components/schemas/ApplianceEvidence'
+
+    ApplianceDetectionResponse:
       type: object
       required:
-        - appliances
+        - detected
+        - undetectedVmCount
+        - undetectedVms
       properties:
-        appliances:
+        detected:
+          $ref: '#/components/schemas/ApplianceEvidenceListResponse'
+        undetectedVmCount:
+          type: integer
+          minimum: 0
+          description: Number of VMs for which no rule produced a detection
+        undetectedVms:
           type: array
           items:
-            $ref: '#/components/schemas/Appliance'
+            $ref: '#/components/schemas/VirtualMachineIdentity'
 
-    Appliance:
+    ApplianceEvidence:
       type: object
       required:
         - name
         - vendor
         - version
         - vmCount
-        - confidence
+        - ruleConfidence
         - vms
       properties:
         name:
@@ -2852,17 +3037,39 @@ components:
         version:
           type: string
           description: Appliance product version; defaults to empty when not reported
-        confidence:
+        ruleConfidence:
           type: integer
           minimum: 0
-          maximum: 100
+          maximum: 3
+          description: >
+            Rule confidence cap: 0 none, 1 low, 2 medium, 3 high.
         vmCount:
           type: integer
           description: Number of VMs running this appliance
         vms:
           type: array
           items:
-            $ref: '#/components/schemas/VirtualMachineIdentity'
+            $ref: '#/components/schemas/ApplianceVM'
+
+    ApplianceVM:
+      type: object
+      required:
+        - id
+        - name
+        - computedConfidence
+      properties:
+        id:
+          type: string
+          description: VM ID
+        name:
+          type: string
+          description: VM name
+        computedConfidence:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: >
+            Detection confidence for this VM: 1 low, 2 medium, 3 high.
 
     VirtualMachineIdentity:
       type: object
@@ -3508,10 +3715,15 @@ components:
     # ── Version ──────────────────────────────────────────────────────────
     ImageUpgradeStatus:
       type: object
-      required: [currentVersion, upload, upgrade, upgradeError]
+      required: [currentVersion, latest, upload, upgrade, upgradeError]
       properties:
         currentVersion:
           type: string
+        latest:
+          description: What the console offers, checked by the agent every three hours in connected mode. Null in disconnected mode or before the first successful check.
+          allOf:
+            - $ref: '#/components/schemas/ImageUpgradeLatest'
+          nullable: true
         upload:
           $ref: '#/components/schemas/ImageUploadStatus'
         upgrade:
@@ -3523,14 +3735,32 @@ components:
           type: string
           nullable: true
           description: Error reading the host upgrade result, independent of upload errors. Null when there is no read error.
+    ImageUpgradeLatest:
+      type: object
+      required: [updateAvailable, latestVersion, meetsMinimumVersion, reason]
+      properties:
+        updateAvailable:
+          type: boolean
+        latestVersion:
+          type: string
+          nullable: true
+          description: Appliance version the console serves; null when unknown
+        meetsMinimumVersion:
+          type: boolean
+          nullable: true
+          description: Whether the appliance version meets the minimum the served image supports; false means a new OVA must be deployed. Null when the console offered no update.
+        reason:
+          type: string
+          nullable: true
+          description: Why an in-place update is not supported, e.g. new-ova-required
     ImageUploadStatus:
       type: object
       required: [state, lastError]
       properties:
         state:
           type: string
-          enum: [idle, uploading, validating, unknown]
-          description: Agent upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
+          enum: [idle, downloading, uploading, validating, unknown]
+          description: Agent download and upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
         lastError:
           type: string
           nullable: true
@@ -3609,10 +3839,11 @@ components:
         - name
         - vendor
         - category
-        - osv_verdict
-        - max_confidence
+        - osvVerdict
+        - confidence
         - kind
-        - min_matched
+        - active
+        - minMatched
         - conditions
       properties:
         id:
@@ -3627,7 +3858,7 @@ components:
         category:
           type: string
           description: Appliance category
-        osv_verdict:
+        osvVerdict:
           type: string
           enum:
             - blocked
@@ -3635,7 +3866,7 @@ components:
             - supported
             - unknown
           description: OSV migration verdict
-        max_confidence:
+        confidence:
           type: string
           enum:
             - high
@@ -3648,7 +3879,10 @@ components:
             - default
             - custom
           description: Kind of rules either default or custom
-        min_matched:
+        active:
+          type: boolean
+          description: Whether the rule takes part in detection. A deactivated rule is kept but not evaluated.
+        minMatched:
           type: integer
           x-go-type: json.Number
           description: Number of conditions that must match before the rule fires
@@ -3664,9 +3898,9 @@ components:
         - name
         - vendor
         - category
-        - osv_verdict
-        - max_confidence
-        - min_matched
+        - osvVerdict
+        - confidence
+        - minMatched
         - conditions
       properties:
         name:
@@ -3687,7 +3921,7 @@ components:
           maxLength: 200
           x-oapi-codegen-extra-tags:
             binding: "required,min=1,max=200"
-        osv_verdict:
+        osvVerdict:
           type: string
           enum:
             - blocked
@@ -3696,7 +3930,7 @@ components:
             - unknown
           x-oapi-codegen-extra-tags:
             binding: "required,oneof=blocked conditional supported unknown"
-        max_confidence:
+        confidence:
           type: string
           enum:
             - high
@@ -3704,7 +3938,14 @@ components:
             - low
           x-oapi-codegen-extra-tags:
             binding: "required,oneof=high medium low"
-        min_matched:
+        active:
+          type: boolean
+          x-go-type: "*bool"
+          x-go-type-skip-optional-pointer: true
+          description: >
+            Whether the rule takes part in detection. Absent means active, so a
+            full replacement without it reactivates the rule.
+        minMatched:
           type: integer
           x-go-type: json.Number
           x-oapi-codegen-extra-tags:
@@ -3717,6 +3958,20 @@ components:
           x-oapi-codegen-extra-tags:
             binding: "required,min=1,dive"
 
+    ApplianceRulePatchRequest:
+      type: object
+      required:
+        - active
+      properties:
+        active:
+          type: boolean
+          x-go-type: "*bool"
+          x-oapi-codegen-extra-tags:
+            binding: "required"
+          description: >
+            Whether the rule is active. Required, so an absent value is rejected
+            instead of being read as false.
+
     ApplianceRuleCondition:
       type: object
       additionalProperties: false
@@ -3724,7 +3979,7 @@ components:
         One condition. Either a filter expression over VM attributes or a call to
         a registered predicate function carrying its own payload. Exactly one of
         expression or function must be set. Condition names must be unique within
-        a rule, and min_matched may not exceed the number of conditions.
+        a rule, and minMatched may not exceed the number of conditions.
       required:
         - name
       properties:
@@ -3761,7 +4016,7 @@ components:
           description: >
             Predicate name. disk_geometry is the only one defined; any other
             name is rejected.
-        disk_geometry:
+        diskGeometry:
           $ref: '#/components/schemas/DiskGeometryCondition'
 
     DiskGeometryCondition:
@@ -3769,7 +4024,7 @@ components:
       required:
         - disks
         - mode
-        - tolerance_mib
+        - toleranceMib
       properties:
         disks:
           type: array
@@ -3785,7 +4040,7 @@ components:
             - superset
           x-oapi-codegen-extra-tags:
             binding: "required,oneof=exact superset"
-        tolerance_mib:
+        toleranceMib:
           type: integer
           x-go-type: json.Number
           x-oapi-codegen-extra-tags:
@@ -3793,6 +4048,281 @@ components:
           description: >
             Largest difference in MiB allowed between a required disk size and
             the size of a VM disk. Zero requires the sizes to match exactly.
+    
+    ApplianceDetectionRequest:
+      type: object
+      required:
+        - filterExpression
+      properties:
+        filterExpression:
+          type: string
+          minLength: 1
+          x-oapi-codegen-extra-tags:
+            binding: "required,min=1"
+          description: >
+            Filter expression selecting VMs for detection.
+            Required when a request body is provided; omit the body to detect all VMs.
+
+    # ── Cluster Requirements (Sizer) ─────────────────────────────────
+    ClusterRequirementsRequest:
+      type: object
+      description: Request payload for calculating cluster requirements
+      properties:
+        filterExpression:
+          type: string
+          description: >
+            Filter expression selecting VMs to estimate.
+            When omitted, all VMs are selected.
+        cpuOverCommitRatio:
+          allOf:
+            - $ref: "#/components/schemas/CpuOverCommitRatio"
+          description: CPU over-commit ratio (e.g., "1:4")
+          x-oapi-codegen-extra-tags:
+            validate: "required"
+        memoryOverCommitRatio:
+          allOf:
+            - $ref: "#/components/schemas/MemoryOverCommitRatio"
+          description: Memory over-commit ratio (e.g., "1:2")
+          x-oapi-codegen-extra-tags:
+            validate: "required"
+        workerNodeCPU:
+          type: integer
+          minimum: 2
+          maximum: 384
+          description: CPU cores per worker node
+          x-oapi-codegen-extra-tags:
+            validate: "required,min=2,max=384"
+        workerNodeMemory:
+          type: integer
+          minimum: 4
+          maximum: 4096
+          description: Memory (GB) per worker node
+          x-oapi-codegen-extra-tags:
+            validate: "required,min=4,max=4096"
+        workerNodeThreads:
+          type: integer
+          minimum: 2
+          maximum: 2000
+          description: Number of CPU threads per worker node (for SMT calculation). If not provided, assumes no SMT (threads = cores). Must be >= workerNodeCPU
+          x-oapi-codegen-extra-tags:
+            validate: "omitempty,min=2,max=2000"
+        controlPlaneSchedulable:
+          type: boolean
+          description: "Allow workload scheduling on control plane nodes (default: false)"
+        controlPlaneCPU:
+          type: integer
+          minimum: 2
+          maximum: 384
+          description: "CPU cores per control plane node (default: 6)"
+          x-oapi-codegen-extra-tags:
+            validate: "omitempty,min=2,max=384"
+        controlPlaneMemory:
+          type: integer
+          minimum: 4
+          maximum: 4096
+          description: "Memory in GB per control plane node (default: 16)"
+          x-oapi-codegen-extra-tags:
+            validate: "omitempty,min=4,max=4096"
+        controlPlaneNodeCount:
+          type: integer
+          enum: [ 1, 3 ]
+          description: "Number of control plane nodes: 1 or 3 (default: 3)"
+          x-oapi-codegen-extra-tags:
+            validate: "omitempty,oneof=1 3"
+        hostedControlPlane:
+          type: boolean
+          description: "If true, control plane is hosted externally. Incompatible with control plane fields (default: false)"
+        compactMode:
+          type: boolean
+          description: "If true, creates a 3-node compact cluster with no dedicated workers. Requires controlPlaneNodeCount=3 and controlPlaneSchedulable=true. Incompatible with hostedControlPlane=true"
+      required:
+        - cpuOverCommitRatio
+        - memoryOverCommitRatio
+        - workerNodeCPU
+        - workerNodeMemory
+
+    CpuOverCommitRatio:
+      type: string
+      enum: [ "1:1", "1:2", "1:4", "1:6", "1:8" ]
+      x-enum-varnames: [ "CpuOneToOne", "CpuOneToTwo", "CpuOneToFour", "CpuOneToSix", "CpuOneToEight" ]
+      description: CPU over-commit ratio
+
+    MemoryOverCommitRatio:
+      type: string
+      enum: [ "1:1", "1:2", "1:4" ]
+      x-enum-varnames: [ "MemoryOneToOne", "MemoryOneToTwo", "MemoryOneToFour" ]
+      description: Memory over-commit ratio
+
+    ClusterRequirementsResponse:
+      type: object
+      description: Cluster requirements calculation results
+      properties:
+        clusterSizing:
+          $ref: "#/components/schemas/ClusterSizing"
+        optimizedSizing:
+          $ref: "#/components/schemas/ClusterSizing"
+        savings:
+          $ref: "#/components/schemas/Savings"
+        optimizationStatus:
+          $ref: "#/components/schemas/OptimizationStatus"
+        resourceConsumption:
+          $ref: "#/components/schemas/SizingResourceConsumption"
+        inventoryTotals:
+          $ref: "#/components/schemas/InventoryTotals"
+      required:
+        - clusterSizing
+        - resourceConsumption
+        - inventoryTotals
+
+    ClusterSizing:
+      type: object
+      description: Overall cluster sizing summary
+      properties:
+        totalNodes:
+          type: integer
+          description: Total number of nodes (worker + control plane)
+        workerNodes:
+          type: integer
+          description: Number of worker nodes
+        controlPlaneNodes:
+          type: integer
+          description: Number of control plane nodes
+        failoverNodes:
+          type: integer
+          description: Number of failover nodes added for availability
+        totalCPU:
+          type: integer
+          description: Total CPU cores across all nodes
+        totalMemory:
+          type: integer
+          description: Total memory (GB) across all nodes
+        cpuUtilizationMax:
+          type: number
+          format: double
+          description: CPU utilization maximum percentage (only in optimized_sizing)
+        memoryUtilizationMax:
+          type: number
+          format: double
+          description: Memory utilization maximum percentage (only in optimized_sizing)
+        confidence:
+          type: number
+          format: double
+          description: Data coverage confidence 0-100 (only in optimized_sizing)
+      required:
+        - totalNodes
+        - workerNodes
+        - controlPlaneNodes
+        - failoverNodes
+        - totalCPU
+        - totalMemory
+
+    Savings:
+      type: object
+      description: Infrastructure savings comparison
+      properties:
+        nodesSaved:
+          type: integer
+          description: Number of nodes saved compared to baseline
+        percentageReduction:
+          type: number
+          format: double
+          description: Percentage reduction in nodes
+        description:
+          type: string
+          description: Human-readable description of savings source
+      required:
+        - nodesSaved
+        - percentageReduction
+        - description
+
+    OptimizationStatus:
+      type: object
+      description: Status of utilization-based optimization attempt
+      properties:
+        attempted:
+          type: boolean
+          description: Whether optimization was attempted based on available utilization data
+        reason:
+          type: string
+          description: Reason for optimization result
+          enum:
+            - "no_utilization_data"
+            - "low_confidence"
+            - "calculation_error"
+            - "success"
+      required:
+        - attempted
+        - reason
+
+    SizingResourceConsumption:
+      type: object
+      description: Resource consumption across the cluster
+      properties:
+        cpu:
+          type: number
+          format: double
+          description: Total CPU requested
+        memory:
+          type: number
+          format: double
+          description: Total memory (GB) requested
+        limits:
+          $ref: "#/components/schemas/SizingResourceLimits"
+        overCommitRatio:
+          $ref: "#/components/schemas/SizingOverCommitRatio"
+      required:
+        - cpu
+        - memory
+
+    SizingResourceLimits:
+      type: object
+      description: Resource limits
+      properties:
+        cpu:
+          type: number
+          format: double
+          description: Total CPU limits
+        memory:
+          type: number
+          format: double
+          description: Total memory (GB) limits
+      required:
+        - cpu
+        - memory
+
+    SizingOverCommitRatio:
+      type: object
+      description: Over-commit ratios
+      properties:
+        cpu:
+          type: number
+          format: double
+          description: CPU over-commit ratio
+        memory:
+          type: number
+          format: double
+          description: Memory over-commit ratio
+      required:
+        - cpu
+        - memory
+
+    InventoryTotals:
+      type: object
+      description: Inventory totals for the cluster
+      properties:
+        totalVMs:
+          type: integer
+          description: Total number of VMs in the cluster
+        totalCPU:
+          type: integer
+          description: Total CPU cores across all VMs in the cluster
+        totalMemory:
+          type: integer
+          description: Total memory (GB) across all VMs in the cluster
+      required:
+        - totalVMs
+        - totalCPU
+        - totalMemory
 
     # ── Complexity Estimation ──────────────────────────────────────────
     MigrationComplexityRequest:
@@ -3917,3 +4447,147 @@ components:
         - osName
         - score
         - vmCount
+
+    # ── Migration Time Estimation ──────────────────────────────────────
+    MigrationEstimationRequest:
+      type: object
+      description: Request payload for calculating migration time estimation
+      properties:
+        filterExpression:
+          type: string
+          description: >
+            Filter expression selecting VMs to estimate.
+            When omitted, all VMs are selected.
+        estimationSchema:
+          type: array
+          description: >
+            Schemas to run. Valid values: "network-based", "storage-offload".
+            If omitted, all schemas are run.
+          items:
+            type: string
+        params:
+          type: object
+          description: >
+            Optional calculator parameter overrides. Keys must match known calculator
+            param names (e.g. "transfer_rate_mbps", "work_hours_per_day",
+            "troubleshoot_mins_per_vm", "post_migration_engineers").
+            User-supplied settings override defaults. VM counts and disk sizes always
+            come from inventory and cannot be overridden. Unknown keys are rejected with HTTP 400.
+          additionalProperties: true
+
+    MigrationEstimationResponse:
+      type: object
+      description: >
+        Migration estimation result, including per-schema results and the parameters used.
+      required:
+        - estimation
+        - estimationContext
+      properties:
+        estimation:
+          type: object
+          description: Estimation results keyed by schema name (e.g. "network-based", "storage-offload").
+          additionalProperties:
+            $ref: "#/components/schemas/SchemaEstimationResult"
+        estimationContext:
+          $ref: "#/components/schemas/EstimationContext"
+          description: Parameters used to compute the estimates.
+
+    MigrationEstimationByComplexityResponse:
+      type: object
+      required:
+        - complexityByOsDisk
+        - complexityMatrix
+      properties:
+        complexityByOsDisk:
+          type: array
+          items:
+            $ref: '#/components/schemas/OsDiskEstimationEntry'
+          description: "Combined OS+Disk complexity distribution with per-bucket estimation. All 5 score levels (0-4) always present."
+        complexityMatrix:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: integer
+          description: "Decision matrix: outer keys are OS scores (0-4), inner keys are disk scores (1-4), values are combined scores."
+        estimationContext:
+          $ref: '#/components/schemas/EstimationContext'
+          description: "Parameters used to compute the estimates."
+
+    OsDiskEstimationEntry:
+      type: object
+      required:
+        - score
+        - vmCount
+        - totalDiskSizeTB
+      properties:
+        score:
+          type: integer
+          description: "Combined OS+Disk complexity score (0-4)."
+        vmCount:
+          type: integer
+          description: "Number of VMs at this complexity level."
+        totalDiskSizeTB:
+          type: number
+          description: "Total provisioned disk across VMs in this bucket, in TiB."
+        estimation:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SchemaEstimationResult'
+          description: "Full estimation breakdown keyed by schema name. Absent for empty buckets (vmCount == 0)."
+
+    EstimationContext:
+      type: object
+      properties:
+        schemas:
+          type: array
+          items:
+            type: string
+        params:
+          type: object
+          additionalProperties:
+            type: number
+
+    SchemaEstimationResult:
+      type: object
+      description: Estimation results for a single schema
+      properties:
+        minTotalDuration:
+          type: string
+          description: Minimum total estimated duration across all calculators
+          example: "1h20m0s"
+        maxTotalDuration:
+          type: string
+          description: Maximum total estimated duration across all calculators
+          example: "5h20m0s"
+        breakdown:
+          type: object
+          description: Per-calculator results
+          additionalProperties:
+            $ref: "#/components/schemas/EstimationDetail"
+      required:
+        - minTotalDuration
+        - maxTotalDuration
+        - breakdown
+
+    EstimationDetail:
+      type: object
+      description: Detailed estimation result from a single calculator
+      properties:
+        duration:
+          type: string
+          description: Estimated duration for this component (point calculators only)
+          example: "3h40m0s"
+        minDuration:
+          type: string
+          description: Minimum estimated duration (ranged calculators only)
+          example: "8m20s"
+        maxDuration:
+          type: string
+          description: Maximum estimated duration (ranged calculators only)
+          example: "33m20s"
+        reason:
+          type: string
+          description: Explanation of how the estimation was calculated
+      required:
+        - reason

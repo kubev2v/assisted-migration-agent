@@ -638,6 +638,31 @@ func (a *AgentSvc) UpdateApplianceRuleRaw(ruleID string, body []byte) (int, stri
 	return a.sendApplianceRule(http.MethodPut, "/api/v2/appliances/rules/"+url.PathEscape(ruleID), body)
 }
 
+// ActivateApplianceRule patches the active flag and returns the stored rule with
+// the status code, so a rejected request can be asserted on its code.
+func (a *AgentSvc) ActivateApplianceRule(ruleID string, active bool) (*v2.ApplianceRule, int, error) {
+	raw, err := json.Marshal(v2.ApplianceRulePatchRequest{Active: &active})
+	if err != nil {
+		return nil, 0, fmt.Errorf("marshaling request: %w", err)
+	}
+
+	status, body, err := a.sendApplianceRule(http.MethodPatch, "/api/v2/appliances/rules/"+url.PathEscape(ruleID), raw)
+	if err != nil {
+		return nil, status, err
+	}
+
+	if status != http.StatusOK {
+		return nil, status, fmt.Errorf("unexpected status code: %d, body: %s", status, body)
+	}
+
+	var result v2.ApplianceRule
+	if err := json.Unmarshal([]byte(body), &result); err != nil {
+		return nil, status, fmt.Errorf("decoding response: %w", err)
+	}
+
+	return &result, status, nil
+}
+
 func (a *AgentSvc) DeleteApplianceRule(ruleID string) (int, error) {
 	resp, err := a.doRequest(http.MethodDelete, "/api/v2/appliances/rules/"+url.PathEscape(ruleID), nil)
 	if err != nil {
@@ -647,8 +672,8 @@ func (a *AgentSvc) DeleteApplianceRule(ruleID string) (int, error) {
 	return resp.StatusCode, nil
 }
 
-// sendApplianceRule posts or puts a body and returns the status code together
-// with the response body, so a rejected request can be asserted on its message.
+// sendApplianceRule sends a body to a rule endpoint and returns the status code
+// together with the response body, so a rejected request can be asserted on its message.
 func (a *AgentSvc) sendApplianceRule(method, path string, body []byte) (int, string, error) {
 	resp, err := a.doRaw(method, path, body)
 	if err != nil {
@@ -666,7 +691,7 @@ func (a *AgentSvc) sendApplianceRule(method, path string, body []byte) (int, str
 
 // --- Appliances (collection-scoped) ---
 
-func (a *AgentSvc) ListAppliances(collectionID string) (*v2.ApplianceListResponse, error) {
+func (a *AgentSvc) ListAppliances(collectionID string) (v2.ApplianceEvidenceListResponse, error) {
 	path := fmt.Sprintf("/api/v2/collections/%s/appliances", url.PathEscape(collectionID))
 	resp, err := a.doGet(path)
 	if err != nil {
@@ -678,16 +703,63 @@ func (a *AgentSvc) ListAppliances(collectionID string) (*v2.ApplianceListRespons
 		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
 	}
 
-	var result v2.ApplianceListResponse
+	var result v2.ApplianceEvidenceListResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+	return result, nil
+}
+
+// DetectAppliances starts appliance detection for a collection. A nil request
+// omits the body, which means detect all VMs.
+func (a *AgentSvc) DetectAppliances(collectionID string, req *v2.ApplianceDetectionRequest) (*v2.ApplianceDetectionResponse, error) {
+	path := fmt.Sprintf("/api/v2/collections/%s/appliances", url.PathEscape(collectionID))
+
+	var (
+		resp *http.Response
+		err  error
+	)
+	if req == nil {
+		resp, err = a.doRaw(http.MethodPost, path, nil)
+	} else {
+		resp, err = a.doJSON(http.MethodPost, path, req)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("unexpected status code: %d, body: %s", resp.StatusCode, string(bodyBytes))
+	}
+
+	var result v2.ApplianceDetectionResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
 	}
 	return &result, nil
 }
 
+func (a *AgentSvc) DetectAppliancesRaw(collectionID string, body []byte) (int, string, error) {
+	path := fmt.Sprintf("/api/v2/collections/%s/appliances", url.PathEscape(collectionID))
+	resp, err := a.doRaw(http.MethodPost, path, body)
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return resp.StatusCode, "", fmt.Errorf("reading response: %w", err)
+	}
+
+	return resp.StatusCode, string(bodyBytes), nil
+}
+
 // --- Group Appliances (latest-collection shortcut) ---
 
-func (a *AgentSvc) ListGroupAppliances(groupID string) (*v2.ApplianceListResponse, error) {
+func (a *AgentSvc) ListGroupAppliances(groupID string) (v2.ApplianceEvidenceListResponse, error) {
 	path := fmt.Sprintf("/api/v2/groups/%s/appliances", url.PathEscape(groupID))
 	resp, err := a.doGet(path)
 	if err != nil {
@@ -699,11 +771,11 @@ func (a *AgentSvc) ListGroupAppliances(groupID string) (*v2.ApplianceListRespons
 		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
 	}
 
-	var result v2.ApplianceListResponse
+	var result v2.ApplianceEvidenceListResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
 	}
-	return &result, nil
+	return result, nil
 }
 
 // --- Latest-collection VM shortcuts ---

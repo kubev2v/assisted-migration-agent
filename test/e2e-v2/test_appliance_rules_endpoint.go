@@ -64,12 +64,12 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 		expression := `Name = 'e2e'`
 
 		return v2.ApplianceRuleRequest{
-			Name:          name,
-			Vendor:        "E2E",
-			Category:      "e2e",
-			OsvVerdict:    v2.ApplianceRuleRequestOsvVerdictSupported,
-			MaxConfidence: v2.ApplianceRuleRequestMaxConfidenceHigh,
-			MinMatched:    json.Number("1"),
+			Name:       name,
+			Vendor:     "E2E",
+			Category:   "e2e",
+			OsvVerdict: v2.ApplianceRuleRequestOsvVerdictSupported,
+			Confidence: v2.ApplianceRuleRequestConfidenceHigh,
+			MinMatched: json.Number("1"),
 			Conditions: []v2.ApplianceRuleCondition{{
 				Name:       "annotation",
 				Expression: &expression,
@@ -148,7 +148,7 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 			gm.Expect(created.Vendor).To(gm.Equal("E2E"))
 			gm.Expect(created.Category).To(gm.Equal("e2e"))
 			gm.Expect(created.OsvVerdict).To(gm.Equal(v2.ApplianceRuleOsvVerdictSupported))
-			gm.Expect(created.MaxConfidence).To(gm.Equal(v2.ApplianceRuleMaxConfidenceHigh))
+			gm.Expect(created.Confidence).To(gm.Equal(v2.ApplianceRuleConfidenceHigh))
 			gm.Expect(created.MinMatched).To(gm.Equal(json.Number("1")))
 			gm.Expect(created.Conditions).To(gm.Equal(req.Conditions))
 		})
@@ -189,78 +189,78 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "   ",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "annotation", "expression": "Name = 'e2e'"}]
 			}`, "name must not be blank"),
 			ginkgo.Entry("a blank vendor", `{
 				"name": "e2e-reject",
 				"vendor": "   ",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "annotation", "expression": "Name = 'e2e'"}]
 			}`, "vendor must not be blank"),
 			ginkgo.Entry("a blank category", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "   ",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "annotation", "expression": "Name = 'e2e'"}]
 			}`, "category must not be blank"),
 			ginkgo.Entry("an unknown condition name", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "cpu", "expression": "Name = 'e2e'"}]
 			}`, "unknown condition"),
 			ginkgo.Entry("an expression that does not parse", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "annotation", "expression": "Name ="}]
 			}`, "invalid expression"),
 			ginkgo.Entry("a blank condition name", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "   ", "expression": "Name = 'e2e'"}]
 			}`, "condition[0]: name must not be blank"),
 			ginkgo.Entry("an empty expression", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "annotation", "expression": "   "}]
 			}`, "expression is empty"),
 			ginkgo.Entry("a condition with both an expression and a function", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"expression": "Name = 'e2e'",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [20480], "mode": "exact", "tolerance_mib": 0}
+						"diskGeometry": {"disks": [20480], "mode": "exact", "toleranceMib": 0}
 					}
 				}]
 			}`, "exactly one of expression or function must be set"),
@@ -268,53 +268,53 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{"name": "annotation"}]
 			}`, "exactly one of expression or function must be set"),
 			ginkgo.Entry("two conditions with the same name", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [
 					{"name": "annotation", "expression": "Name = 'e2e'"},
 					{"name": "annotation", "expression": "Name = 'other'"}
 				]
 			}`, "duplicate condition name"),
-			ginkgo.Entry("min_matched above the condition count", `{
+			ginkgo.Entry("minMatched above the condition count", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 2,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 2,
 				"conditions": [{"name": "annotation", "expression": "Name = 'e2e'"}]
-			}`, "min_matched is 2 but the rule has 1 conditions"),
-			ginkgo.Entry("min_matched below one", `{
+			}`, "minMatched is 2 but the rule has 1 conditions"),
+			ginkgo.Entry("minMatched below one", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 0,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 0,
 				"conditions": [{"name": "annotation", "expression": "Name = 'e2e'"}]
-			}`, "min_matched must be at least 1"),
+			}`, "minMatched must be at least 1"),
 			ginkgo.Entry("a negative tolerance", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [20480], "mode": "exact", "tolerance_mib": -1}
+						"diskGeometry": {"disks": [20480], "mode": "exact", "toleranceMib": -1}
 					}
 				}]
 			}`, "tolerance must be zero or greater"),
@@ -322,14 +322,14 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [20480], "mode": "exact", "tolerance_mib": 4294967296}
+						"diskGeometry": {"disks": [20480], "mode": "exact", "toleranceMib": 4294967296}
 					}
 				}]
 			}`, "tolerance should be an int32"),
@@ -337,14 +337,14 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [0], "mode": "exact", "tolerance_mib": 0}
+						"diskGeometry": {"disks": [0], "mode": "exact", "toleranceMib": 0}
 					}
 				}]
 			}`, "must be positive"),
@@ -352,14 +352,14 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [-20480], "mode": "exact", "tolerance_mib": 0}
+						"diskGeometry": {"disks": [-20480], "mode": "exact", "toleranceMib": 0}
 					}
 				}]
 			}`, "must be positive"),
@@ -367,14 +367,14 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [1024], "mode": "exact", "tolerance_mib": 4096}
+						"diskGeometry": {"disks": [1024], "mode": "exact", "toleranceMib": 4096}
 					}
 				}]
 			}`, "must be greater than the tolerance"),
@@ -382,14 +382,14 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [], "mode": "exact", "tolerance_mib": 0}
+						"diskGeometry": {"disks": [], "mode": "exact", "toleranceMib": 0}
 					}
 				}]
 			}`, "disks"),
@@ -397,14 +397,14 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": [{
 					"name": "disk_geometry",
 					"function": {
 						"name": "disk_geometry",
-						"disk_geometry": {"disks": [20480], "mode": "loose", "tolerance_mib": 0}
+						"diskGeometry": {"disks": [20480], "mode": "loose", "toleranceMib": 0}
 					}
 				}]
 			}`, "value is not one of the allowed values"),
@@ -412,18 +412,18 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1.5,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1.5,
 				"conditions": [{"name": "annotation", "expression": "Name = 'e2e'"}]
 			}`, "value must be an integer"),
 			ginkgo.Entry("no conditions", `{
 				"name": "e2e-reject",
 				"vendor": "E2E",
 				"category": "e2e",
-				"osv_verdict": "supported",
-				"max_confidence": "high",
-				"min_matched": 1,
+				"osvVerdict": "supported",
+				"confidence": "high",
+				"minMatched": 1,
 				"conditions": []
 			}`, "conditions"),
 		)
@@ -555,7 +555,7 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 			// Assert
 			gm.Expect(err).ToNot(gm.HaveOccurred())
 			gm.Expect(status).To(gm.Equal(400))
-			gm.Expect(body).To(gm.ContainSubstring("min_matched must be at least 1"))
+			gm.Expect(body).To(gm.ContainSubstring("minMatched must be at least 1"))
 
 			unchanged, err := agentSvc.GetApplianceRule(id)
 			gm.Expect(err).ToNot(gm.HaveOccurred())
@@ -607,6 +607,51 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 			ginkgo.Entry("zero", "0"),
 			ginkgo.Entry("negative", "-3"),
 		)
+	})
+
+	ginkgo.Context("Activating", func() {
+		// Given a stored active rule
+		// When it is deactivated, read back and activated again
+		// Then the flag follows the patch and the rest of the rule is untouched
+		ginkgo.It("should toggle the active flag", func() {
+			// Arrange
+			req := ruleRequest(uniqueRuleName("activate"))
+			id := createRule(req)
+
+			// Act
+			deactivated, status, err := agentSvc.ActivateApplianceRule(id, false)
+
+			// Assert
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(200))
+			gm.Expect(deactivated.Active).To(gm.BeFalse())
+
+			stored, err := agentSvc.GetApplianceRule(id)
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(stored.Active).To(gm.BeFalse())
+			gm.Expect(stored.Name).To(gm.Equal(req.Name))
+			gm.Expect(stored.Conditions).To(gm.HaveLen(1))
+
+			// Act
+			activated, status, err := agentSvc.ActivateApplianceRule(id, true)
+
+			// Assert
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(200))
+			gm.Expect(activated.Active).To(gm.BeTrue())
+		})
+
+		// Given no rule with the requested id
+		// When it is deactivated
+		// Then the response is not found
+		ginkgo.It("should return 404 for an unknown id", func() {
+			// Act
+			_, status, err := agentSvc.ActivateApplianceRule("4040", false)
+
+			// Assert
+			gm.Expect(err).To(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(404))
+		})
 	})
 
 	ginkgo.Context("Deleting", func() {

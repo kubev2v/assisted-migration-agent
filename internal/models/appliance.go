@@ -1,12 +1,17 @@
 package models
 
-type VirtualMachinesIdentites map[string]string
+type VirtualMachinesIdentites map[string]ApplianceVM
+
+type ApplianceVM struct {
+	Name       string
+	Confidence ConfidenceLevel
+}
 
 type Appliance struct {
 	Name            string
 	Vendor          string
 	Version         string
-	Confidence      int
+	Confidence      ConfidenceLevel
 	FullVersion     string
 	VendorUrl       string
 	ProductUrl      string
@@ -78,10 +83,13 @@ type Evidence struct {
 }
 
 type DetectionResult struct {
-	VirtualMachineID  string
-	RuleName          string
-	MatchedConditions []string
-	Confidence        ConfidenceLevel
+	VirtualMachineID   string
+	VirtualMachineName string
+	RuleName           string
+	RuleVendor         string
+	RuleConfidence     ConfidenceLevel
+	MatchedConditions  []string
+	Confidence         ConfidenceLevel
 }
 
 type DetectionError struct {
@@ -94,6 +102,7 @@ type Rule struct {
 	ID         int64
 	Name       string
 	Vendor     string
+	Active     bool
 	RuleKind   RuleKind
 	Category   string
 	OsvVerdict OsvVerdict
@@ -154,4 +163,18 @@ type FuncCondition[T any] struct {
 	Tier     int
 	FuncName string
 	Func     func(value T, vm ApplianceVirtualMachine) (bool, error)
+}
+
+// ApplianceRulesImportReport summarizes an appliance rules import.
+type ApplianceRulesImportReport struct {
+	Imported int
+	Total    int
+	Skipped  int
+	Errors   []ApplianceRuleImportError
+}
+
+// ApplianceRuleImportError describes a rule that was not imported.
+type ApplianceRuleImportError struct {
+	Name string
+	Err  error
 }

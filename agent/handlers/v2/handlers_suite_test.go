@@ -107,6 +107,9 @@ func (s *stubServiceProvider) LatestApplicationService() (*svc.ApplicationServic
 func (s *stubServiceProvider) LatestEstimationService() (*svc.EstimationService, error) {
 	return nil, nil
 }
+func (s *stubServiceProvider) LatestSizerService() (*svc.SizerService, error) {
+	return nil, nil
+}
 func (s *stubServiceProvider) ApplianceService(_ string) (*svc.ApplianceService, error) {
 	return nil, errServiceNotProvided
 }

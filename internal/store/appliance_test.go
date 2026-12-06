@@ -173,8 +173,14 @@ var _ = Describe("ApplianceStore", Ordered, func() {
 				dataSync := findAppliance(appliances, "DataSync")
 				Expect(dataSync.Vendor).To(Equal("AWS"))
 				Expect(dataSync.VirtualMachines).To(HaveLen(2))
-				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-1", "edge-01"))
-				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-2", "edge-02"))
+				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-1", models.ApplianceVM{
+					Name:       "edge-01",
+					Confidence: models.ConfidenceHighLevel,
+				}))
+				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-2", models.ApplianceVM{
+					Name:       "edge-02",
+					Confidence: models.ConfidenceHighLevel,
+				}))
 			})
 		})
 
@@ -227,8 +233,8 @@ var _ = Describe("ApplianceStore", Ordered, func() {
 		When("full product metadata is reported", func() {
 			// Given a product row with full metadata
 			// When the appliances are listed
-			// Then the metadata is carried over and the confidence defaults to 100
-			It("should carry the metadata and default confidence to 100", func() {
+			// Then the metadata is carried over and the confidence defaults to high
+			It("should carry the metadata and default confidence to high", func() {
 				// Act
 				appliances, err := s.Appliance().List(ctx, nil)
 				Expect(err).NotTo(HaveOccurred())
@@ -239,7 +245,7 @@ var _ = Describe("ApplianceStore", Ordered, func() {
 				Expect(meta.VendorUrl).To(Equal("https://example.test/vendor"))
 				Expect(meta.ProductUrl).To(Equal("https://example.test/product"))
 				Expect(meta.ApplicationUrl).To(Equal("https://example.test/app"))
-				Expect(meta.Confidence).To(Equal(100))
+				Expect(meta.Confidence).To(Equal(models.ConfidenceHighLevel))
 			})
 		})
 
@@ -255,7 +261,9 @@ var _ = Describe("ApplianceStore", Ordered, func() {
 				// Assert
 				ghost := findAppliance(appliances, "Ghost")
 				Expect(ghost.VirtualMachines).To(HaveLen(1))
-				Expect(ghost.VirtualMachines).To(HaveKeyWithValue("vm-orphan", ""))
+				Expect(ghost.VirtualMachines).To(HaveKeyWithValue("vm-orphan", models.ApplianceVM{
+					Confidence: models.ConfidenceHighLevel,
+				}))
 			})
 		})
 
@@ -272,7 +280,10 @@ var _ = Describe("ApplianceStore", Ordered, func() {
 				Expect(appliances).To(HaveLen(4))
 				dataSync := findAppliance(appliances, "DataSync")
 				Expect(dataSync.VirtualMachines).To(HaveLen(1))
-				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-1", "edge-01"))
+				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-1", models.ApplianceVM{
+					Name:       "edge-01",
+					Confidence: models.ConfidenceHighLevel,
+				}))
 				bigIP := findAppliance(appliances, "BIG-IP")
 				Expect(bigIP.VirtualMachines).To(HaveLen(1))
 			})
@@ -295,8 +306,14 @@ var _ = Describe("ApplianceStore", Ordered, func() {
 				Expect(appliances).To(HaveLen(4))
 				dataSync := findAppliance(appliances, "DataSync")
 				Expect(dataSync.VirtualMachines).To(HaveLen(2))
-				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-1", "edge-01"))
-				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-2", "edge-02"))
+				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-1", models.ApplianceVM{
+					Name:       "edge-01",
+					Confidence: models.ConfidenceHighLevel,
+				}))
+				Expect(dataSync.VirtualMachines).To(HaveKeyWithValue("vm-2", models.ApplianceVM{
+					Name:       "edge-02",
+					Confidence: models.ConfidenceHighLevel,
+				}))
 			})
 		})
 

@@ -67,11 +67,11 @@ type VM struct {
 	ToolsStatus        string
 	ToolsRunningStatus string
 
-	Disks            []Disk
-	HostPhysicalNICs []HostPhysicalNIC
-	NICs             []NIC
-	Devices          []Device
-	GuestNetworks    []GuestNetwork
+	Disks                  []Disk
+	HostPhysicalNICs       []HostPhysicalNIC
+	HostVMkernelInterfaces []VMkernelInterface
+	NICs                   []NIC
+	Devices                []Device
 
 	Issues []Issue
 
@@ -173,6 +173,7 @@ type HostPhysicalNIC struct {
 }
 
 type NIC struct {
+	PortGroup     *NetworkPortGroup
 	Adapter       string
 	MAC           string
 	Network       string
@@ -182,16 +183,29 @@ type NIC struct {
 	VlanID        string
 }
 
-type Device struct {
-	Kind string
+type VirtualSwitch struct {
+	ID   string
+	Name string
+	Type string
+	MTU  *int32
 }
 
-type GuestNetwork struct {
+type NetworkPortGroup struct {
+	ID     string
+	Name   string
+	Type   string
+	Switch *VirtualSwitch
+}
+
+type VMkernelInterface struct {
 	Device       string
-	MAC          string
-	IP           string
-	PrefixLength int32
-	Network      string
+	MTU          *int32
+	PortGroupRef string
+	PortGroup    *NetworkPortGroup
+}
+
+type Device struct {
+	Kind string
 }
 
 // VMFilterOptions holds the distinct values available for filtering VMs.

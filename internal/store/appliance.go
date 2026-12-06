@@ -21,6 +21,7 @@ const (
 	ruleColID         = "id"
 	ruleColName       = "name"
 	ruleColVendor     = "vendor"
+	ruleColActive     = "active"
 	ruleColCategory   = "category"
 	ruleColKind       = "kind"
 	ruleColOsvVerdict = "osv_verdict"
@@ -54,6 +55,7 @@ var listRulesStm = sq.Select(
 	"r.id",
 	"r.name",
 	"r.vendor",
+	"r.active",
 	"COALESCE(r.kind, 0) AS kind",
 	"r.category",
 	"r.osv_verdict",
@@ -143,7 +145,7 @@ func (s *ApplianceStore) List(ctx context.Context, filter sq.Sqlizer) ([]models.
 			current = &models.Appliance{
 				Name:            name,
 				Vendor:          "Unknown",
-				Confidence:      100,
+				Confidence:      models.ConfidenceHighLevel,
 				VirtualMachines: models.VirtualMachinesIdentites{},
 			}
 
@@ -171,7 +173,10 @@ func (s *ApplianceStore) List(ctx context.Context, filter sq.Sqlizer) ([]models.
 		if vmName.Valid {
 			n = vmName.String
 		}
-		current.VirtualMachines[vmID] = n
+		current.VirtualMachines[vmID] = models.ApplianceVM{
+			Name:       n,
+			Confidence: models.ConfidenceHighLevel,
+		}
 	}
 
 	if current != nil {
@@ -213,6 +218,7 @@ func (s *ApplianceStore) CreateRule(ctx context.Context, rule models.Rule) (mode
 		Columns(
 			ruleColName,
 			ruleColVendor,
+			ruleColActive,
 			ruleColCategory,
 			ruleColKind,
 			ruleColOsvVerdict,
@@ -222,6 +228,7 @@ func (s *ApplianceStore) CreateRule(ctx context.Context, rule models.Rule) (mode
 		Values(
 			rule.Name,
 			rule.Vendor,
+			rule.Active,
 			rule.Category,
 			int(rule.RuleKind),
 			int(rule.OsvVerdict),
@@ -265,6 +272,7 @@ func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error
 	query, args, err := sq.Update(rulesTable).
 		Set(ruleColName, rule.Name).
 		Set(ruleColVendor, rule.Vendor).
+		Set(ruleColActive, rule.Active).
 		Set(ruleColCategory, rule.Category).
 		Set(ruleColOsvVerdict, int(rule.OsvVerdict)).
 		Set(ruleColConfidence, int(rule.Confidence)).
@@ -276,15 +284,16 @@ func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error
 		return fmt.Errorf("building update rule query: %w", err)
 	}
 
-	// An update reports no changed rows when the stored values already match, so
-	// the returned id is what tells a missing rule apart from a no-op update.
+	// RETURNING id yields no row only when the id matches nothing, so a no rows
+	// error means the rule is missing. An update that changes nothing still
+	// returns its row.
 	var updatedID int64
 	if err := s.db.QueryRowContext(ctx, query, args...).Scan(&updatedID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return srvErrors.NewResourceNotFoundError("appliance rule", strconv.FormatInt(rule.ID, 10))
 		}
 
-		if isUniqueConstraintError(err) {
+		if strings.Contains(err.Error(), "Constraint Error") && strings.Contains(err.Error(), "Duplicate key") {
 			return srvErrors.NewDuplicateResourceError("rule", "name", rule.Name)
 		}
 
@@ -292,6 +301,89 @@ func (s *ApplianceStore) UpdateRule(ctx context.Context, rule models.Rule) error
 	}
 
 	return s.insertConditions(ctx, rule.ID, rule.Conditions)
+}
+
+func (s *ApplianceStore) DeleteRules(ctx context.Context, filter sq.Sqlizer) error {
+	idQuery := sq.Select(ruleColID).From(rulesTable)
+	if filter != nil {
+		idQuery = idQuery.Where(filter)
+	}
+
+	query, args, err := idQuery.ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete rules filter query: %w", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("querying rules to delete: %w", err)
+	}
+
+	var ruleIDs []int64
+	for rows.Next() {
+		var ruleID int64
+		if err := rows.Scan(&ruleID); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scanning rule id: %w", err)
+		}
+		ruleIDs = append(ruleIDs, ruleID)
+	}
+
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("reading rules to delete: %w", err)
+	}
+
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	if len(ruleIDs) == 0 {
+		return nil
+	}
+
+	conditionIDsQuery, conditionArgs, err := sq.Select(conditionColID).
+		From(ruleConditionsTable).
+		Where(sq.Eq{conditionColRuleID: ruleIDs}).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete disk geometry query: %w", err)
+	}
+
+	query, args, err = sq.Delete(diskGeometryTable).
+		Where(sq.Expr(geometryColRuleCondition+" IN ("+conditionIDsQuery+")", conditionArgs...)).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete disk geometry query: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("deleting disk geometry conditions: %w", err)
+	}
+
+	query, args, err = sq.Delete(ruleConditionsTable).
+		Where(sq.Eq{conditionColRuleID: ruleIDs}).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete conditions query: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("deleting rule conditions: %w", err)
+	}
+
+	query, args, err = sq.Delete(rulesTable).
+		Where(sq.Eq{ruleColID: ruleIDs}).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("building delete rules query: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("deleting rules: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteRule removes a rule and its conditions. It is idempotent: deleting a
@@ -430,6 +522,7 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 		var (
 			ruleID, tier                                 int64
 			ruleKind, osvVerdict, confidence, minMatched int
+			ruleActive                                   bool
 			ruleName, ruleVendor, ruleCategory           string
 			conditionName                                string
 			expression, funcName                         sql.NullString
@@ -442,6 +535,7 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 			&ruleID,
 			&ruleName,
 			&ruleVendor,
+			&ruleActive,
 			&ruleKind,
 			&ruleCategory,
 			&osvVerdict,
@@ -463,6 +557,7 @@ func (s *ApplianceStore) readRules(ctx context.Context, conditionFuncs models.Co
 				ID:         ruleID,
 				Name:       ruleName,
 				Vendor:     ruleVendor,
+				Active:     ruleActive,
 				RuleKind:   models.RuleKind(ruleKind),
 				Category:   ruleCategory,
 				OsvVerdict: models.OsvVerdict(osvVerdict),

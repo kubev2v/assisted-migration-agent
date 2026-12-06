@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
 	"github.com/kubev2v/migration-planner/pkg/opa"
 	"go.uber.org/zap"
 
@@ -126,6 +127,20 @@ func initV2(cfg *config.Configuration) (*server.Server, func(), error) {
 		return nil, nil, fmt.Errorf("failed to initialize v2 service: %w", err)
 	}
 
+	// import the rules
+	if path := cfg.Agent.ApplianceRulesFile; path != "" {
+		report, err := importApplianceRules(context.Background(), path, v2SvcMgr)
+		if err != nil {
+			zap.S().Errorw("Failed to import appliance rules", "path", path, "error", err)
+		} else {
+			zap.S().Infow("Imported appliance rules", "path", path, "imported", report.Imported, "skipped", report.Skipped)
+
+			for _, importErr := range report.Errors {
+				zap.S().Warnw("Skipped appliance rule", "path", path, "name", importErr.Name, "error", importErr.Err)
+			}
+		}
+	}
+
 	if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
 		handlers.RegisterValidators(v)
 	}
@@ -205,6 +220,7 @@ func NewAgentServiceManager(cfg *config.Configuration, pool *store.Pool, console
 	if err != nil {
 		return nil, fmt.Errorf("initializing image upgrade service: %w", err)
 	}
+	imageUpgrade.WithConsole(consoleClient, uuid.MustParse(cfg.Agent.ID))
 	managerOpts = append(managerOpts, service.WithImageUpgradeService(imageUpgrade))
 	manager := service.NewServiceManager(cfg.Agent.DataFolder, managerOpts...)
 
@@ -244,4 +260,21 @@ func initShared(cfg *config.Configuration) (*console.Client, *crypto.KeyManager,
 	}
 
 	return consoleClient, keyManager, nil
+}
+
+// importApplianceRules opens the configured rules file and hands its content to
+// the appliance rules service. The service owns parsing and applying the rules.
+func importApplianceRules(ctx context.Context, path string, manager *service.ServiceManager) (models.ApplianceRulesImportReport, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return models.ApplianceRulesImportReport{}, err
+	}
+	defer func() { _ = file.Close() }()
+
+	rulesSvc, err := manager.ApplianceRulesService()
+	if err != nil {
+		return models.ApplianceRulesImportReport{}, err
+	}
+
+	return rulesSvc.Import(ctx, file)
 }

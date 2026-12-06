@@ -25,6 +25,23 @@ func RunCollection(ctx context.Context, db *sql.DB, database string) error {
 	return run(ctx, db, collectionMigrationFiles, "collection", table)
 }
 
+// MainVersions returns the versions of the main schema migrations in the order
+// they are applied, so callers can assert on migration results without hard
+// coding the current version numbers.
+func MainVersions() ([]int, error) {
+	r, err := loadRegistry(mainMigrationFiles, "main")
+	if err != nil {
+		return nil, err
+	}
+
+	versions := make([]int, 0, len(r))
+	for _, m := range r {
+		versions = append(versions, m.Version)
+	}
+
+	return versions, nil
+}
+
 func ValidateMain(ctx context.Context, db *sql.DB) error {
 	return validate(ctx, db, mainMigrationFiles, "main", `"agent"."main"."schema_migrations"`)
 }

@@ -1,14 +1,18 @@
 package v2
 
 import (
+	"cmp"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kubev2v/migration-planner-common/estimations/estimation"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
@@ -63,6 +67,11 @@ func (a *AgentStatus) FromModel(m models.AgentStatus) {
 		CurrentVersion: s.CurrentVersion,
 		Upload:         ImageUploadStatus{State: ImageUploadStatusState(s.Upload.State), LastError: s.Upload.LastError},
 		UpgradeError:   s.UpgradeError,
+	}
+	if l := s.Latest; l != nil {
+		a.ImageUpgradeStatus.Latest = &ImageUpgradeLatest{
+			UpdateAvailable: l.UpdateAvailable, LatestVersion: l.LatestVersion, MeetsMinimumVersion: l.MeetsMinimumVersion, Reason: l.Reason,
+		}
 	}
 	if s.Upgrade != nil {
 		r := s.Upgrade
@@ -154,6 +163,24 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 	if vm.Annotation != "" {
 		details.Annotation = &vm.Annotation
 	}
+
+	interfaces := make([]VMkernelInterface, 0, len(vm.HostVMkernelInterfaces))
+	for _, iface := range vm.HostVMkernelInterfaces {
+		item := VMkernelInterface{
+			Device: iface.Device,
+			Mtu:    iface.MTU,
+		}
+
+		if iface.PortGroupRef != "" {
+			item.PortGroupRef = &iface.PortGroupRef
+		}
+
+		item.PortGroup = newNetworkPortGroup(iface.PortGroup)
+		interfaces = append(interfaces, item)
+	}
+
+	details.HostVmkernelInterfaces = &interfaces
+
 	if vm.UUID != "" {
 		details.Uuid = &vm.UUID
 	}
@@ -326,6 +353,8 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 			Ipv4Addresses: &ipv4,
 			Ipv6Addresses: &ipv6,
 		}
+		nic.PortGroup = newNetworkPortGroup(n.PortGroup)
+
 		details.Nics = append(details.Nics, nic)
 	}
 
@@ -335,27 +364,6 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 			devices = append(devices, VirtualMachineDevice{Kind: &d.Kind})
 		}
 		details.Devices = &devices
-	}
-
-	if len(vm.GuestNetworks) > 0 {
-		networks := make([]GuestNetwork, 0, len(vm.GuestNetworks))
-		for _, g := range vm.GuestNetworks {
-			gn := GuestNetwork{
-				Mac: &g.MAC,
-				Ip:  &g.IP,
-			}
-			if g.Device != "" {
-				gn.Device = &g.Device
-			}
-			if g.Network != "" {
-				gn.Network = &g.Network
-			}
-			if g.PrefixLength > 0 {
-				gn.PrefixLength = &g.PrefixLength
-			}
-			networks = append(networks, gn)
-		}
-		details.GuestNetworks = &networks
 	}
 
 	if len(vm.InspectionConcerns) > 0 {
@@ -819,27 +827,91 @@ func NewApplicationList(apps []models.ApplicationOverview) []ApplicationOverview
 	return apiApps
 }
 
-func NewApplianceList(appliances []models.Appliance) []Appliance {
-	apiAppliances := make([]Appliance, 0, len(appliances))
+func NewApplianceList(appliances []models.Appliance) ApplianceEvidenceListResponse {
+	apiAppliances := make(ApplianceEvidenceListResponse, 0, len(appliances))
 
 	for _, appliance := range appliances {
-		vms := make([]VirtualMachineIdentity, 0, len(appliance.VirtualMachines))
+		vms := make([]ApplianceVM, 0, len(appliance.VirtualMachines))
 
-		for id, name := range appliance.VirtualMachines {
-			vms = append(vms, VirtualMachineIdentity{Id: id, Name: name})
+		for id, vm := range appliance.VirtualMachines {
+			vms = append(vms, ApplianceVM{Id: id, Name: vm.Name, ComputedConfidence: int(vm.Confidence)})
 		}
 
-		apiAppliances = append(apiAppliances, Appliance{
-			Name:       appliance.Name,
-			Vendor:     appliance.Vendor,
-			Version:    appliance.Version,
-			Confidence: appliance.Confidence,
-			VmCount:    len(vms),
-			Vms:        vms,
+		slices.SortFunc(vms, func(a, b ApplianceVM) int {
+			return cmp.Compare(a.Id, b.Id)
+		})
+
+		apiAppliances = append(apiAppliances, ApplianceEvidence{
+			Name:           appliance.Name,
+			Vendor:         appliance.Vendor,
+			Version:        appliance.Version,
+			RuleConfidence: int(appliance.Confidence),
+			VmCount:        len(vms),
+			Vms:            vms,
 		})
 	}
 
 	return apiAppliances
+}
+
+// NewApplianceDetectionResponse groups detection results by rule name. Each
+// detected rule becomes an appliance whose VMs keep their own confidence. A VM
+// is undetected when no rule classified it.
+func NewApplianceDetectionResponse(detected, notDetected []models.DetectionResult) ApplianceDetectionResponse {
+	appliancesByName := make(map[string]models.Appliance, len(detected))
+	detectedVMIDs := make(map[string]struct{}, len(detected))
+
+	for _, result := range detected {
+		detectedVMIDs[result.VirtualMachineID] = struct{}{}
+
+		appliance, found := appliancesByName[result.RuleName]
+		if !found {
+			appliance = models.Appliance{
+				Name:            result.RuleName,
+				Vendor:          result.RuleVendor,
+				Confidence:      result.RuleConfidence,
+				VirtualMachines: models.VirtualMachinesIdentites{},
+			}
+		}
+
+		appliance.VirtualMachines[result.VirtualMachineID] = models.ApplianceVM{
+			Name:       result.VirtualMachineName,
+			Confidence: result.Confidence,
+		}
+
+		appliancesByName[result.RuleName] = appliance
+	}
+
+	appliances := make([]models.Appliance, 0, len(appliancesByName))
+	for _, appliance := range appliancesByName {
+		appliances = append(appliances, appliance)
+	}
+
+	undetected := make([]VirtualMachineIdentity, 0)
+	seenUndetected := make(map[string]struct{}, len(notDetected))
+
+	for _, result := range notDetected {
+		if _, detected := detectedVMIDs[result.VirtualMachineID]; detected {
+			continue
+		}
+
+		if _, seen := seenUndetected[result.VirtualMachineID]; seen {
+			continue
+		}
+
+		seenUndetected[result.VirtualMachineID] = struct{}{}
+		undetected = append(undetected, VirtualMachineIdentity{Id: result.VirtualMachineID, Name: result.VirtualMachineName})
+	}
+
+	slices.SortFunc(undetected, func(a, b VirtualMachineIdentity) int {
+		return cmp.Compare(a.Id, b.Id)
+	})
+
+	return ApplianceDetectionResponse{
+		Detected:          NewApplianceList(appliances),
+		UndetectedVmCount: len(undetected),
+		UndetectedVms:     undetected,
+	}
 }
 
 // NewApplianceRuleFromModel converts a stored rule into its API shape. The rule
@@ -866,12 +938,12 @@ func NewApplianceRuleFromModel(rule models.Rule) (ApplianceRule, error) {
 		osvVerdict = ApplianceRuleOsvVerdictSupported
 	}
 
-	maxConfidence := ApplianceRuleMaxConfidenceLow
+	confidence := ApplianceRuleConfidenceLow
 	switch rule.Confidence {
 	case models.ConfidenceHighLevel:
-		maxConfidence = ApplianceRuleMaxConfidenceHigh
+		confidence = ApplianceRuleConfidenceHigh
 	case models.ConfidenceMediumLevel:
-		maxConfidence = ApplianceRuleMaxConfidenceMedium
+		confidence = ApplianceRuleConfidenceMedium
 	}
 
 	conditions := make([]ApplianceRuleCondition, 0, len(rule.Conditions))
@@ -909,15 +981,16 @@ func NewApplianceRuleFromModel(rule models.Rule) (ApplianceRule, error) {
 	}
 
 	return ApplianceRule{
-		Id:            &id,
-		Name:          rule.Name,
-		Vendor:        rule.Vendor,
-		Category:      rule.Category,
-		Kind:          kind,
-		OsvVerdict:    osvVerdict,
-		MaxConfidence: maxConfidence,
-		MinMatched:    json.Number(strconv.Itoa(rule.MinMatches)),
-		Conditions:    conditions,
+		Id:         &id,
+		Name:       rule.Name,
+		Vendor:     rule.Vendor,
+		Category:   rule.Category,
+		Kind:       kind,
+		Active:     rule.Active,
+		OsvVerdict: osvVerdict,
+		Confidence: confidence,
+		MinMatched: json.Number(strconv.Itoa(rule.MinMatches)),
+		Conditions: conditions,
 	}, nil
 }
 
@@ -927,7 +1000,7 @@ func NewApplianceRuleFromModel(rule models.Rule) (ApplianceRule, error) {
 func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 	minMatched, err := req.MinMatched.Int64()
 	if err != nil {
-		return models.Rule{}, fmt.Errorf("min_matched must be an integer, got %q", req.MinMatched)
+		return models.Rule{}, fmt.Errorf("minMatched must be an integer, got %q", req.MinMatched)
 	}
 
 	osvVerdict := models.OsvBlocked
@@ -940,12 +1013,12 @@ func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 		osvVerdict = models.OsvUnknown
 	}
 
-	maxConfidence := models.ConfidenceLowerLevel
-	switch req.MaxConfidence {
-	case ApplianceRuleRequestMaxConfidenceHigh:
-		maxConfidence = models.ConfidenceHighLevel
-	case ApplianceRuleRequestMaxConfidenceMedium:
-		maxConfidence = models.ConfidenceMediumLevel
+	confidence := models.ConfidenceLowerLevel
+	switch req.Confidence {
+	case ApplianceRuleRequestConfidenceHigh:
+		confidence = models.ConfidenceHighLevel
+	case ApplianceRuleRequestConfidenceMedium:
+		confidence = models.ConfidenceMediumLevel
 	}
 
 	conditions := make([]any, 0, len(req.Conditions))
@@ -973,7 +1046,7 @@ func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 
 				tolerance, err := geometry.ToleranceMib.Int64()
 				if err != nil {
-					return models.Rule{}, fmt.Errorf("tolerance_mib must be an integer, got %q", geometry.ToleranceMib)
+					return models.Rule{}, fmt.Errorf("toleranceMib must be an integer, got %q", geometry.ToleranceMib)
 				}
 
 				input.Function.DiskGeometry = &models.DiskGeometry{
@@ -991,11 +1064,121 @@ func NewRuleFromRequest(req ApplianceRuleRequest) (models.Rule, error) {
 		Name:       req.Name,
 		Vendor:     req.Vendor,
 		Category:   req.Category,
+		Active:     req.Active == nil || *req.Active,
+		RuleKind:   models.CustomRule,
 		OsvVerdict: osvVerdict,
-		Confidence: maxConfidence,
+		Confidence: confidence,
 		MinMatches: int(minMatched),
 		Conditions: conditions,
 	}, nil
+}
+
+// ToModel converts a ClusterRequirementsRequest to a models.ClusterRequirementsRequestForm.
+func (r ClusterRequirementsRequest) ToModel() models.ClusterRequirementsRequestForm {
+	form := models.ClusterRequirementsRequestForm{
+		WorkerNodeCPU:           r.WorkerNodeCPU,
+		WorkerNodeMemory:        r.WorkerNodeMemory,
+		WorkerNodeThreads:       r.WorkerNodeThreads,
+		ControlPlaneSchedulable: r.ControlPlaneSchedulable,
+		ControlPlaneCPU:         r.ControlPlaneCPU,
+		ControlPlaneMemory:      r.ControlPlaneMemory,
+		HostedControlPlane:      r.HostedControlPlane,
+		CompactMode:             r.CompactMode,
+	}
+
+	switch r.CpuOverCommitRatio {
+	case CpuOneToOne:
+		form.CPUOverCommitMultiplier = 1
+	case CpuOneToTwo:
+		form.CPUOverCommitMultiplier = 2
+	case CpuOneToFour:
+		form.CPUOverCommitMultiplier = 4
+	case CpuOneToSix:
+		form.CPUOverCommitMultiplier = 6
+	case CpuOneToEight:
+		form.CPUOverCommitMultiplier = 8
+	}
+
+	switch r.MemoryOverCommitRatio {
+	case MemoryOneToOne:
+		form.MemoryOverCommitMultiplier = 1
+	case MemoryOneToTwo:
+		form.MemoryOverCommitMultiplier = 2
+	case MemoryOneToFour:
+		form.MemoryOverCommitMultiplier = 4
+	}
+
+	if r.FilterExpression != nil {
+		form.Expression = *r.FilterExpression
+	}
+	if r.ControlPlaneNodeCount != nil {
+		count := int(*r.ControlPlaneNodeCount)
+		form.ControlPlaneNodeCount = &count
+	}
+
+	return form
+}
+
+// NewClusterRequirementsResponseFromModel converts a models.ClusterRequirementsResponse to the API type.
+func NewClusterRequirementsResponseFromModel(result models.ClusterRequirementsResponse) ClusterRequirementsResponse {
+	response := ClusterRequirementsResponse{
+		ClusterSizing: newClusterSizingFromModel(result.ClusterSizing),
+		ResourceConsumption: SizingResourceConsumption{
+			Cpu:    result.ResourceConsumption.CPU,
+			Memory: result.ResourceConsumption.Memory,
+		},
+		InventoryTotals: InventoryTotals{
+			TotalVMs:    result.InventoryTotals.TotalVMs,
+			TotalCPU:    result.InventoryTotals.TotalCPU,
+			TotalMemory: result.InventoryTotals.TotalMemory,
+		},
+	}
+
+	if result.OptimizedSizing != nil {
+		sizing := newClusterSizingFromModel(*result.OptimizedSizing)
+		response.OptimizedSizing = &sizing
+	}
+	if result.Savings != nil {
+		response.Savings = &Savings{
+			NodesSaved:          result.Savings.NodesSaved,
+			PercentageReduction: result.Savings.PercentageReduction,
+			Description:         result.Savings.Description,
+		}
+	}
+	if result.OptimizationStatus != nil {
+		response.OptimizationStatus = &OptimizationStatus{
+			Attempted: result.OptimizationStatus.Attempted,
+			Reason:    OptimizationStatusReason(result.OptimizationStatus.Reason),
+		}
+	}
+	if result.ResourceConsumption.Limits != nil {
+		response.ResourceConsumption.Limits = &SizingResourceLimits{
+			Cpu:    result.ResourceConsumption.Limits.CPU,
+			Memory: result.ResourceConsumption.Limits.Memory,
+		}
+	}
+	if result.ResourceConsumption.OverCommitRatio != nil {
+		response.ResourceConsumption.OverCommitRatio = &SizingOverCommitRatio{
+			Cpu:    result.ResourceConsumption.OverCommitRatio.CPU,
+			Memory: result.ResourceConsumption.OverCommitRatio.Memory,
+		}
+	}
+
+	return response
+}
+
+func newClusterSizingFromModel(sizing models.ClusterSizing) ClusterSizing {
+	return ClusterSizing{
+		TotalNodes:           sizing.TotalNodes,
+		WorkerNodes:          sizing.WorkerNodes,
+		ControlPlaneNodes:    sizing.ControlPlaneNodes,
+		FailoverNodes:        sizing.FailoverNodes,
+		TotalCPU:             sizing.TotalCPU,
+		TotalMemory:          sizing.TotalMemory,
+		CpuUtilizationMax:    sizing.CPUUtilizationMax,
+		MemoryUtilizationMax: sizing.MemoryUtilizationMax,
+		Confidence:           sizing.Confidence,
+	}
 }
 
 // NewMigrationComplexityResponseFromModel converts a models.MigrationComplexityResult to the API type.
@@ -1032,4 +1215,140 @@ func NewMigrationComplexityResponseFromModel(result models.MigrationComplexityRe
 	}
 
 	return response
+}
+
+// ToModel converts a MigrationEstimationRequest to the internal model.
+func (r MigrationEstimationRequest) ToModel() models.MigrationEstimationRequestParams {
+	var params models.MigrationEstimationRequestParams
+	if r.FilterExpression != nil {
+		params.Expression = *r.FilterExpression
+	}
+	if r.EstimationSchema != nil {
+		params.Schemas = *r.EstimationSchema
+	}
+	if r.Params != nil {
+		params.Parameters = make([]estimation.Param, 0, len(*r.Params))
+		for key, value := range *r.Params {
+			params.Parameters = append(params.Parameters, estimation.Param{Key: key, Value: value})
+		}
+	}
+	return params
+}
+
+// NewMigrationEstimationResponseFromModel converts a models.MigrationEstimationResult to the API type.
+func NewMigrationEstimationResponseFromModel(result models.MigrationEstimationResult) MigrationEstimationResponse {
+	return MigrationEstimationResponse{
+		Estimation:        newSchemaEstimations(result.Estimation),
+		EstimationContext: newEstimationContext(result.EstimationContext),
+	}
+}
+
+// NewMigrationEstimationByComplexityResponseFromModel converts a
+// models.MigrationEstimationByComplexityResult to the API type.
+func NewMigrationEstimationByComplexityResponseFromModel(result models.MigrationEstimationByComplexityResult) MigrationEstimationByComplexityResponse {
+	entries := make([]OsDiskEstimationEntry, len(result.ComplexityByOSDisk))
+	for i, bucket := range result.ComplexityByOSDisk {
+		entries[i] = OsDiskEstimationEntry{
+			Score:           bucket.Score,
+			VmCount:         bucket.VMCount,
+			TotalDiskSizeTB: float32(bucket.TotalSizeTB),
+		}
+		if bucket.Estimation != nil {
+			estimates := newSchemaEstimations(bucket.Estimation)
+			entries[i].Estimation = &estimates
+		}
+	}
+
+	matrix := make(map[string]map[string]int, len(result.ComplexityMatrix))
+	for osScore, diskScores := range result.ComplexityMatrix {
+		inner := make(map[string]int, len(diskScores))
+		for diskScore, combinedScore := range diskScores {
+			inner[strconv.Itoa(diskScore)] = combinedScore
+		}
+		matrix[strconv.Itoa(osScore)] = inner
+	}
+
+	ctx := newEstimationContext(result.EstimationContext)
+	return MigrationEstimationByComplexityResponse{
+		ComplexityByOsDisk: entries,
+		ComplexityMatrix:   matrix,
+		EstimationContext:  &ctx,
+	}
+}
+
+func newSchemaEstimations(results map[string]estimation.Result) map[string]SchemaEstimationResult {
+	estimates := make(map[string]SchemaEstimationResult, len(results))
+	for schema, result := range results {
+		breakdown := make(map[string]EstimationDetail, len(result.Breakdown))
+		for name, estimate := range result.Breakdown {
+			detail := EstimationDetail{Reason: estimate.Reason}
+			if estimate.IsRanged() {
+				minDuration := estimate.MinDuration.String()
+				maxDuration := estimate.MaxDuration.String()
+				detail.MinDuration = &minDuration
+				detail.MaxDuration = &maxDuration
+			} else {
+				duration := estimate.Duration.String()
+				detail.Duration = &duration
+			}
+			breakdown[name] = detail
+		}
+
+		estimates[schema] = SchemaEstimationResult{
+			MinTotalDuration: result.MinTotalDuration.String(),
+			MaxTotalDuration: result.MaxTotalDuration.String(),
+			Breakdown:        breakdown,
+		}
+	}
+	return estimates
+}
+
+func newEstimationContext(ctx models.EstimationContext) EstimationContext {
+	params := make(map[string]float32, len(ctx.Parameters))
+	for _, param := range ctx.Parameters {
+		switch value := param.Value.(type) {
+		case float64:
+			params[param.Key] = float32(value)
+		case float32:
+			params[param.Key] = value
+		case int:
+			params[param.Key] = float32(value)
+		case int64:
+			params[param.Key] = float32(value)
+		}
+	}
+	return EstimationContext{Schemas: &ctx.Schemas, Params: &params}
+}
+
+func newNetworkPortGroup(group *models.NetworkPortGroup) *NetworkPortGroup {
+	if group == nil {
+		return nil
+	}
+
+	result := &NetworkPortGroup{
+		Name: group.Name,
+		Type: group.Type,
+	}
+
+	if group.ID != "" {
+		result.Id = &group.ID
+	}
+
+	sw := group.Switch
+	if sw != nil {
+		result.Switch = &VirtualSwitch{
+			Type: sw.Type,
+			Mtu:  sw.MTU,
+		}
+
+		if sw.ID != "" {
+			result.Switch.Id = &sw.ID
+		}
+
+		if sw.Name != "" {
+			result.Switch.Name = &sw.Name
+		}
+	}
+
+	return result
 }

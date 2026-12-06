@@ -90,6 +90,24 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 	if vm.Annotation != "" {
 		details.Annotation = &vm.Annotation
 	}
+
+	interfaces := make([]VMkernelInterface, 0, len(vm.HostVMkernelInterfaces))
+	for _, iface := range vm.HostVMkernelInterfaces {
+		item := VMkernelInterface{
+			Device: iface.Device,
+			Mtu:    iface.MTU,
+		}
+
+		if iface.PortGroupRef != "" {
+			item.PortGroupRef = &iface.PortGroupRef
+		}
+
+		item.PortGroup = newNetworkPortGroup(iface.PortGroup)
+		interfaces = append(interfaces, item)
+	}
+
+	details.HostVmkernelInterfaces = &interfaces
+
 	if vm.UUID != "" {
 		details.Uuid = &vm.UUID
 	}
@@ -262,6 +280,8 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 			Ipv4Addresses: &ipv4,
 			Ipv6Addresses: &ipv6,
 		}
+		nic.PortGroup = newNetworkPortGroup(n.PortGroup)
+
 		details.Nics = append(details.Nics, nic)
 	}
 
@@ -271,27 +291,6 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 			devices = append(devices, VirtualMachineDevice{Kind: &d.Kind})
 		}
 		details.Devices = &devices
-	}
-
-	if len(vm.GuestNetworks) > 0 {
-		networks := make([]GuestNetwork, 0, len(vm.GuestNetworks))
-		for _, g := range vm.GuestNetworks {
-			gn := GuestNetwork{
-				Mac: &g.MAC,
-				Ip:  &g.IP,
-			}
-			if g.Device != "" {
-				gn.Device = &g.Device
-			}
-			if g.Network != "" {
-				gn.Network = &g.Network
-			}
-			if g.PrefixLength > 0 {
-				gn.PrefixLength = &g.PrefixLength
-			}
-			networks = append(networks, gn)
-		}
-		details.GuestNetworks = &networks
 	}
 
 	if len(vm.InspectionConcerns) > 0 {
@@ -736,4 +735,37 @@ func newEstimationContext(ctx models.EstimationContext) EstimationContext {
 		}
 	}
 	return EstimationContext{Schemas: &ctx.Schemas, Params: &params}
+}
+
+func newNetworkPortGroup(group *models.NetworkPortGroup) *NetworkPortGroup {
+	if group == nil {
+		return nil
+	}
+
+	result := &NetworkPortGroup{
+		Name: group.Name,
+		Type: group.Type,
+	}
+
+	if group.ID != "" {
+		result.Id = &group.ID
+	}
+
+	sw := group.Switch
+	if sw != nil {
+		result.Switch = &VirtualSwitch{
+			Type: sw.Type,
+			Mtu:  sw.MTU,
+		}
+
+		if sw.ID != "" {
+			result.Switch.Id = &sw.ID
+		}
+
+		if sw.Name != "" {
+			result.Switch.Name = &sw.Name
+		}
+	}
+
+	return result
 }

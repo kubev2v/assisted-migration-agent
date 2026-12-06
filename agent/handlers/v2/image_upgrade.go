@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/services"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
@@ -20,6 +21,25 @@ func (h *Handler) PostImageUpgrade(c *gin.Context) {
 	imageUpgrade := h.svc.ImageUpgradeService()
 	if imageUpgrade == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "image upgrade service is unavailable"})
+		return
+	}
+	// No body: connected mode, download the image the console offers.
+	if c.Request.ContentLength == 0 {
+		mode, err := h.svc.ConsoleService().GetMode(c.Request.Context())
+		if err != nil {
+			writeImageUpgradeError(c, err)
+			return
+		}
+		if mode != models.AgentModeConnected {
+			writeImageUpgradeError(c, srvErrors.NewModeConflictError("image download requires connected mode"))
+			return
+		}
+
+		if err := imageUpgrade.StartDownload(c.Request.Context()); err != nil {
+			writeImageUpgradeError(c, err)
+			return
+		}
+		c.Status(http.StatusAccepted)
 		return
 	}
 	body := &imageUpgradeBodyCounter{Reader: http.MaxBytesReader(c.Writer, c.Request.Body, services.MaxImageUpgradeImageSize+maxImageUpgradeMultipartOverhead)}
@@ -129,8 +149,10 @@ func writeImageUpgradeError(c *gin.Context, err error) {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		code = http.StatusServiceUnavailable
 		message = "image upload was interrupted"
-	case srvErrors.IsModeConflictError(err), srvErrors.IsOperationInProgressError(err):
+	case srvErrors.IsModeConflictError(err), srvErrors.IsOperationInProgressError(err), srvErrors.IsNoImageUpgradeError(err):
 		code = http.StatusConflict
+	case srvErrors.IsImageUpgradeConsoleError(err):
+		code = http.StatusServiceUnavailable
 	case srvErrors.IsInvalidImageUpgradeImageError(err):
 		code = http.StatusBadRequest
 	case srvErrors.IsImageUpgradePayloadTooLargeError(err):

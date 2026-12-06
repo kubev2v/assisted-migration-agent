@@ -158,10 +158,10 @@ var _ = Describe("NewApplianceList", func() {
 			Name:       "DataSync",
 			Vendor:     "AWS",
 			Version:    "2.0",
-			Confidence: 100,
+			Confidence: models.ConfidenceHighLevel,
 			VirtualMachines: models.VirtualMachinesIdentites{
-				"vm-1": "web-server",
-				"vm-2": "db-server",
+				"vm-1": {Name: "web-server", Confidence: models.ConfidenceHighLevel},
+				"vm-2": {Name: "db-server", Confidence: models.ConfidenceMediumLevel},
 			},
 		}}
 
@@ -173,11 +173,11 @@ var _ = Describe("NewApplianceList", func() {
 		Expect(result[0].Name).To(Equal("DataSync"))
 		Expect(result[0].Vendor).To(Equal("AWS"))
 		Expect(result[0].Version).To(Equal("2.0"))
-		Expect(result[0].Confidence).To(Equal(100))
+		Expect(result[0].RuleConfidence).To(Equal(int(models.ConfidenceHighLevel)))
 		Expect(result[0].VmCount).To(Equal(2))
 		Expect(result[0].Vms).To(ConsistOf(
-			v2.VirtualMachineIdentity{Id: "vm-1", Name: "web-server"},
-			v2.VirtualMachineIdentity{Id: "vm-2", Name: "db-server"},
+			v2.ApplianceVM{Id: "vm-1", Name: "web-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
+			v2.ApplianceVM{Id: "vm-2", Name: "db-server", ComputedConfidence: int(models.ConfidenceMediumLevel)},
 		))
 	})
 
@@ -189,9 +189,9 @@ var _ = Describe("NewApplianceList", func() {
 		Expect(result).ToNot(BeNil())
 		Expect(result).To(BeEmpty())
 
-		raw, err := json.Marshal(v2.ApplianceListResponse{Appliances: result})
+		raw, err := json.Marshal(result)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(string(raw)).To(Equal(`{"appliances":[]}`))
+		Expect(string(raw)).To(Equal(`[]`))
 	})
 })
 
@@ -331,7 +331,7 @@ var _ = Describe("NewApplianceRuleFromModel", func() {
 		Expect(apiRule.Category).To(Equal("Database"))
 		Expect(apiRule.Kind).To(Equal(v2.Custom))
 		Expect(apiRule.OsvVerdict).To(Equal(v2.ApplianceRuleOsvVerdictConditional))
-		Expect(apiRule.MaxConfidence).To(Equal(v2.ApplianceRuleMaxConfidenceMedium))
+		Expect(apiRule.Confidence).To(Equal(v2.ApplianceRuleConfidenceMedium))
 		Expect(apiRule.MinMatched).To(Equal(json.Number("2")))
 		Expect(apiRule.Conditions).To(Equal([]v2.ApplianceRuleCondition{
 			{Name: "annotation", Expression: ptr(`Name ~ /^ORA-/`)},
@@ -417,7 +417,7 @@ var _ = DescribeTable("NewApplianceRuleFromModel OSV verdict",
 )
 
 var _ = DescribeTable("NewApplianceRuleFromModel confidence",
-	func(confidence models.ConfidenceLevel, want v2.ApplianceRuleMaxConfidence) {
+	func(confidence models.ConfidenceLevel, want v2.ApplianceRuleConfidence) {
 		// Arrange
 		rule := models.Rule{
 			Name:       "rule",
@@ -430,11 +430,11 @@ var _ = DescribeTable("NewApplianceRuleFromModel confidence",
 
 		// Assert
 		Expect(err).NotTo(HaveOccurred())
-		Expect(apiRule.MaxConfidence).To(Equal(want))
+		Expect(apiRule.Confidence).To(Equal(want))
 	},
-	Entry("high", models.ConfidenceHighLevel, v2.ApplianceRuleMaxConfidenceHigh),
-	Entry("medium", models.ConfidenceMediumLevel, v2.ApplianceRuleMaxConfidenceMedium),
-	Entry("low", models.ConfidenceLowerLevel, v2.ApplianceRuleMaxConfidenceLow),
+	Entry("high", models.ConfidenceHighLevel, v2.ApplianceRuleConfidenceHigh),
+	Entry("medium", models.ConfidenceMediumLevel, v2.ApplianceRuleConfidenceMedium),
+	Entry("low", models.ConfidenceLowerLevel, v2.ApplianceRuleConfidenceLow),
 )
 
 var _ = DescribeTable("NewApplianceRuleFromModel kind",
@@ -464,12 +464,12 @@ var _ = Describe("NewRuleFromRequest", func() {
 	It("should map both condition shapes", func() {
 		// Arrange
 		req := v2.ApplianceRuleRequest{
-			Name:          "ora",
-			Vendor:        "Oracle",
-			Category:      "Database",
-			OsvVerdict:    v2.ApplianceRuleRequestOsvVerdictSupported,
-			MaxConfidence: v2.ApplianceRuleRequestMaxConfidenceHigh,
-			MinMatched:    json.Number("1"),
+			Name:       "ora",
+			Vendor:     "Oracle",
+			Category:   "Database",
+			OsvVerdict: v2.ApplianceRuleRequestOsvVerdictSupported,
+			Confidence: v2.ApplianceRuleRequestConfidenceHigh,
+			MinMatched: json.Number("1"),
 			Conditions: []v2.ApplianceRuleCondition{
 				{Name: "annotation", Expression: ptr(`Name ~ /^ORA-/`)},
 				{
@@ -562,6 +562,6 @@ var _ = Describe("NewRuleFromRequest", func() {
 		_, err := v2.NewRuleFromRequest(req)
 
 		// Assert
-		Expect(err).To(MatchError(ContainSubstring("tolerance_mib must be an integer")))
+		Expect(err).To(MatchError(ContainSubstring("toleranceMib must be an integer")))
 	})
 })

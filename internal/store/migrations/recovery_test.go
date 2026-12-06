@@ -406,6 +406,10 @@ func seedCollection(t *testing.T, folder, name string, preexisting, latest bool)
 	_, err := db.Exec(`CREATE TABLE vinfo ("VM ID" VARCHAR PRIMARY KEY);
 		CREATE TABLE vdisk ("VM ID" VARCHAR);
 		CREATE TABLE vdatastore ("Name" VARCHAR);
+		CREATE TABLE vnetwork ("VM ID" VARCHAR);
+		CREATE TABLE dvport ("Port" VARCHAR);
+		CREATE TABLE vport ("Host" VARCHAR);
+		CREATE TABLE dvswitch ("Name" VARCHAR);
 		CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMP DEFAULT now());`)
 	require.NoError(t, err)
 	content, err := collectionMigrationFiles.ReadFile("collection/up/001_initial.sql")

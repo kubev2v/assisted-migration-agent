@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -94,6 +96,47 @@ var _ = Describe("Console Service", func() {
 
 			// Assert
 			Expect(consoleSrv.Status().Error).To(BeNil())
+		})
+	})
+
+	Context("image upgrade check", func() {
+		// Given a planner that accepts status reports but fails the image upgrade check with a 4xx
+		// When the console cycle runs the image upgrade check
+		// Then reporting keeps running, because a 4xx from a cycle step otherwise stops it for good
+		It("does not stop reporting when the image upgrade check fails", func() {
+			var checks atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/image-upgrade-status") {
+					checks.Add(1)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+			client, err := console.NewConsoleClient(server.URL, "")
+			Expect(err).NotTo(HaveOccurred())
+
+			imageUpgrade, err := services.NewImageUpgradeService(tmpDir, "v0.31.0", func(context.Context) (models.AgentMode, error) {
+				return models.AgentModeConnected, nil
+			})
+			Expect(err).NotTo(HaveOccurred())
+			defer imageUpgrade.Stop()
+			imageUpgrade.WithConsole(client, uuid.MustParse(cfg.ID))
+			mgr = services.NewServiceManager(tmpDir, services.WithPool(pool), services.WithImageUpgradeService(imageUpgrade))
+
+			consoleSrv, err := services.NewConsoleService(cfg, client, mgr, st)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(consoleSrv.SetMode(context.Background(), models.AgentModeConnected)).To(Succeed())
+			defer func() { _ = consoleSrv.SetMode(context.Background(), models.AgentModeDisconnected) }()
+
+			Eventually(checks.Load, time.Second).Should(BeNumerically(">=", 1))
+			Eventually(func() models.ConsoleStatusType { return consoleSrv.Status().Current }, time.Second).
+				Should(Equal(models.ConsoleStatusConnected))
+			Consistently(func() models.ConsoleStatusType { return consoleSrv.Status().Current }, 300*time.Millisecond).
+				Should(Equal(models.ConsoleStatusConnected))
+			Expect(consoleSrv.Status().Error).To(BeNil())
+			Expect(checks.Load()).To(BeNumerically(">=", 2), "a failed check retries on the next cycle")
 		})
 	})
 })

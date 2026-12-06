@@ -22,7 +22,7 @@ jobs:
 
       - name: Detect whether code validations are needed
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         with:
           filters: .github/path-filters.yml
           predicate-quantifier: 'every'
@@ -33,64 +33,88 @@ jobs:
     runs-on: ubuntu-latest
     name: e2e
     env:
-      AGENT_IMAGE: assisted-migration-agent:e2e
-      BACKEND_IMAGE: migration-planner-api
-      BACKEND_TAG: e2e
+      OMA_REGISTRY: quay.io/redhat-user-workloads/assisted-migration-tenant
 
     steps:
       - name: Checkout agent code
         uses: actions/checkout@v4
-
-      - name: Checkout migration-planner
-        uses: actions/checkout@v4
         with:
-          repository: kubev2v/migration-planner
-          path: migration-planner
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Determine planner branch images
+        env:
+          PLANNER_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          if [[ "$PLANNER_BRANCH" != "main" && "$PLANNER_BRANCH" != "stable" ]]; then
+            echo "Unsupported planner branch: $PLANNER_BRANCH (expected main or stable)" >&2
+            exit 1
+          fi
+          echo "BACKEND_IMAGE=${OMA_REGISTRY}/migration-planner-api:${PLANNER_BRANCH}" >> "$GITHUB_ENV"
+          echo "ISO_IMAGE=${OMA_REGISTRY}/migration-planner-rhcos-iso:${PLANNER_BRANCH}" >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.27.4'
 
-      - name: Install Podman
+      - name: Install Podman and Skopeo
         run: |
           sudo apt-get update
-          sudo apt-get install -y podman
+          sudo apt-get install -y podman skopeo
 
       - name: Start Podman socket
         run: |
           systemctl --user enable --now podman.socket
           echo "PODMAN_SOCKET=unix://$XDG_RUNTIME_DIR/podman/podman.sock" >> $GITHUB_ENV
 
-      - name: Build backend API container
+      - name: Determine agent image tag
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          cd migration-planner
-          make migration-planner-api-container MIGRATION_PLANNER_IMAGE=${{ env.BACKEND_IMAGE }} MIGRATION_PLANNER_IMAGE_TAG=${{ env.BACKEND_TAG }}
-
-      - name: Build agent container
-        run: |
-          make image IMAGE_NAME=assisted-migration-agent IMAGE_TAG=e2e
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            TAG="on-pr-${PR_HEAD_SHA}"
+          else
+            TAG="$GITHUB_SHA"
+          fi
+          echo "AGENT_IMAGE=${OMA_REGISTRY}/oma-appliance:${TAG}" >> "$GITHUB_ENV"
 
       - name: Build e2e binary
         run: |
           make build.e2e
 
+      - name: Wait for Konflux images
+        timeout-minutes: 60
+        run: |
+          for image in "$AGENT_IMAGE" "$BACKEND_IMAGE" "$ISO_IMAGE"; do
+            echo "Waiting for ${image}..."
+            until skopeo inspect --no-tags "docker://${image}" > /dev/null 2>&1; do
+              echo "Image not ready yet, retrying in 30s..."
+              sleep 30
+            done
+            echo "Found: ${image}"
+          done
+
       - name: Pull test images
         run: |
+          podman pull "$AGENT_IMAGE"
+          podman pull "$BACKEND_IMAGE"
+          podman pull "$ISO_IMAGE"
           podman pull docker.io/library/postgres:17
           podman pull docker.io/vmware/vcsim:latest
 
-      - name: Download RHCOS ISO
+      - name: Extract planner ISO
         run: |
           mkdir -p iso
-          curl --silent -C - -o iso/rhcos-live-iso.x86_64.iso \
-            https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/latest/rhcos-live-iso.x86_64.iso
+          ISO_CONTAINER=$(podman create "$ISO_IMAGE")
+          trap 'podman rm "$ISO_CONTAINER"' EXIT
+          podman cp "${ISO_CONTAINER}:/rhcos.iso" iso/rhcos-live-iso.x86_64.iso
+          chmod 0644 iso/rhcos-live-iso.x86_64.iso
 
       - name: Run e2e tests
         run: |
           ./bin/e2e \
-            -backend-image=${{ env.BACKEND_IMAGE }}:${{ env.BACKEND_TAG }} \
-            -agent-image=${{ env.AGENT_IMAGE }} \
-            -podman-socket=${{ env.PODMAN_SOCKET }} \
-            -iso-path=${{ github.workspace }}/iso \
+            -backend-image="$BACKEND_IMAGE" \
+            -agent-image="$AGENT_IMAGE" \
+            -podman-socket="$PODMAN_SOCKET" \
+            -iso-path="$GITHUB_WORKSPACE/iso" \
             --ginkgo.v

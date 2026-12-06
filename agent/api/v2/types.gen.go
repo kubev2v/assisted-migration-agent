@@ -29,17 +29,17 @@ const (
 	AgentStatusModeDisconnected AgentStatusMode = "disconnected"
 )
 
+// Defines values for ApplianceRuleConfidence.
+const (
+	ApplianceRuleConfidenceHigh   ApplianceRuleConfidence = "high"
+	ApplianceRuleConfidenceLow    ApplianceRuleConfidence = "low"
+	ApplianceRuleConfidenceMedium ApplianceRuleConfidence = "medium"
+)
+
 // Defines values for ApplianceRuleKind.
 const (
 	Custom  ApplianceRuleKind = "custom"
 	Default ApplianceRuleKind = "default"
-)
-
-// Defines values for ApplianceRuleMaxConfidence.
-const (
-	ApplianceRuleMaxConfidenceHigh   ApplianceRuleMaxConfidence = "high"
-	ApplianceRuleMaxConfidenceLow    ApplianceRuleMaxConfidence = "low"
-	ApplianceRuleMaxConfidenceMedium ApplianceRuleMaxConfidence = "medium"
 )
 
 // Defines values for ApplianceRuleOsvVerdict.
@@ -50,11 +50,11 @@ const (
 	ApplianceRuleOsvVerdictUnknown     ApplianceRuleOsvVerdict = "unknown"
 )
 
-// Defines values for ApplianceRuleRequestMaxConfidence.
+// Defines values for ApplianceRuleRequestConfidence.
 const (
-	ApplianceRuleRequestMaxConfidenceHigh   ApplianceRuleRequestMaxConfidence = "high"
-	ApplianceRuleRequestMaxConfidenceLow    ApplianceRuleRequestMaxConfidence = "low"
-	ApplianceRuleRequestMaxConfidenceMedium ApplianceRuleRequestMaxConfidence = "medium"
+	ApplianceRuleRequestConfidenceHigh   ApplianceRuleRequestConfidence = "high"
+	ApplianceRuleRequestConfidenceLow    ApplianceRuleRequestConfidence = "low"
+	ApplianceRuleRequestConfidenceMedium ApplianceRuleRequestConfidence = "medium"
 )
 
 // Defines values for ApplianceRuleRequestOsvVerdict.
@@ -63,6 +63,12 @@ const (
 	ApplianceRuleRequestOsvVerdictConditional ApplianceRuleRequestOsvVerdict = "conditional"
 	ApplianceRuleRequestOsvVerdictSupported   ApplianceRuleRequestOsvVerdict = "supported"
 	ApplianceRuleRequestOsvVerdictUnknown     ApplianceRuleRequestOsvVerdict = "unknown"
+)
+
+// Defines values for ClusterRequirementsRequestControlPlaneNodeCount.
+const (
+	N1 ClusterRequirementsRequestControlPlaneNodeCount = 1
+	N3 ClusterRequirementsRequestControlPlaneNodeCount = 3
 )
 
 // Defines values for CollectionComparisonDiffDimension.
@@ -81,6 +87,15 @@ const (
 	CollectorStatusStatusError       CollectorStatusStatus = "error"
 	CollectorStatusStatusParsing     CollectorStatusStatus = "parsing"
 	CollectorStatusStatusReady       CollectorStatusStatus = "ready"
+)
+
+// Defines values for CpuOverCommitRatio.
+const (
+	CpuOneToEight CpuOverCommitRatio = "1:8"
+	CpuOneToFour  CpuOverCommitRatio = "1:4"
+	CpuOneToOne   CpuOverCommitRatio = "1:1"
+	CpuOneToSix   CpuOverCommitRatio = "1:6"
+	CpuOneToTwo   CpuOverCommitRatio = "1:2"
 )
 
 // Defines values for DiskGeometryConditionMode.
@@ -115,10 +130,11 @@ const (
 
 // Defines values for ImageUploadStatusState.
 const (
-	ImageUploadStatusStateIdle       ImageUploadStatusState = "idle"
-	ImageUploadStatusStateUnknown    ImageUploadStatusState = "unknown"
-	ImageUploadStatusStateUploading  ImageUploadStatusState = "uploading"
-	ImageUploadStatusStateValidating ImageUploadStatusState = "validating"
+	ImageUploadStatusStateDownloading ImageUploadStatusState = "downloading"
+	ImageUploadStatusStateIdle        ImageUploadStatusState = "idle"
+	ImageUploadStatusStateUnknown     ImageUploadStatusState = "unknown"
+	ImageUploadStatusStateUploading   ImageUploadStatusState = "uploading"
+	ImageUploadStatusStateValidating  ImageUploadStatusState = "validating"
 )
 
 // Defines values for InspectionStatusState.
@@ -134,6 +150,21 @@ const (
 const (
 	InspectorStatusStateReady   InspectorStatusState = "ready"
 	InspectorStatusStateRunning InspectorStatusState = "running"
+)
+
+// Defines values for MemoryOverCommitRatio.
+const (
+	MemoryOneToFour MemoryOverCommitRatio = "1:4"
+	MemoryOneToOne  MemoryOverCommitRatio = "1:1"
+	MemoryOneToTwo  MemoryOverCommitRatio = "1:2"
+)
+
+// Defines values for OptimizationStatusReason.
+const (
+	CalculationError  OptimizationStatusReason = "calculation_error"
+	LowConfidence     OptimizationStatusReason = "low_confidence"
+	NoUtilizationData OptimizationStatusReason = "no_utilization_data"
+	Success           OptimizationStatusReason = "success"
 )
 
 // Defines values for RDMBackingCompatibilityMode.
@@ -206,12 +237,28 @@ type AgentStatusConsoleConnectionStatus string
 // AgentStatusMode Target mode for the agent
 type AgentStatusMode string
 
-// Appliance defines model for Appliance.
-type Appliance struct {
-	Confidence int `json:"confidence"`
+// ApplianceDetectionRequest defines model for ApplianceDetectionRequest.
+type ApplianceDetectionRequest struct {
+	// FilterExpression Filter expression selecting VMs for detection. Required when a request body is provided; omit the body to detect all VMs.
+	FilterExpression string `binding:"required,min=1" json:"filterExpression"`
+}
 
+// ApplianceDetectionResponse defines model for ApplianceDetectionResponse.
+type ApplianceDetectionResponse struct {
+	Detected ApplianceEvidenceListResponse `json:"detected"`
+
+	// UndetectedVmCount Number of VMs for which no rule produced a detection
+	UndetectedVmCount int                      `json:"undetectedVmCount"`
+	UndetectedVms     []VirtualMachineIdentity `json:"undetectedVms"`
+}
+
+// ApplianceEvidence defines model for ApplianceEvidence.
+type ApplianceEvidence struct {
 	// Name Appliance product name
 	Name string `json:"name"`
+
+	// RuleConfidence Rule confidence cap: 0 none, 1 low, 2 medium, 3 high.
+	RuleConfidence int `json:"ruleConfidence"`
 
 	// Vendor Appliance vendor; defaults to Unknown when not reported
 	Vendor string `json:"vendor"`
@@ -220,20 +267,24 @@ type Appliance struct {
 	Version string `json:"version"`
 
 	// VmCount Number of VMs running this appliance
-	VmCount int                      `json:"vmCount"`
-	Vms     []VirtualMachineIdentity `json:"vms"`
+	VmCount int           `json:"vmCount"`
+	Vms     []ApplianceVM `json:"vms"`
 }
 
-// ApplianceListResponse defines model for ApplianceListResponse.
-type ApplianceListResponse struct {
-	Appliances []Appliance `json:"appliances"`
-}
+// ApplianceEvidenceListResponse defines model for ApplianceEvidenceListResponse.
+type ApplianceEvidenceListResponse = []ApplianceEvidence
 
 // ApplianceRule defines model for ApplianceRule.
 type ApplianceRule struct {
+	// Active Whether the rule takes part in detection. A deactivated rule is kept but not evaluated.
+	Active bool `json:"active"`
+
 	// Category Appliance category
 	Category   string                   `json:"category"`
 	Conditions []ApplianceRuleCondition `json:"conditions"`
+
+	// Confidence Confidence ceiling for this rule
+	Confidence ApplianceRuleConfidence `json:"confidence"`
 
 	// Id Rule ID
 	Id *string `json:"id,omitempty"`
@@ -241,32 +292,29 @@ type ApplianceRule struct {
 	// Kind Kind of rules either default or custom
 	Kind ApplianceRuleKind `json:"kind"`
 
-	// MaxConfidence Confidence ceiling for this rule
-	MaxConfidence ApplianceRuleMaxConfidence `json:"max_confidence"`
-
 	// MinMatched Number of conditions that must match before the rule fires
-	MinMatched json.Number `json:"min_matched"`
+	MinMatched json.Number `json:"minMatched"`
 
 	// Name Appliance product name
 	Name string `json:"name"`
 
 	// OsvVerdict OSV migration verdict
-	OsvVerdict ApplianceRuleOsvVerdict `json:"osv_verdict"`
+	OsvVerdict ApplianceRuleOsvVerdict `json:"osvVerdict"`
 
 	// Vendor Appliance vendor
 	Vendor string `json:"vendor"`
 }
 
+// ApplianceRuleConfidence Confidence ceiling for this rule
+type ApplianceRuleConfidence string
+
 // ApplianceRuleKind Kind of rules either default or custom
 type ApplianceRuleKind string
-
-// ApplianceRuleMaxConfidence Confidence ceiling for this rule
-type ApplianceRuleMaxConfidence string
 
 // ApplianceRuleOsvVerdict OSV migration verdict
 type ApplianceRuleOsvVerdict string
 
-// ApplianceRuleCondition One condition. Either a filter expression over VM attributes or a call to a registered predicate function carrying its own payload. Exactly one of expression or function must be set. Condition names must be unique within a rule, and min_matched may not exceed the number of conditions.
+// ApplianceRuleCondition One condition. Either a filter expression over VM attributes or a call to a registered predicate function carrying its own payload. Exactly one of expression or function must be set. Condition names must be unique within a rule, and minMatched may not exceed the number of conditions.
 type ApplianceRuleCondition struct {
 	// Expression Filter DSL expression over the VM attributes appliance rules can match on, e.g. Name ~ /^ORA-/ or NICCount > 3.
 	Expression *string `binding:"required_without=Function,excluded_with=Function" json:"expression,omitempty"`
@@ -280,7 +328,7 @@ type ApplianceRuleCondition struct {
 
 // ApplianceRuleFunction A registered predicate selected by name. Exactly one payload field, the one matching name, must be set; the payload is validated server-side against the predicate the name resolves to.
 type ApplianceRuleFunction struct {
-	DiskGeometry *DiskGeometryCondition `json:"disk_geometry,omitempty"`
+	DiskGeometry *DiskGeometryCondition `json:"diskGeometry,omitempty"`
 
 	// Name Predicate name. disk_geometry is the only one defined; any other name is rejected.
 	Name string `json:"name"`
@@ -291,22 +339,42 @@ type ApplianceRuleListResponse struct {
 	Rules []ApplianceRule `json:"rules"`
 }
 
-// ApplianceRuleRequest defines model for ApplianceRuleRequest.
-type ApplianceRuleRequest struct {
-	Category      string                            `binding:"required,min=1,max=200" json:"category"`
-	Conditions    []ApplianceRuleCondition          `binding:"required,min=1,dive" json:"conditions"`
-	MaxConfidence ApplianceRuleRequestMaxConfidence `binding:"required,oneof=high medium low" json:"max_confidence"`
-	MinMatched    json.Number                       `binding:"required" json:"min_matched"`
-	Name          string                            `binding:"required,min=1,max=200" json:"name"`
-	OsvVerdict    ApplianceRuleRequestOsvVerdict    `binding:"required,oneof=blocked conditional supported unknown" json:"osv_verdict"`
-	Vendor        string                            `binding:"required,min=1,max=200" json:"vendor"`
+// ApplianceRulePatchRequest defines model for ApplianceRulePatchRequest.
+type ApplianceRulePatchRequest struct {
+	// Active Whether the rule is active. Required, so an absent value is rejected instead of being read as false.
+	Active *bool `binding:"required" json:"active"`
 }
 
-// ApplianceRuleRequestMaxConfidence defines model for ApplianceRuleRequest.MaxConfidence.
-type ApplianceRuleRequestMaxConfidence string
+// ApplianceRuleRequest defines model for ApplianceRuleRequest.
+type ApplianceRuleRequest struct {
+	// Active Whether the rule takes part in detection. Absent means active, so a full replacement without it reactivates the rule.
+	Active     *bool                          `json:"active,omitempty"`
+	Category   string                         `binding:"required,min=1,max=200" json:"category"`
+	Conditions []ApplianceRuleCondition       `binding:"required,min=1,dive" json:"conditions"`
+	Confidence ApplianceRuleRequestConfidence `binding:"required,oneof=high medium low" json:"confidence"`
+	MinMatched json.Number                    `binding:"required" json:"minMatched"`
+	Name       string                         `binding:"required,min=1,max=200" json:"name"`
+	OsvVerdict ApplianceRuleRequestOsvVerdict `binding:"required,oneof=blocked conditional supported unknown" json:"osvVerdict"`
+	Vendor     string                         `binding:"required,min=1,max=200" json:"vendor"`
+}
+
+// ApplianceRuleRequestConfidence defines model for ApplianceRuleRequest.Confidence.
+type ApplianceRuleRequestConfidence string
 
 // ApplianceRuleRequestOsvVerdict defines model for ApplianceRuleRequest.OsvVerdict.
 type ApplianceRuleRequestOsvVerdict string
+
+// ApplianceVM defines model for ApplianceVM.
+type ApplianceVM struct {
+	// ComputedConfidence Detection confidence for this VM: 1 low, 2 medium, 3 high.
+	ComputedConfidence int `json:"computedConfidence"`
+
+	// Id VM ID
+	Id string `json:"id"`
+
+	// Name VM name
+	Name string `json:"name"`
+}
 
 // ApplicationListResponse defines model for ApplicationListResponse.
 type ApplicationListResponse struct {
@@ -380,6 +448,99 @@ type CapabilityStatus struct {
 		Forecaster OperationCapability `json:"forecaster"`
 		Inspector  OperationCapability `json:"inspector"`
 	} `json:"capabilities"`
+}
+
+// ClusterRequirementsRequest Request payload for calculating cluster requirements
+type ClusterRequirementsRequest struct {
+	// CompactMode If true, creates a 3-node compact cluster with no dedicated workers. Requires controlPlaneNodeCount=3 and controlPlaneSchedulable=true. Incompatible with hostedControlPlane=true
+	CompactMode *bool `json:"compactMode,omitempty"`
+
+	// ControlPlaneCPU CPU cores per control plane node (default: 6)
+	ControlPlaneCPU *int `json:"controlPlaneCPU,omitempty" validate:"omitempty,min=2,max=384"`
+
+	// ControlPlaneMemory Memory in GB per control plane node (default: 16)
+	ControlPlaneMemory *int `json:"controlPlaneMemory,omitempty" validate:"omitempty,min=4,max=4096"`
+
+	// ControlPlaneNodeCount Number of control plane nodes: 1 or 3 (default: 3)
+	ControlPlaneNodeCount *ClusterRequirementsRequestControlPlaneNodeCount `json:"controlPlaneNodeCount,omitempty" validate:"omitempty,oneof=1 3"`
+
+	// ControlPlaneSchedulable Allow workload scheduling on control plane nodes (default: false)
+	ControlPlaneSchedulable *bool `json:"controlPlaneSchedulable,omitempty"`
+
+	// CpuOverCommitRatio CPU over-commit ratio (e.g., "1:4")
+	CpuOverCommitRatio CpuOverCommitRatio `json:"cpuOverCommitRatio" validate:"required"`
+
+	// FilterExpression Filter expression selecting VMs to estimate. When omitted, all VMs are selected.
+	FilterExpression *string `json:"filterExpression,omitempty"`
+
+	// HostedControlPlane If true, control plane is hosted externally. Incompatible with control plane fields (default: false)
+	HostedControlPlane *bool `json:"hostedControlPlane,omitempty"`
+
+	// MemoryOverCommitRatio Memory over-commit ratio (e.g., "1:2")
+	MemoryOverCommitRatio MemoryOverCommitRatio `json:"memoryOverCommitRatio" validate:"required"`
+
+	// WorkerNodeCPU CPU cores per worker node
+	WorkerNodeCPU int `json:"workerNodeCPU" validate:"required,min=2,max=384"`
+
+	// WorkerNodeMemory Memory (GB) per worker node
+	WorkerNodeMemory int `json:"workerNodeMemory" validate:"required,min=4,max=4096"`
+
+	// WorkerNodeThreads Number of CPU threads per worker node (for SMT calculation). If not provided, assumes no SMT (threads = cores). Must be >= workerNodeCPU
+	WorkerNodeThreads *int `json:"workerNodeThreads,omitempty" validate:"omitempty,min=2,max=2000"`
+}
+
+// ClusterRequirementsRequestControlPlaneNodeCount Number of control plane nodes: 1 or 3 (default: 3)
+type ClusterRequirementsRequestControlPlaneNodeCount int
+
+// ClusterRequirementsResponse Cluster requirements calculation results
+type ClusterRequirementsResponse struct {
+	// ClusterSizing Overall cluster sizing summary
+	ClusterSizing ClusterSizing `json:"clusterSizing"`
+
+	// InventoryTotals Inventory totals for the cluster
+	InventoryTotals InventoryTotals `json:"inventoryTotals"`
+
+	// OptimizationStatus Status of utilization-based optimization attempt
+	OptimizationStatus *OptimizationStatus `json:"optimizationStatus,omitempty"`
+
+	// OptimizedSizing Overall cluster sizing summary
+	OptimizedSizing *ClusterSizing `json:"optimizedSizing,omitempty"`
+
+	// ResourceConsumption Resource consumption across the cluster
+	ResourceConsumption SizingResourceConsumption `json:"resourceConsumption"`
+
+	// Savings Infrastructure savings comparison
+	Savings *Savings `json:"savings,omitempty"`
+}
+
+// ClusterSizing Overall cluster sizing summary
+type ClusterSizing struct {
+	// Confidence Data coverage confidence 0-100 (only in optimized_sizing)
+	Confidence *float64 `json:"confidence,omitempty"`
+
+	// ControlPlaneNodes Number of control plane nodes
+	ControlPlaneNodes int `json:"controlPlaneNodes"`
+
+	// CpuUtilizationMax CPU utilization maximum percentage (only in optimized_sizing)
+	CpuUtilizationMax *float64 `json:"cpuUtilizationMax,omitempty"`
+
+	// FailoverNodes Number of failover nodes added for availability
+	FailoverNodes int `json:"failoverNodes"`
+
+	// MemoryUtilizationMax Memory utilization maximum percentage (only in optimized_sizing)
+	MemoryUtilizationMax *float64 `json:"memoryUtilizationMax,omitempty"`
+
+	// TotalCPU Total CPU cores across all nodes
+	TotalCPU int `json:"totalCPU"`
+
+	// TotalMemory Total memory (GB) across all nodes
+	TotalMemory int `json:"totalMemory"`
+
+	// TotalNodes Total number of nodes (worker + control plane)
+	TotalNodes int `json:"totalNodes"`
+
+	// WorkerNodes Number of worker nodes
+	WorkerNodes int `json:"workerNodes"`
 }
 
 // Inventory defines model for CollectedInventory.
@@ -520,6 +681,9 @@ type ComplexityOSScoreEntry struct {
 	VmCount int `json:"vmCount"`
 }
 
+// CpuOverCommitRatio CPU over-commit ratio
+type CpuOverCommitRatio string
+
 // CreateGroupRequest defines model for CreateGroupRequest.
 type CreateGroupRequest struct {
 	Description *string `binding:"omitempty,max=500" json:"description,omitempty"`
@@ -577,7 +741,7 @@ type DiskGeometryCondition struct {
 	Mode  DiskGeometryConditionMode `binding:"required,oneof=exact superset" json:"mode"`
 
 	// ToleranceMib Largest difference in MiB allowed between a required disk size and the size of a VM disk. Zero requires the sizes to match exactly.
-	ToleranceMib json.Number `binding:"required" json:"tolerance_mib"`
+	ToleranceMib json.Number `binding:"required" json:"toleranceMib"`
 }
 
 // DiskGeometryConditionMode defines model for DiskGeometryCondition.Mode.
@@ -593,6 +757,27 @@ type EstimateRange struct {
 
 	// WorstCase Duration string (e.g. "3h45m")
 	WorstCase string `json:"worstCase"`
+}
+
+// EstimationContext defines model for EstimationContext.
+type EstimationContext struct {
+	Params  *map[string]float32 `json:"params,omitempty"`
+	Schemas *[]string           `json:"schemas,omitempty"`
+}
+
+// EstimationDetail Detailed estimation result from a single calculator
+type EstimationDetail struct {
+	// Duration Estimated duration for this component (point calculators only)
+	Duration *string `json:"duration,omitempty"`
+
+	// MaxDuration Maximum estimated duration (ranged calculators only)
+	MaxDuration *string `json:"maxDuration,omitempty"`
+
+	// MinDuration Minimum estimated duration (ranged calculators only)
+	MinDuration *string `json:"minDuration,omitempty"`
+
+	// Reason Explanation of how the estimation was calculated
+	Reason string `json:"reason"`
 }
 
 // ForecastPairStatus defines model for ForecastPairStatus.
@@ -674,37 +859,32 @@ type GroupResponse struct {
 	Vms       []VirtualMachine        `json:"vms"`
 }
 
-// GuestNetwork defines model for GuestNetwork.
-type GuestNetwork struct {
-	// Device Network device name inside the guest
-	Device *string `json:"device,omitempty"`
-
-	// Ip IP address
-	Ip *string `json:"ip,omitempty"`
-
-	// Mac MAC address as seen by the guest
-	Mac *string `json:"mac,omitempty"`
-
-	// Network Network name from the guest
-	Network *string `json:"network,omitempty"`
-
-	// PrefixLength Network prefix length (CIDR)
-	PrefixLength *int32 `json:"prefixLength,omitempty"`
-}
-
 // HostPhysicalNIC defines model for HostPhysicalNIC.
 type HostPhysicalNIC struct {
 	// Id Source physical NIC identity, scoped to the VM's host and collection.
 	Id string `json:"id"`
 
-	// LinkSpeedMbps Reported link speed in Mbps; omitted when unknown. This is not measured throughput.
-	LinkSpeedMbps *int32 `json:"linkSpeedMbps,omitempty"`
+	// LinkSpeedMbps Reported link speed in Mbps; null when unknown. This is not measured throughput.
+	LinkSpeedMbps *int32 `json:"linkSpeedMbps"`
 }
 
 // ImageUpgradeImage defines model for ImageUpgradeImage.
 type ImageUpgradeImage struct {
 	Digest  string `json:"digest"`
 	Version string `json:"version"`
+}
+
+// ImageUpgradeLatest defines model for ImageUpgradeLatest.
+type ImageUpgradeLatest struct {
+	// LatestVersion Appliance version the console serves; null when unknown
+	LatestVersion *string `json:"latestVersion"`
+
+	// MeetsMinimumVersion Whether the appliance version meets the minimum the served image supports; false means a new OVA must be deployed. Null when the console offered no update.
+	MeetsMinimumVersion *bool `json:"meetsMinimumVersion"`
+
+	// Reason Why an in-place update is not supported, e.g. new-ova-required
+	Reason          *string `json:"reason"`
+	UpdateAvailable bool    `json:"updateAvailable"`
 }
 
 // ImageUpgradeResult defines model for ImageUpgradeResult.
@@ -725,6 +905,9 @@ type ImageUpgradeResultOutcome string
 type ImageUpgradeStatus struct {
 	CurrentVersion string `json:"currentVersion"`
 
+	// Latest What the console offers, checked by the agent every three hours in connected mode. Null in disconnected mode or before the first successful check.
+	Latest *ImageUpgradeLatest `json:"latest"`
+
 	// Upgrade Last host upgrade result, or null if it is missing or cannot be read.
 	Upgrade *ImageUpgradeResult `json:"upgrade"`
 
@@ -738,11 +921,11 @@ type ImageUploadStatus struct {
 	// LastError Last upload error, or an upload-state availability error when state is unknown. Host result read errors are reported in upgradeError.
 	LastError *string `json:"lastError"`
 
-	// State Agent upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
+	// State Agent download and upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
 	State ImageUploadStatusState `json:"state"`
 }
 
-// ImageUploadStatusState Agent upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
+// ImageUploadStatusState Agent download and upload activity only; idle does not indicate whether the host is running an upgrade. Unknown means the upload state is unavailable. An unreadable host result does not change this state.
 type ImageUploadStatusState string
 
 // InspectionStatus defines model for InspectionStatus.
@@ -770,6 +953,21 @@ type InspectorStatus struct {
 // InspectorStatusState Inspector state
 type InspectorStatusState string
 
+// InventoryTotals Inventory totals for the cluster
+type InventoryTotals struct {
+	// TotalCPU Total CPU cores across all VMs in the cluster
+	TotalCPU int `json:"totalCPU"`
+
+	// TotalMemory Total memory (GB) across all VMs in the cluster
+	TotalMemory int `json:"totalMemory"`
+
+	// TotalVMs Total number of VMs in the cluster
+	TotalVMs int `json:"totalVMs"`
+}
+
+// MemoryOverCommitRatio Memory over-commit ratio
+type MemoryOverCommitRatio string
+
 // MigrationComplexityRequest Request payload for calculating migration complexity estimation
 type MigrationComplexityRequest struct {
 	// FilterExpression Filter by expression
@@ -794,6 +992,43 @@ type MigrationComplexityResponse struct {
 	OsRatings map[string]int `json:"osRatings"`
 }
 
+// MigrationEstimationByComplexityResponse defines model for MigrationEstimationByComplexityResponse.
+type MigrationEstimationByComplexityResponse struct {
+	// ComplexityByOsDisk Combined OS+Disk complexity distribution with per-bucket estimation. All 5 score levels (0-4) always present.
+	ComplexityByOsDisk []OsDiskEstimationEntry `json:"complexityByOsDisk"`
+
+	// ComplexityMatrix Decision matrix: outer keys are OS scores (0-4), inner keys are disk scores (1-4), values are combined scores.
+	ComplexityMatrix  map[string]map[string]int `json:"complexityMatrix"`
+	EstimationContext *EstimationContext        `json:"estimationContext,omitempty"`
+}
+
+// MigrationEstimationRequest Request payload for calculating migration time estimation
+type MigrationEstimationRequest struct {
+	// EstimationSchema Schemas to run. Valid values: "network-based", "storage-offload". If omitted, all schemas are run.
+	EstimationSchema *[]string `json:"estimationSchema,omitempty"`
+
+	// FilterExpression Filter expression selecting VMs to estimate. When omitted, all VMs are selected.
+	FilterExpression *string `json:"filterExpression,omitempty"`
+
+	// Params Optional calculator parameter overrides. Keys must match known calculator param names (e.g. "transfer_rate_mbps", "work_hours_per_day", "troubleshoot_mins_per_vm", "post_migration_engineers"). User-supplied settings override defaults. VM counts and disk sizes always come from inventory and cannot be overridden. Unknown keys are rejected with HTTP 400.
+	Params *map[string]interface{} `json:"params,omitempty"`
+}
+
+// MigrationEstimationResponse Migration estimation result, including per-schema results and the parameters used.
+type MigrationEstimationResponse struct {
+	// Estimation Estimation results keyed by schema name (e.g. "network-based", "storage-offload").
+	Estimation        map[string]SchemaEstimationResult `json:"estimation"`
+	EstimationContext EstimationContext                 `json:"estimationContext"`
+}
+
+// NetworkPortGroup defines model for NetworkPortGroup.
+type NetworkPortGroup struct {
+	Id     *string        `json:"id,omitempty"`
+	Name   string         `json:"name"`
+	Switch *VirtualSwitch `json:"switch,omitempty"`
+	Type   string         `json:"type"`
+}
+
 // OperationCapability defines model for OperationCapability.
 type OperationCapability struct {
 	// Enabled Whether stored credentials have sufficient privileges
@@ -801,6 +1036,33 @@ type OperationCapability struct {
 
 	// MissingPrivileges Specific vSphere privileges that are missing
 	MissingPrivileges *[]string `json:"missingPrivileges,omitempty"`
+}
+
+// OptimizationStatus Status of utilization-based optimization attempt
+type OptimizationStatus struct {
+	// Attempted Whether optimization was attempted based on available utilization data
+	Attempted bool `json:"attempted"`
+
+	// Reason Reason for optimization result
+	Reason OptimizationStatusReason `json:"reason"`
+}
+
+// OptimizationStatusReason Reason for optimization result
+type OptimizationStatusReason string
+
+// OsDiskEstimationEntry defines model for OsDiskEstimationEntry.
+type OsDiskEstimationEntry struct {
+	// Estimation Full estimation breakdown keyed by schema name. Absent for empty buckets (vmCount == 0).
+	Estimation *map[string]SchemaEstimationResult `json:"estimation,omitempty"`
+
+	// Score Combined OS+Disk complexity score (0-4).
+	Score int `json:"score"`
+
+	// TotalDiskSizeTB Total provisioned disk across VMs in this bucket, in TiB.
+	TotalDiskSizeTB float32 `json:"totalDiskSizeTB"`
+
+	// VmCount Number of VMs at this complexity level.
+	VmCount int `json:"vmCount"`
 }
 
 // PairCapability defines model for PairCapability.
@@ -918,6 +1180,63 @@ type RightsizingClusterUtilization struct {
 	VmCount                  int     `json:"vm_count"`
 }
 
+// Savings Infrastructure savings comparison
+type Savings struct {
+	// Description Human-readable description of savings source
+	Description string `json:"description"`
+
+	// NodesSaved Number of nodes saved compared to baseline
+	NodesSaved int `json:"nodesSaved"`
+
+	// PercentageReduction Percentage reduction in nodes
+	PercentageReduction float64 `json:"percentageReduction"`
+}
+
+// SchemaEstimationResult Estimation results for a single schema
+type SchemaEstimationResult struct {
+	// Breakdown Per-calculator results
+	Breakdown map[string]EstimationDetail `json:"breakdown"`
+
+	// MaxTotalDuration Maximum total estimated duration across all calculators
+	MaxTotalDuration string `json:"maxTotalDuration"`
+
+	// MinTotalDuration Minimum total estimated duration across all calculators
+	MinTotalDuration string `json:"minTotalDuration"`
+}
+
+// SizingOverCommitRatio Over-commit ratios
+type SizingOverCommitRatio struct {
+	// Cpu CPU over-commit ratio
+	Cpu float64 `json:"cpu"`
+
+	// Memory Memory over-commit ratio
+	Memory float64 `json:"memory"`
+}
+
+// SizingResourceConsumption Resource consumption across the cluster
+type SizingResourceConsumption struct {
+	// Cpu Total CPU requested
+	Cpu float64 `json:"cpu"`
+
+	// Limits Resource limits
+	Limits *SizingResourceLimits `json:"limits,omitempty"`
+
+	// Memory Total memory (GB) requested
+	Memory float64 `json:"memory"`
+
+	// OverCommitRatio Over-commit ratios
+	OverCommitRatio *SizingOverCommitRatio `json:"overCommitRatio,omitempty"`
+}
+
+// SizingResourceLimits Resource limits
+type SizingResourceLimits struct {
+	// Cpu Total CPU limits
+	Cpu float64 `json:"cpu"`
+
+	// Memory Total memory (GB) limits
+	Memory float64 `json:"memory"`
+}
+
 // StartForecasterRequest defines model for StartForecasterRequest.
 type StartForecasterRequest struct {
 	Concurrency *int                   `json:"concurrency,omitempty"`
@@ -989,6 +1308,19 @@ type VMLabelsResponse struct {
 
 	// Labels Distinct labels currently in use
 	Labels []string `json:"labels"`
+}
+
+// VMkernelInterface defines model for VMkernelInterface.
+type VMkernelInterface struct {
+	// Device Interface device identity scoped to the VM host
+	Device string `json:"device"`
+
+	// Mtu Reported MTU in bytes; null when unknown
+	Mtu       *int32            `json:"mtu"`
+	PortGroup *NetworkPortGroup `json:"portGroup,omitempty"`
+
+	// PortGroupRef Source-reported port-group reference, retained even when unresolved
+	PortGroupRef *string `json:"portGroupRef,omitempty"`
 }
 
 // VcenterCredentials defines model for VcenterCredentials.
@@ -1178,8 +1510,7 @@ type VirtualMachineDetail struct {
 	GuestId *string `json:"guestId,omitempty"`
 
 	// GuestName Guest OS full name
-	GuestName     *string         `json:"guestName,omitempty"`
-	GuestNetworks *[]GuestNetwork `json:"guestNetworks,omitempty"`
+	GuestName *string `json:"guestName,omitempty"`
 
 	// Host ESXi host reference
 	Host *string `json:"host,omitempty"`
@@ -1189,6 +1520,9 @@ type VirtualMachineDetail struct {
 
 	// HostPhysicalNics Physical NICs reported on the VM's host. An empty array means no records were retained.
 	HostPhysicalNics *[]HostPhysicalNIC `json:"hostPhysicalNics,omitempty"`
+
+	// HostVmkernelInterfaces VMkernel interfaces reported on the VM's host
+	HostVmkernelInterfaces *[]VMkernelInterface `json:"hostVmkernelInterfaces,omitempty"`
 
 	// Id Unique identifier for the VirtualMachine in vCenter
 	Id string `json:"id"`
@@ -1365,7 +1699,8 @@ type VirtualMachineNIC struct {
 	Mac *string `json:"mac,omitempty"`
 
 	// Network Network reference
-	Network *string `json:"network,omitempty"`
+	Network   *string           `json:"network,omitempty"`
+	PortGroup *NetworkPortGroup `json:"portGroup,omitempty"`
 
 	// VlanId Port-group VLAN configuration when supplied; empty when unknown.
 	VlanId *string `json:"vlanId,omitempty"`
@@ -1378,6 +1713,18 @@ type VirtualMachineUpdateRequest struct {
 
 	// MigrationExcluded Whether to exclude this VM from migration
 	MigrationExcluded *bool `binding:"omitempty" json:"migrationExcluded,omitempty"`
+}
+
+// VirtualSwitch defines model for VirtualSwitch.
+type VirtualSwitch struct {
+	Id *string `json:"id,omitempty"`
+
+	// Mtu Reported configured switch MTU in bytes for either switch type; null when unknown.
+	Mtu  *int32  `json:"mtu"`
+	Name *string `json:"name,omitempty"`
+
+	// Type Standard or distributed switch configuration
+	Type string `json:"type"`
 }
 
 // VmUtilizationDetails defines model for VmUtilizationDetails.
@@ -1545,8 +1892,17 @@ type SetAgentModeJSONRequestBody = AgentModeRequest
 // CreateApplianceRuleJSONRequestBody defines body for CreateApplianceRule for application/json ContentType.
 type CreateApplianceRuleJSONRequestBody = ApplianceRuleRequest
 
+// ActivateApplianceRuleJSONRequestBody defines body for ActivateApplianceRule for application/json ContentType.
+type ActivateApplianceRuleJSONRequestBody = ApplianceRulePatchRequest
+
 // UpdateApplianceRuleJSONRequestBody defines body for UpdateApplianceRule for application/json ContentType.
 type UpdateApplianceRuleJSONRequestBody = ApplianceRuleRequest
+
+// CalculateClusterRequirementsJSONRequestBody defines body for CalculateClusterRequirements for application/json ContentType.
+type CalculateClusterRequirementsJSONRequestBody = ClusterRequirementsRequest
+
+// DetectAppliancesJSONRequestBody defines body for DetectAppliances for application/json ContentType.
+type DetectAppliancesJSONRequestBody = ApplianceDetectionRequest
 
 // CalculateMigrationComplexityJSONRequestBody defines body for CalculateMigrationComplexity for application/json ContentType.
 type CalculateMigrationComplexityJSONRequestBody = MigrationComplexityRequest
@@ -1574,6 +1930,12 @@ type StartInspectionJSONRequestBody = StartInspectionRequest
 
 // PutInspectorVddkMultipartRequestBody defines body for PutInspectorVddk for multipart/form-data ContentType.
 type PutInspectorVddkMultipartRequestBody PutInspectorVddkMultipartBody
+
+// CalculateMigrationEstimationJSONRequestBody defines body for CalculateMigrationEstimation for application/json ContentType.
+type CalculateMigrationEstimationJSONRequestBody = MigrationEstimationRequest
+
+// CalculateMigrationEstimationByComplexityJSONRequestBody defines body for CalculateMigrationEstimationByComplexity for application/json ContentType.
+type CalculateMigrationEstimationByComplexityJSONRequestBody = MigrationEstimationRequest
 
 // BatchUpdateLatestVMExclusionJSONRequestBody defines body for BatchUpdateLatestVMExclusion for application/json ContentType.
 type BatchUpdateLatestVMExclusionJSONRequestBody = BatchUpdateExclusionRequest

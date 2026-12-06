@@ -2,13 +2,15 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
-	"github.com/kubev2v/assisted-migration-agent/pkg/errors"
+	svcErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 	pkgfilter "github.com/kubev2v/assisted-migration-agent/pkg/filter"
 )
 
@@ -82,7 +84,8 @@ func (s *ApplianceRulesService) Create(ctx context.Context, rule models.Rule) (m
 
 // UpdateRule replaces a rule and its conditions, or creates the rule when its
 // id does not exist. The second return value reports which of the two happened.
-// The kind of an existing rule is never changed.
+// The kind of an existing rule is never changed; a new rule keeps the kind the
+// caller supplied.
 func (s *ApplianceRulesService) Update(ctx context.Context, r models.Rule) (rule models.Rule, created bool, err error) {
 	resolved, err := s.resolveRule(r)
 	if err != nil {
@@ -100,10 +103,9 @@ func (s *ApplianceRulesService) Update(ctx context.Context, r models.Rule) (rule
 			rule, err = s.store.Appliance().GetRule(txCtx, s.conditionFuncs, resolved.ID)
 
 			return err
-		case errors.IsResourceNotFoundError(err):
+		case svcErrors.IsResourceNotFoundError(err):
 			// The id is assigned by the store, so the client id is dropped.
 			resolved.ID = 0
-			resolved.RuleKind = models.CustomRule
 
 			stored, err := s.store.Appliance().CreateRule(txCtx, resolved)
 			if err != nil {
@@ -133,21 +135,173 @@ func (s *ApplianceRulesService) Delete(ctx context.Context, id int64) error {
 	})
 }
 
+// Import reads rule definitions from r and applies them to the default rules.
+// Custom rules are left untouched. A rule whose name matches a custom rule, a
+// duplicate rule name in the file, or an invalid definition is skipped and
+// reported. A default rule with the same name is updated in place, any other
+// valid rule is created, and a rule that cannot be written is reported and
+// skipped.
+func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (models.ApplianceRulesImportReport, error) {
+	ri := &RuleImporter{}
+
+	importedRules, report, err := ri.Read(ctx, r)
+	if err != nil {
+		return report, err
+	}
+
+	existing, err := s.List(ctx)
+	if err != nil {
+		return models.ApplianceRulesImportReport{}, fmt.Errorf("listing appliance rules: %w", err)
+	}
+
+	customNames := make(map[string]struct{}, len(existing))
+	for _, rule := range existing {
+		if rule.RuleKind == models.CustomRule {
+			customNames[rule.Name] = struct{}{}
+		}
+	}
+
+	seenNames := make(map[string]struct{}, len(importedRules))
+	dedupRules := make([]models.Rule, 0, len(importedRules))
+
+	// 1.Check for duplicates among imported rules and custom rules
+	for _, ir := range importedRules {
+		if _, duplicate := seenNames[ir.Name]; duplicate {
+			report.Skipped++
+			report.Errors = append(report.Errors, models.ApplianceRuleImportError{
+				Name: ir.Name,
+				Err:  fmt.Errorf("duplicate rule name %q in import file", ir.Name),
+			})
+			continue
+		}
+
+		seenNames[ir.Name] = struct{}{}
+
+		if _, exists := customNames[ir.Name]; exists {
+			report.Skipped++
+			report.Errors = append(report.Errors, models.ApplianceRuleImportError{
+				Name: ir.Name,
+				Err:  fmt.Errorf("a custom rule with the same name already exists"),
+			})
+			continue
+		}
+
+		dedupRules = append(dedupRules, ir)
+	}
+
+	// 2.validate the remaining rules
+	validatedRules := make([]models.Rule, 0, len(dedupRules))
+	for _, r := range dedupRules {
+		resolved, err := s.resolveRule(r)
+		if err != nil {
+			report.Skipped++
+			report.Errors = append(report.Errors, models.ApplianceRuleImportError{Name: r.Name, Err: err})
+			continue
+		}
+
+		resolved.RuleKind = models.DefaultRule
+		validatedRules = append(validatedRules, resolved)
+	}
+
+	if len(validatedRules) == 0 {
+		return report, nil
+	}
+
+	// 3. Upsert the validated rules. A default rule with the same name keeps its
+	// id and has its fields and conditions replaced; a rule with a new name is
+	// created. Custom rules are skipped above, so they are never touched.
+	if err := s.store.WithTx(ctx, func(txCtx context.Context) error {
+		defaultIDs := make(map[string]int64, len(existing))
+		for _, rule := range existing {
+			if rule.RuleKind == models.DefaultRule {
+				defaultIDs[rule.Name] = rule.ID
+			}
+		}
+
+		for _, rule := range validatedRules {
+			rule.ID = defaultIDs[rule.Name]
+
+			var err error
+			if rule.ID == 0 {
+				_, err = s.store.Appliance().CreateRule(txCtx, rule)
+			} else {
+				err = s.store.Appliance().UpdateRule(txCtx, rule)
+			}
+
+			if err != nil {
+				report.Skipped++
+				report.Errors = append(
+					report.Errors,
+					models.ApplianceRuleImportError{Name: rule.Name, Err: err},
+				)
+				continue
+			}
+
+			report.Imported++
+		}
+
+		// if there're no imported rules, rollback
+		if report.Imported == 0 {
+			return errors.New("invalid rule files. 0 files had been imported")
+		}
+
+		return nil
+	}); err != nil {
+		return report, err
+	}
+
+	return report, nil
+}
+
+// Activate turns a rule on or off. The rule is read first so the update keeps
+// every other stored field as it is.
+func (s *ApplianceRulesService) Activate(ctx context.Context, ruleID int64, active bool) error {
+	return s.store.WithTx(ctx, func(txCtx context.Context) error {
+		rule, err := s.store.Appliance().GetRule(txCtx, s.conditionFuncs, ruleID)
+		if err != nil {
+			return err
+		}
+
+		rule.Active = active
+
+		return s.store.Appliance().UpdateRule(txCtx, rule)
+	})
+}
+
 func (s *ApplianceRulesService) resolveRule(rule models.Rule) (models.Rule, error) {
 	rule.Name = strings.TrimSpace(rule.Name)
 	rule.Vendor = strings.TrimSpace(rule.Vendor)
 	rule.Category = strings.TrimSpace(rule.Category)
 
+	if rule.MinMatches < 1 {
+		return models.Rule{}, svcErrors.NewInvalidRuleError("minMatched must be at least 1")
+	}
+
+	if rule.MinMatches > len(rule.Conditions) {
+		return models.Rule{}, svcErrors.NewInvalidRuleError(fmt.Sprintf(
+			"minMatched is %d but the rule has %d conditions", rule.MinMatches, len(rule.Conditions),
+		))
+	}
+
 	conditions := make([]any, 0, len(rule.Conditions))
+	seenNames := make(map[string]struct{}, len(rule.Conditions))
 
 	// A models.ConditionInput is resolved here. Any other type already carries
-	// an implementation and is used as it is.
+	// an implementation and is used as it is, so it is not checked: internal
+	// seeds are trusted and are the only source of executable conditions.
 	for i, condition := range rule.Conditions {
 		input, ok := condition.(models.ConditionInput)
 		if !ok {
 			conditions = append(conditions, condition)
 			continue
 		}
+
+		if _, duplicate := seenNames[input.Name]; duplicate {
+			return models.Rule{}, svcErrors.NewInvalidRuleError(fmt.Sprintf(
+				"condition[%d]: duplicate condition name %q", i, input.Name,
+			))
+		}
+		seenNames[input.Name] = struct{}{}
 
 		resolved, err := s.resolveCondition(i, input)
 		if err != nil {
@@ -173,24 +327,29 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 		}
 		slices.Sort(known)
 
-		return nil, errors.NewInvalidRuleError(fmt.Sprintf(
+		return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf(
 			"condition[%d]: unknown condition %q, known conditions: %s",
 			index, input.Name, strings.Join(known, ", "),
 		))
 	}
 
 	switch {
+	case input.Expression != "" && input.Function != nil:
+		return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf(
+			"condition[%d]: invalid condition: both function name and expression are provided", index,
+		))
+
 	case input.Expression != "":
 		expression, err := pkgfilter.ParseExpression([]byte(input.Expression))
 		if err != nil {
-			return nil, errors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: invalid expression %q: %v", index, input.Expression, err))
+			return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: invalid expression %q: %v", index, input.Expression, err))
 		}
 
 		// Evaluating against an empty VM catches expressions that reference
 		// attributes rules cannot match on, or that compare incompatible
 		// types.
 		if _, err := pkgfilter.Eval(expression, models.ApplianceVirtualMachine{}); err != nil {
-			return nil, errors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: expression %q cannot be evaluated: %v", index, input.Expression, err))
+			return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: expression %q cannot be evaluated: %v", index, input.Expression, err))
 		}
 
 		return models.ExpressionCondition{
@@ -205,7 +364,7 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 		switch function.Name {
 		case diskGeometryCondition:
 			if function.DiskGeometry == nil {
-				return nil, errors.NewInvalidRuleError(fmt.Sprintf(
+				return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf(
 					"condition[%d]: function %q requires a disk_geometry payload", index, function.Name,
 				))
 			}
@@ -213,9 +372,18 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 			funcName := "disk_geometry_" + string(function.DiskGeometry.Mode)
 			match, ok := s.conditionFuncs[funcName]
 			if !ok {
-				return nil, errors.NewInvalidRuleError(fmt.Sprintf(
+				return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf(
 					"condition[%d]: unknown disk geometry mode %q", index, function.DiskGeometry.Mode,
 				))
+			}
+
+			for _, disk := range function.DiskGeometry.Disks {
+				if disk < int64(function.DiskGeometry.Tolerance) {
+					return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf(
+						"condition[%d]: disk size %d must be greater than the tolerance %d",
+						index, disk, function.DiskGeometry.Tolerance,
+					))
+				}
 			}
 
 			matchFunc, ok := match.(func(models.DiskGeometry, models.ApplianceVirtualMachine) (bool, error))
@@ -231,12 +399,12 @@ func (s *ApplianceRulesService) resolveCondition(index int, input models.Conditi
 				Func:     matchFunc,
 			}, nil
 		default:
-			return nil, errors.NewInvalidRuleError(fmt.Sprintf(
+			return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf(
 				"condition[%d]: unknown function %q, known functions: disk_geometry", index, function.Name,
 			))
 		}
 
 	default:
-		return nil, errors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: either expression or function must be set", index))
+		return nil, svcErrors.NewInvalidRuleError(fmt.Sprintf("condition[%d]: either expression or function must be set", index))
 	}
 }

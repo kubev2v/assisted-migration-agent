@@ -162,18 +162,18 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 			// Assert
 			Expect(w.Code).To(Equal(http.StatusOK))
 
-			var resp v2api.ApplianceListResponse
+			var resp v2api.ApplianceEvidenceListResponse
 			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
-			Expect(resp.Appliances).To(HaveLen(2))
+			Expect(resp).To(HaveLen(2))
 
-			Expect(resp.Appliances[0].Name).To(Equal("BIG-IP"))
-			Expect(resp.Appliances[0].VmCount).To(Equal(1))
+			Expect(resp[0].Name).To(Equal("BIG-IP"))
+			Expect(resp[0].VmCount).To(Equal(1))
 
-			Expect(resp.Appliances[1].Name).To(Equal("DataSync"))
-			Expect(resp.Appliances[1].VmCount).To(Equal(2))
-			Expect(resp.Appliances[1].Vms).To(ConsistOf(
-				v2api.VirtualMachineIdentity{Id: "vm-1", Name: "web-server"},
-				v2api.VirtualMachineIdentity{Id: "vm-2", Name: "db-server"},
+			Expect(resp[1].Name).To(Equal("DataSync"))
+			Expect(resp[1].VmCount).To(Equal(2))
+			Expect(resp[1].Vms).To(ConsistOf(
+				v2api.ApplianceVM{Id: "vm-1", Name: "web-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
+				v2api.ApplianceVM{Id: "vm-2", Name: "db-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
 			))
 		})
 
@@ -283,13 +283,13 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 			// Assert
 			Expect(w.Code).To(Equal(http.StatusOK))
 
-			var resp v2api.ApplianceListResponse
+			var resp v2api.ApplianceEvidenceListResponse
 			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
-			Expect(resp.Appliances).To(HaveLen(1))
-			Expect(resp.Appliances[0].Name).To(Equal("DataSync"))
-			Expect(resp.Appliances[0].VmCount).To(Equal(1))
-			Expect(resp.Appliances[0].Vms).To(Equal([]v2api.VirtualMachineIdentity{
-				{Id: "vm-1", Name: "web-server"},
+			Expect(resp).To(HaveLen(1))
+			Expect(resp[0].Name).To(Equal("DataSync"))
+			Expect(resp[0].VmCount).To(Equal(1))
+			Expect(resp[0].Vms).To(Equal([]v2api.ApplianceVM{
+				{Id: "vm-1", Name: "web-server", ComputedConfidence: int(models.ConfidenceHighLevel)},
 			}))
 		})
 
@@ -311,7 +311,7 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 
 			// Assert
 			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(w.Body.String()).To(ContainSubstring(`"appliances":[]`))
+			Expect(w.Body.String()).To(Equal(`[]`))
 		})
 	})
 })

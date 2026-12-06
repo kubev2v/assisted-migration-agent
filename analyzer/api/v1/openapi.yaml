@@ -1135,7 +1135,7 @@ components:
         - vcenters
       properties:
         data:
-          $ref: https://raw.githubusercontent.com/kubev2v/migration-planner/d0c6361703a98449e7d98eca950ab3b03c09d8fc/api/v1alpha1/openapi.yaml#/components/schemas/Inventory
+          $ref: https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/Inventory
         vcenters:
           type: array
           items:
@@ -1212,7 +1212,7 @@ components:
       - inventory
       properties:
         inventory:
-          $ref: https://raw.githubusercontent.com/kubev2v/migration-planner/d0c6361703a98449e7d98eca950ab3b03c09d8fc/api/v1alpha1/openapi.yaml#/components/schemas/Inventory
+          $ref: https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/Inventory
 
     ClusterRequirementsRequest:
       type: object
@@ -1986,6 +1986,11 @@ components:
           format: int32
           minimum: 0
           description: Adapter count reported by the source; 0 when unavailable
+        hostVmkernelInterfaces:
+          type: array
+          description: VMkernel interfaces reported on the VM's host
+          items:
+            $ref: '#/components/schemas/VMkernelInterface'
         nics:
           type: array
           items:
@@ -1994,10 +1999,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VirtualMachineDevice'
-        guestNetworks:
-          type: array
-          items:
-            $ref: '#/components/schemas/GuestNetwork'
         issues:
           type: array
           items:
@@ -2162,7 +2163,7 @@ components:
           type: array
           description: Source-reported VASA arrays associated with this datastore, when available
           items:
-            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d0c6361703a98449e7d98eca950ab3b03c09d8fc/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
+            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
         storageContainerId:
           type: string
           description: Source-reported storage container identifier, when available
@@ -2171,6 +2172,7 @@ components:
       type: object
       required:
         - id
+        - linkSpeedMbps
       properties:
         id:
           type: string
@@ -2178,11 +2180,61 @@ components:
         linkSpeedMbps:
           type: integer
           format: int32
-          description: Reported link speed in Mbps; omitted when unknown. This is not measured throughput.
+          nullable: true
+          description: Reported link speed in Mbps; null when unknown. This is not measured throughput.
+
+    VirtualSwitch:
+      type: object
+      required: [type, mtu]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          description: Standard or distributed switch configuration
+        mtu:
+          type: integer
+          format: int32
+          nullable: true
+          description: Reported configured switch MTU in bytes for either switch type; null when unknown.
+    NetworkPortGroup:
+      type: object
+      required: [name, type]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        switch:
+          $ref: '#/components/schemas/VirtualSwitch'
+    VMkernelInterface:
+      type: object
+      required: [device, mtu]
+      properties:
+        device:
+          type: string
+          description: Interface device identity scoped to the VM host
+        mtu:
+          type: integer
+          format: int32
+          nullable: true
+          description: Reported MTU in bytes; null when unknown
+        portGroupRef:
+          type: string
+          description: Source-reported port-group reference, retained even when unresolved
+        portGroup:
+          $ref: '#/components/schemas/NetworkPortGroup'
 
     VirtualMachineNIC:
       type: object
       properties:
+        portGroup:
+          $ref: '#/components/schemas/NetworkPortGroup'
+
         adapter:
           type: string
           description: Virtual adapter model, such as Vmxnet3 or E1000
@@ -2215,26 +2267,6 @@ components:
         kind:
           type: string
           description: Device type (cdrom, floppy, usb, serial, parallel)
-
-    GuestNetwork:
-      type: object
-      properties:
-        device:
-          type: string
-          description: Network device name inside the guest
-        mac:
-          type: string
-          description: MAC address as seen by the guest
-        ip:
-          type: string
-          description: IP address
-        prefixLength:
-          type: integer
-          format: int32
-          description: Network prefix length (CIDR)
-        network:
-          type: string
-          description: Network name from the guest
 
     VirtualMachineIssue:
       type: object
@@ -2378,7 +2410,7 @@ components:
         group:
           $ref: '#/components/schemas/Group'
         inventory:
-          $ref: https://raw.githubusercontent.com/kubev2v/migration-planner/d0c6361703a98449e7d98eca950ab3b03c09d8fc/api/v1alpha1/openapi.yaml#/components/schemas/Inventory
+          $ref: https://raw.githubusercontent.com/kubev2v/migration-planner/616bbb55ca364591ac0aa5e26ed503ed529db53b/api/v1alpha1/openapi.yaml#/components/schemas/Inventory
         vms:
           type: array
           items:

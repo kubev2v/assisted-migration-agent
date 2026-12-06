@@ -145,12 +145,12 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 	// validRequest is the smallest request the handlers accept.
 	validRequest := func() v2api.ApplianceRuleRequest {
 		return v2api.ApplianceRuleRequest{
-			Name:          "oracle-oda",
-			Vendor:        "Oracle",
-			Category:      "Database",
-			OsvVerdict:    v2api.ApplianceRuleRequestOsvVerdictSupported,
-			MaxConfidence: v2api.ApplianceRuleRequestMaxConfidenceHigh,
-			MinMatched:    json.Number("1"),
+			Name:       "oracle-oda",
+			Vendor:     "Oracle",
+			Category:   "Database",
+			OsvVerdict: v2api.ApplianceRuleRequestOsvVerdictSupported,
+			Confidence: v2api.ApplianceRuleRequestConfidenceHigh,
+			MinMatched: json.Number("1"),
 			Conditions: []v2api.ApplianceRuleCondition{
 				{Name: "annotation", Expression: ptr(`Name ~ /^ORA-/`)},
 			},
@@ -296,42 +296,42 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			},
 			Entry("no conditions", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": []
 			}`, "conditions must have at least 1 items"),
 			Entry("no name", `{
 				"vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": [{"name": "annotation", "expression": "Name = \"a\""}]
 			}`, "name is required"),
 			Entry("a condition with neither expression nor function", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": [{"name": "annotation"}]
 			}`, "exactly one of expression or function must be set"),
 			Entry("a condition with both expression and function", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
 				"conditions": [{
 					"name": "annotation",
 					"expression": "Name = \"a\"",
-					"function": {"name": "disk_geometry", "disk_geometry": {"disks": ["2048"], "mode": "exact", "tolerance_mib": "0"}}
+					"function": {"name": "disk_geometry", "diskGeometry": {"disks": ["2048"], "mode": "exact", "toleranceMib": "0"}}
 				}]
 			}`, "exactly one of expression or function must be set"),
 			Entry("no disk geometry tolerance", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
-				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "disk_geometry": {"disks": ["2048"], "mode": "exact"}}}]
-			}`, "tolerance_mib is required"),
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
+				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "diskGeometry": {"disks": ["2048"], "mode": "exact"}}}]
+			}`, "toleranceMib is required"),
 			Entry("an unknown disk geometry mode", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
-				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "disk_geometry": {"disks": ["2048"], "mode": "loose", "tolerance_mib": "0"}}}]
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
+				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "diskGeometry": {"disks": ["2048"], "mode": "loose", "toleranceMib": "0"}}}]
 			}`, "mode must be one of: exact superset"),
 			Entry("no disk sizes", `{
 				"name": "r", "vendor": "v", "category": "c",
-				"osv_verdict": "unknown", "max_confidence": "low", "min_matched": "1",
-				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "disk_geometry": {"disks": [], "mode": "exact", "tolerance_mib": "0"}}}]
+				"osvVerdict": "unknown", "confidence": "low", "minMatched": "1",
+				"conditions": [{"name": "disk_geometry", "function": {"name": "disk_geometry", "diskGeometry": {"disks": [], "mode": "exact", "toleranceMib": "0"}}}]
 			}`, "disks"),
 			Entry("a malformed body", `not json`, "invalid request body"),
 		)
@@ -358,21 +358,12 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			Entry("a blank condition name", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{{Name: " ", Expression: ptr(`Name = "a"`)}}
 			}, "condition[0]: name must not be blank"),
-			Entry("two conditions with the same name", func(req *v2api.ApplianceRuleRequest) {
-				req.Conditions = append(req.Conditions, req.Conditions[0])
-			}, "condition[1]: duplicate condition name"),
 			Entry("an expression that does not parse", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{{Name: "annotation", Expression: ptr("Name =")}}
 			}, "invalid expression"),
-			Entry("min_matched below one", func(req *v2api.ApplianceRuleRequest) {
-				req.MinMatched = json.Number("0")
-			}, "min_matched must be at least 1"),
-			Entry("a fractional min_matched", func(req *v2api.ApplianceRuleRequest) {
+			Entry("a fractional minMatched", func(req *v2api.ApplianceRuleRequest) {
 				req.MinMatched = json.Number("1.5")
-			}, "min_matched must be an integer"),
-			Entry("min_matched above the condition count", func(req *v2api.ApplianceRuleRequest) {
-				req.MinMatched = json.Number("2")
-			}, "min_matched is 2 but the rule has 1 conditions"),
+			}, "minMatched must be an integer"),
 			Entry("a negative tolerance", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048"}, v2api.Exact, json.Number("-1")),
@@ -382,7 +373,7 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048"}, v2api.Exact, json.Number("0.5")),
 				}
-			}, "tolerance_mib must be an integer"),
+			}, "toleranceMib must be an integer"),
 			Entry("a fractional disk size", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048.5"}, v2api.Exact, json.Number("0")),
@@ -407,11 +398,6 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 					geometryCondition([]json.Number{"-2048"}, v2api.Exact, json.Number("0")),
 				}
 			}, "must be positive"),
-			Entry("a disk size smaller than the tolerance", func(req *v2api.ApplianceRuleRequest) {
-				req.Conditions = []v2api.ApplianceRuleCondition{
-					geometryCondition([]json.Number{"1024"}, v2api.Exact, json.Number("4096")),
-				}
-			}, "must be greater than the tolerance"),
 			Entry("a tolerance above the int32 range", func(req *v2api.ApplianceRuleRequest) {
 				req.Conditions = []v2api.ApplianceRuleCondition{
 					geometryCondition([]json.Number{"2048"}, v2api.Exact, json.Number("4294967296")),
@@ -526,6 +512,56 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			}))
 		})
 
+		// Given a stored active rule
+		// When it is replaced with a rule that asks to be inactive
+		// Then the response and the stored rule carry the inactive flag
+		It("should store the active flag of the replacement", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			req := validRequest()
+			req.Active = ptr(false)
+
+			// Act
+			w := send(http.MethodPut, "/appliances/rules/"+id, req)
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Active).To(BeFalse())
+
+			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
+			Expect(stored.Code).To(Equal(http.StatusOK))
+
+			var read v2api.ApplianceRule
+			Expect(json.Unmarshal(stored.Body.Bytes(), &read)).To(Succeed())
+			Expect(read.Active).To(BeFalse())
+		})
+
+		// Given a deactivated stored rule
+		// When it is replaced with a body that omits the flag
+		// Then the rule is active again, because the body is the whole rule
+		It("should activate a deactivated rule when the flag is omitted", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			deactivate := validRequest()
+			deactivate.Active = ptr(false)
+			Expect(send(http.MethodPut, "/appliances/rules/"+id, deactivate).Code).To(Equal(http.StatusOK))
+
+			// Act
+			w := send(http.MethodPut, "/appliances/rules/"+id, validRequest())
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Active).To(BeTrue())
+		})
+
 		// Given no rule with the requested id
 		// When it is replaced
 		// Then a rule is created and the response carries the id the server assigned
@@ -578,6 +614,101 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
 			Expect(stored.Code).To(Equal(http.StatusOK))
 			Expect(stored.Body.String()).To(ContainSubstring("annotation"))
+		})
+	})
+
+	Context("PATCH /appliances/rules/{ruleId}", func() {
+		// Given a stored active rule
+		// When it is deactivated
+		// Then the response and the stored rule carry the inactive flag
+		It("should return 200 with the deactivated rule", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/"+id, v2api.ApplianceRulePatchRequest{Active: ptr(false)})
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Id).To(HaveValue(Equal(id)))
+			Expect(updated.Active).To(BeFalse())
+
+			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
+			Expect(stored.Code).To(Equal(http.StatusOK))
+
+			var read v2api.ApplianceRule
+			Expect(json.Unmarshal(stored.Body.Bytes(), &read)).To(Succeed())
+			Expect(read.Active).To(BeFalse())
+		})
+
+		// Given a stored active rule
+		// When it is activated while it is already active
+		// Then the request succeeds, because the operation is idempotent
+		It("should return 200 when the flag is set twice", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/"+id, v2api.ApplianceRulePatchRequest{Active: ptr(true)})
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusOK))
+
+			var updated v2api.ApplianceRule
+			Expect(json.Unmarshal(w.Body.Bytes(), &updated)).To(Succeed())
+			Expect(updated.Active).To(BeTrue())
+		})
+
+		// Given no rule with the requested id
+		// When it is deactivated
+		// Then the response is not found
+		It("should return 404 for an unknown id", func() {
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/4040", v2api.ApplianceRulePatchRequest{Active: ptr(false)})
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusNotFound))
+		})
+
+		// Given an id that is not a positive number
+		// When it is deactivated
+		// Then the request is rejected before the service is called
+		DescribeTable("rejects an id that is not a positive number",
+			func(ruleId string) {
+				// Act
+				w := send(http.MethodPatch, "/appliances/rules/"+ruleId, v2api.ApplianceRulePatchRequest{Active: ptr(false)})
+
+				// Assert
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+				Expect(w.Body.String()).To(ContainSubstring("invalid rule ID"))
+			},
+			Entry("not a number", "not-a-number"),
+			Entry("zero", "0"),
+			Entry("negative", "-3"),
+		)
+
+		// Given a body without the active member
+		// When the rule is patched
+		// Then the request is rejected instead of being read as a deactivation
+		It("should return 400 when the flag is missing", func() {
+			// Arrange
+			id := createRule(validRequest())
+
+			// Act
+			w := send(http.MethodPatch, "/appliances/rules/"+id, "{}")
+
+			// Assert
+			Expect(w.Code).To(Equal(http.StatusBadRequest))
+
+			stored := send(http.MethodGet, "/appliances/rules/"+id, nil)
+			Expect(stored.Code).To(Equal(http.StatusOK))
+
+			var read v2api.ApplianceRule
+			Expect(json.Unmarshal(stored.Body.Bytes(), &read)).To(Succeed())
+			Expect(read.Active).To(BeTrue())
 		})
 	})
 

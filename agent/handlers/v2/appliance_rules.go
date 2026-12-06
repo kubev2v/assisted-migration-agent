@@ -72,7 +72,12 @@ func (h *Handler) CreateApplianceRule(c *gin.Context) {
 
 	created, err := svc.Create(c.Request.Context(), rule)
 	if err != nil {
-		writeApplianceRuleError(c, err)
+		switch {
+		case srvErrors.IsInvalidRuleError(err), srvErrors.IsDuplicateResourceError(err):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
 		return
 	}
 
@@ -101,7 +106,62 @@ func (h *Handler) GetApplianceRule(c *gin.Context, ruleId string) {
 
 	rule, err := svc.Get(c.Request.Context(), rid)
 	if err != nil {
-		writeApplianceRuleError(c, err)
+		switch {
+		case srvErrors.IsResourceNotFoundError(err):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	apiRule, err := v2.NewApplianceRuleFromModel(rule)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, apiRule)
+}
+
+// ActivateApplianceRule turns an appliance rule on or off.
+// (PATCH /appliances/rules/{ruleId})
+func (h *Handler) ActivateApplianceRule(c *gin.Context, ruleId string) {
+	svc, err := h.svc.ApplianceRulesService()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	rid, ok := parseRuleID(c, ruleId)
+	if !ok {
+		return
+	}
+
+	var req v2.ApplianceRulePatchRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": validationErrorMessage(err)})
+		return
+	}
+
+	if req.Active == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "active is required"})
+		return
+	}
+
+	if err := svc.Activate(c.Request.Context(), rid, *req.Active); err != nil {
+		switch {
+		case srvErrors.IsResourceNotFoundError(err):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	rule, err := svc.Get(c.Request.Context(), rid)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -150,7 +210,12 @@ func (h *Handler) UpdateApplianceRule(c *gin.Context, ruleId string) {
 
 	updated, created, err := svc.Update(c.Request.Context(), rule)
 	if err != nil {
-		writeApplianceRuleError(c, err)
+		switch {
+		case srvErrors.IsInvalidRuleError(err), srvErrors.IsDuplicateResourceError(err):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
 		return
 	}
 
@@ -184,18 +249,18 @@ func (h *Handler) DeleteApplianceRule(c *gin.Context, ruleId string) {
 	}
 
 	if err := svc.Delete(c.Request.Context(), rid); err != nil {
-		writeApplianceRuleError(c, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
 	c.Status(http.StatusNoContent)
 }
 
-// validateApplianceRuleRequest checks the request against the rules the API can
-// express: no blank text, unique condition names, a parseable expression, a disk
-// geometry payload with whole numbers and a non negative tolerance, and a
-// min_matched inside the condition count. What a condition or function name means
-// stays in the service.
+// validateApplianceRuleRequest checks the request against the shape the API can
+// express: no blank text, a parseable expression, a disk geometry payload with
+// whole numbers and a non negative tolerance. Rule semantics, such as how many
+// conditions must match and how the conditions relate to each other, are
+// enforced by the service so that import and API requests share one place.
 func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 	if strings.TrimSpace(req.Name) == "" {
 		return fmt.Errorf("name must not be blank")
@@ -209,17 +274,10 @@ func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 		return fmt.Errorf("category must not be blank")
 	}
 
-	names := make(map[string]struct{}, len(req.Conditions))
-
 	for i, condition := range req.Conditions {
 		if strings.TrimSpace(condition.Name) == "" {
 			return fmt.Errorf("condition[%d]: name must not be blank", i)
 		}
-
-		if _, ok := names[condition.Name]; ok {
-			return fmt.Errorf("condition[%d]: duplicate condition name %q", i, condition.Name)
-		}
-		names[condition.Name] = struct{}{}
 
 		if condition.Function == nil && condition.Expression == nil {
 			return fmt.Errorf("condition[%s]: invalid condition: missing either function name or expression", condition.Name)
@@ -244,19 +302,6 @@ func validateApplianceRuleRequest(req v2.ApplianceRuleRequest) error {
 		if err := pkgfilter.Validate([]byte(*condition.Expression)); err != nil {
 			return fmt.Errorf("condition[%d]: invalid expression: %v", i, err)
 		}
-	}
-
-	minMatched, err := req.MinMatched.Int64()
-	if err != nil {
-		return fmt.Errorf("min_matched must be an integer, got %q", req.MinMatched)
-	}
-
-	if minMatched < 1 {
-		return fmt.Errorf("min_matched must be at least 1")
-	}
-
-	if minMatched > int64(len(req.Conditions)) {
-		return fmt.Errorf("min_matched is %d but the rule has %d conditions", minMatched, len(req.Conditions))
 	}
 
 	return nil
@@ -284,7 +329,7 @@ func validateConditionFunction(index int, function *v2.ApplianceRuleFunction) er
 
 	tolerance, err := geometry.ToleranceMib.Int64()
 	if err != nil {
-		return fmt.Errorf("condition[%d]: tolerance_mib must be an integer, got %q", index, geometry.ToleranceMib)
+		return fmt.Errorf("condition[%d]: toleranceMib must be an integer, got %q", index, geometry.ToleranceMib)
 	}
 
 	if tolerance < 0 {
@@ -307,23 +352,7 @@ func validateConditionFunction(index int, function *v2.ApplianceRuleFunction) er
 		if actual <= 0 {
 			return fmt.Errorf("condition[%d]: disk size %q must be positive and greater than 1", index, size)
 		}
-
-		if actual < tolerance {
-			return fmt.Errorf("condition[%d]: disk size %d must be greater than the tolerance %d", index, actual, tolerance)
-		}
 	}
 
 	return nil
-}
-
-// writeApplianceRuleError maps service errors to status codes.
-func writeApplianceRuleError(c *gin.Context, err error) {
-	switch {
-	case srvErrors.IsInvalidRuleError(err), srvErrors.IsDuplicateResourceError(err):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-	case srvErrors.IsResourceNotFoundError(err):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-	}
 }

@@ -58,10 +58,18 @@ func (s *ApplianceService) Detect(ctx context.Context, filterExpression string) 
 		return []models.DetectionResult{}, []models.DetectionResult{}, err
 	}
 
-	detected = make([]models.DetectionResult, 0, len(virtualMachines))
-	notDetected = make([]models.DetectionResult, 0, len(virtualMachines))
+	if len(rules) == 0 {
+		return []models.DetectionResult{}, []models.DetectionResult{}, errors.NewNoRulesError()
+	}
+
+	detected = make([]models.DetectionResult, 0, len(virtualMachines)*len(rules))
+	notDetected = make([]models.DetectionResult, 0, len(virtualMachines)*len(rules))
 	for _, vm := range virtualMachines {
 		for _, rule := range rules {
+			if !rule.Active {
+				continue
+			}
+
 			result, err := evaluate(vm, rule)
 			if err != nil {
 				return []models.DetectionResult{}, []models.DetectionResult{}, err
@@ -88,10 +96,13 @@ func evaluate(virtualMachine models.ApplianceVirtualMachine, rule models.Rule) (
 	}
 
 	detectionResult := models.DetectionResult{
-		VirtualMachineID:  virtualMachine.ID,
-		RuleName:          rule.Name,
-		MatchedConditions: make([]string, 0, len(evidence.MatchedConditions)),
-		Confidence:        models.NoConfidence,
+		VirtualMachineID:   virtualMachine.ID,
+		VirtualMachineName: virtualMachine.Name,
+		RuleName:           rule.Name,
+		RuleVendor:         rule.Vendor,
+		RuleConfidence:     rule.Confidence,
+		MatchedConditions:  make([]string, 0, len(evidence.MatchedConditions)),
+		Confidence:         models.NoConfidence,
 	}
 
 	for n := range evidence.MatchedConditions {
@@ -159,6 +170,10 @@ func computeConfidence(ev models.Evidence) models.ConfidenceLevel {
 
 	for _, v := range ev.MatchedConditions {
 		tiers = append(tiers, v)
+	}
+
+	if len(tiers) == 0 {
+		return models.NoConfidence
 	}
 
 	slices.Sort(tiers)
