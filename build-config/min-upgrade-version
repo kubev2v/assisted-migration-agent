@@ -1,2 +1,2 @@
 # Oldest installed image supported as an upgrade starting point (all environments).
-MIN_UPGRADE_VERSION=v0.29.0
+MIN_UPGRADE_VERSION=v0.36.0
