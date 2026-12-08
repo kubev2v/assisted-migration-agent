@@ -15,7 +15,7 @@ HAVING COUNT(*) = 1
 `
 
 const hostPhysicalNICsQuery = `
-SELECT DISTINCT n."Host ID", n."Network Device", n."Speed"
+SELECT DISTINCT n."Host ID", n."Network Device", n."Speed", n."Make", n."Model"
 FROM vnic n
 JOIN (` + singleSourceHostIDsQuery + `) h ON h."Object ID" = n."Host ID"
 `
@@ -182,7 +182,7 @@ nics AS (
             'Network': "Network",
             'PortGroup': ng.port_group,
             'MAC': "Mac Address",
-            'Label': "NIC label",
+            'Label': NULLIF("NIC label", ''),
             'Adapter': "Adapter",
             'Switch': "Switch",
             'Connected': "Connected",
@@ -199,8 +199,12 @@ nics AS (
 ),
 host_nics AS (
     SELECT n."Host ID",
-        LIST({'ID': n."Network Device", 'LinkSpeedMbps': n."Speed"}
-            ORDER BY n."Network Device") AS nics
+        LIST({
+            'ID': n."Network Device",
+            'LinkSpeedMbps': n."Speed",
+            'Make': n."Make",
+            'Model': n."Model"
+        } ORDER BY n."Network Device") AS nics
     FROM (` + hostPhysicalNICsQuery + `) n
     WHERE n."Host ID" IN (SELECT "Host ID" FROM filtered_vm)
       AND n."Host ID" != ''

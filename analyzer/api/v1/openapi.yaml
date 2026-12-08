@@ -2201,6 +2201,8 @@ components:
       required:
         - id
         - linkSpeedMbps
+        - make
+        - model
       properties:
         id:
           type: string
@@ -2210,6 +2212,14 @@ components:
           format: int32
           nullable: true
           description: Reported link speed in Mbps; null when unknown. This is not measured throughput.
+        make:
+          type: string
+          nullable: true
+          description: Hardware vendor of the physical NIC, when available.
+        model:
+          type: string
+          nullable: true
+          description: Hardware model of the physical NIC, when available.
 
     VirtualSwitch:
       type: object
@@ -2260,6 +2270,15 @@ components:
     VirtualMachineNIC:
       type: object
       properties:
+        label:
+          type: string
+          description: Adapter label reported by the source, when available.
+        connected:
+          type: boolean
+          description: Whether the adapter was connected at collection time, when known.
+        startsConnected:
+          type: boolean
+          description: Whether the adapter is configured to connect at VM power-on, when known.
         portGroup:
           $ref: '#/components/schemas/NetworkPortGroup'
 

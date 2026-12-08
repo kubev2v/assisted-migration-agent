@@ -958,6 +958,12 @@ type HostPhysicalNIC struct {
 
 	// LinkSpeedMbps Reported link speed in Mbps; null when unknown. This is not measured throughput.
 	LinkSpeedMbps *int32 `json:"linkSpeedMbps"`
+
+	// Make Hardware vendor of the physical NIC, when available.
+	Make *string `json:"make"`
+
+	// Model Hardware model of the physical NIC, when available.
+	Model *string `json:"model"`
 }
 
 // ImageUpgradeImage defines model for ImageUpgradeImage.
@@ -1885,6 +1891,9 @@ type VirtualMachineNIC struct {
 	// Adapter Virtual adapter model, such as Vmxnet3 or E1000
 	Adapter *string `json:"adapter,omitempty"`
 
+	// Connected Whether the adapter was connected at collection time, when known.
+	Connected *bool `json:"connected,omitempty"`
+
 	// Index NIC index within the VirtualMachine
 	Index *int `json:"index,omitempty"`
 
@@ -1894,12 +1903,18 @@ type VirtualMachineNIC struct {
 	// Ipv6Addresses IPv6 addresses reported for this adapter. An IP address may also contain a CIDR suffix. Empty array when unknown.
 	Ipv6Addresses *[]string `json:"ipv6Addresses,omitempty"`
 
+	// Label Adapter label reported by the source, when available.
+	Label *string `json:"label,omitempty"`
+
 	// Mac MAC address
 	Mac *string `json:"mac,omitempty"`
 
 	// Network Network reference
 	Network   *string           `json:"network,omitempty"`
 	PortGroup *NetworkPortGroup `json:"portGroup,omitempty"`
+
+	// StartsConnected Whether the adapter is configured to connect at VM power-on, when known.
+	StartsConnected *bool `json:"startsConnected,omitempty"`
 
 	// VlanId Port-group VLAN configuration when supplied; empty when unknown.
 	VlanId *string `json:"vlanId,omitempty"`
