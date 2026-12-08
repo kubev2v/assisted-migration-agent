@@ -409,6 +409,7 @@ func seedCollection(t *testing.T, folder, name string, preexisting, latest bool)
 		CREATE TABLE vdisk ("VM ID" VARCHAR);
 		CREATE TABLE vdatastore ("Name" VARCHAR);
 		CREATE TABLE vnetwork ("VM ID" VARCHAR);
+		CREATE TABLE vnic ("Host" VARCHAR, "Host ID" VARCHAR, "Network Device" VARCHAR, "Speed" INTEGER);
 		CREATE TABLE dvport ("Port" VARCHAR);
 		CREATE TABLE vport ("Host" VARCHAR);
 		CREATE TABLE dvswitch ("Name" VARCHAR);

@@ -15,7 +15,7 @@ HAVING COUNT(*) = 1
 `
 
 const hostPhysicalNICsQuery = `
-SELECT DISTINCT n."Host ID", n."Network Device", n."Speed", c.connections
+SELECT DISTINCT n."Host ID", n."Network Device", n."Speed", n."Make", n."Model", c.connections
 FROM vnic n
 JOIN (` + singleSourceHostIDsQuery + `) h ON h."Object ID" = n."Host ID"
 LEFT JOIN (
@@ -219,7 +219,7 @@ nics AS (
             'Network': "Network",
             'PortGroup': ng.port_group,
             'MAC': "Mac Address",
-            'Label': "NIC label",
+            'Label': NULLIF("NIC label", ''),
             'Adapter': "Adapter",
             'Switch': "Switch",
             'Connected': "Connected",
@@ -239,6 +239,8 @@ host_nics AS (
         LIST({
             'ID': n."Network Device",
             'LinkSpeedMbps': n."Speed",
+            'Make': n."Make",
+            'Model': n."Model",
             'Connections': COALESCE(n.connections, [])
         }
             ORDER BY n."Network Device") AS nics
