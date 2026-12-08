@@ -155,7 +155,12 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 	hostNICs := make([]HostPhysicalNIC, 0, len(vm.HostPhysicalNICs))
 
 	for _, nic := range vm.HostPhysicalNICs {
-		item := HostPhysicalNIC{Id: nic.ID, LinkSpeedMbps: nic.LinkSpeedMbps}
+		item := HostPhysicalNIC{
+			Id:            nic.ID,
+			LinkSpeedMbps: nic.LinkSpeedMbps,
+			Make:          nic.Make,
+			Model:         nic.Model,
+		}
 
 		if len(nic.Connections) > 0 {
 			connections := make([]PhysicalNICConnection, 0, len(nic.Connections))
@@ -430,13 +435,16 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 		ipv4 := append([]string{}, n.IPv4Addresses...)
 		ipv6 := append([]string{}, n.IPv6Addresses...)
 		nic := VirtualMachineNIC{
-			Adapter:       &n.Adapter,
-			Mac:           &n.MAC,
-			Network:       &n.Network,
-			Index:         &n.Index,
-			VlanId:        &n.VlanID,
-			Ipv4Addresses: &ipv4,
-			Ipv6Addresses: &ipv6,
+			Label:           n.Label,
+			Connected:       n.Connected,
+			StartsConnected: n.StartsConnected,
+			Adapter:         &n.Adapter,
+			Mac:             &n.MAC,
+			Network:         &n.Network,
+			Index:           &n.Index,
+			VlanId:          &n.VlanID,
+			Ipv4Addresses:   &ipv4,
+			Ipv6Addresses:   &ipv6,
 		}
 		nic.PortGroup = newNetworkPortGroup(n.PortGroup)
 

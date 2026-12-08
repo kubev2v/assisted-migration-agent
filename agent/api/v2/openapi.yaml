@@ -2260,7 +2260,7 @@ components:
         - inventory
       properties:
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/43e99a1193ae62e0e65ae3fde5d9b150f5a141e9/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d7e04406d78a242bcec0d1a00d5f2426ae154df6/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
 
     # ── VCenter Credentials ──────────────────────────────────────────────
     VcenterCredentials:
@@ -2852,7 +2852,7 @@ components:
           type: array
           description: Source-reported VASA arrays associated with this datastore, when available
           items:
-            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/43e99a1193ae62e0e65ae3fde5d9b150f5a141e9/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
+            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d7e04406d78a242bcec0d1a00d5f2426ae154df6/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
         storageContainerId:
           type: string
           description: Source-reported storage container identifier, when available
@@ -2944,6 +2944,8 @@ components:
       required:
         - id
         - linkSpeedMbps
+        - make
+        - model
       properties:
         connections:
           type: array
@@ -2958,6 +2960,14 @@ components:
           format: int32
           nullable: true
           description: Reported link speed in Mbps; null when unknown. This is not measured throughput.
+        make:
+          type: string
+          nullable: true
+          description: Hardware vendor of the physical NIC, when available.
+        model:
+          type: string
+          nullable: true
+          description: Hardware model of the physical NIC, when available.
 
     VirtualSwitch:
       type: object
@@ -3007,7 +3017,23 @@ components:
 
     VirtualMachineNIC:
       type: object
+      required:
+        - label
+        - connected
+        - startsConnected
       properties:
+        label:
+          type: string
+          nullable: true
+          description: Adapter label reported by the source. Null when unknown.
+        connected:
+          type: boolean
+          nullable: true
+          description: Whether the adapter was connected at collection time. Null when unknown.
+        startsConnected:
+          type: boolean
+          nullable: true
+          description: Whether the adapter is configured to connect at VM power-on. Null when unknown.
         portGroup:
           $ref: '#/components/schemas/NetworkPortGroup'
 
@@ -3188,7 +3214,7 @@ components:
         group:
           $ref: '#/components/schemas/Group'
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/43e99a1193ae62e0e65ae3fde5d9b150f5a141e9/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d7e04406d78a242bcec0d1a00d5f2426ae154df6/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
         vms:
           type: array
           items:
