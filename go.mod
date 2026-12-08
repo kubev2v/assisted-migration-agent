@@ -39,7 +39,7 @@ require (
 	go.podman.io/common v0.70.0
 	go.podman.io/podman/v6 v6.2.1
 	go.uber.org/zap v1.28.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
