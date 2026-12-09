@@ -78,6 +78,7 @@ var _ = Describe("Collector work collection time", func() {
 			"create rightsizing report",
 			"query and persist metrics",
 			"save metrics warnings",
+			"appliance detection",
 			"compute utilization",
 			"sync previous collection",
 		}
