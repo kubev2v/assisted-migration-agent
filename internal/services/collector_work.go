@@ -64,17 +64,18 @@ func newVCenterCollectorWorkFactory(credSrv *CredentialsService, pool *store.Poo
 //     3b. Tag categories — resolve and save category names before ingestion.
 //  4. Ingest — import the SQLite output into the collection DuckDB, validate schema.
 //  5. Applications — match guest processes against known application definitions.
-//  6. Rightsizing:
-//     6a. Rightsizing: create report — read VMs from inventory, create the report shell.
-//     6b. Rightsizing: query + persist — query vCenter metrics, persist batches in a loop.
-//     6c. Rightsizing: warnings — persist VMs that returned no metrics data.
-//     6d. Rightsizing: utilization — compute per-VM utilization percentages.
-//  7. Sync with the previous collection — copy groups, labels and exclusions from the previous collection.
-//  8. Inventory — build the inventory JSON with embedded cluster utilization and persist.
-//  9. Publish — write an inventory-update event to the outbox.
+//  6. Appliances - detect appliances based on the stored rules.
+//  7. Rightsizing:
+//     7a. Rightsizing: create report — read VMs from inventory, create the report shell.
+//     7b. Rightsizing: query + persist — query vCenter metrics, persist batches in a loop.
+//     7c. Rightsizing: warnings — persist VMs that returned no metrics data.
+//     7d. Rightsizing: utilization — compute per-VM utilization percentages.
+//  8. Sync with the previous collection — copy groups, labels and exclusions from the previous collection.
+//  9. Inventory — build the inventory JSON with embedded cluster utilization and persist.
+//  10. Publish — write an inventory-update event to the outbox.
 //
-// 10. Add to pool — add the collection DB to the pool and mark as completed. DB is now available for queries.
-// 11. Mark collected — transition status to "collected" only after the DB is in the pool.
+// 11. Add to pool — add the collection DB to the pool and mark as completed. DB is now available for queries.
+// 12. Mark collected — transition status to "collected" only after the DB is in the pool.
 func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, models.CollectorResult] {
 	log := zap.S().Named("collector_service")
 
@@ -382,7 +383,67 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return r, nil
 			},
 		},
-		// 6a. Rightsizing — create report shell.
+		// 6. Appliance detection
+		{
+			Status: func() models.CollectorStatus {
+				return models.CollectorStatus{State: models.CollectorStateApplianceDetection}
+			},
+			Work: func(ctx context.Context, r models.CollectorResult) (models.CollectorResult, error) {
+				st, err := collectionDb.Store()
+				if err != nil {
+					r.Err = fmt.Errorf("failed to get collection store for appliance detection: %w", err)
+					return r, r.Err
+				}
+
+				mainDB, err := f.pool.Get(store.MainDatabaseID)
+				if err != nil {
+					r.Err = fmt.Errorf("failed to get main database for appliance detection: %w", err)
+					return r, r.Err
+				}
+
+				mainStore, err := mainDB.Store()
+				if err != nil {
+					r.Err = fmt.Errorf("failed to get main store for appliance detection: %w", err)
+					return r, r.Err
+				}
+
+				rulesSrv, err := NewApplianceRulesService(mainStore)
+				if err != nil {
+					r.Err = fmt.Errorf("failed to create appliance rules service: %w", err)
+					return r, r.Err
+				}
+
+				applianceSrv, err := NewApplianceService(st, rulesSrv)
+				if err != nil {
+					r.Err = fmt.Errorf("failed to create appliance service: %w", err)
+					return r, r.Err
+				}
+
+				results, err := applianceSrv.Detect(ctx, "", "")
+				if errors.IsNoRulesError(err) {
+					log.Info("skipping appliance detection; no appliance rules configured")
+					return r, nil
+				}
+				if err != nil {
+					log.Warnw("appliance detection failed", "error", err)
+					return r, nil
+				}
+
+				if len(results) == 0 {
+					log.Info("appliance detection returned no results")
+					return r, nil
+				}
+
+				if err := st.ApplianceResults().InsertResults(ctx, results); err != nil {
+					r.Err = fmt.Errorf("failed to persist appliance detection results: %w", err)
+					return r, r.Err
+				}
+
+				log.Infow("appliance detection completed", "results", len(results))
+				return r, nil
+			},
+		},
+		// 7a. Rightsizing — create report shell.
 		{
 			Status: func() models.CollectorStatus {
 				return models.CollectorStatus{State: models.CollectorStateMetricsCollecting}
@@ -405,7 +466,7 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return r, nil
 			},
 		},
-		// 6b. Rightsizing — query metrics, persist batches.
+		// 7b. Rightsizing — query metrics, persist batches.
 		{
 			Status: func() models.CollectorStatus {
 				return models.CollectorStatus{State: models.CollectorStateMetricsCollecting}
@@ -423,7 +484,7 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return r, nil
 			},
 		},
-		// 6c. Rightsizing — persist VM warnings.
+		// 7c. Rightsizing — persist VM warnings.
 		{
 			Status: func() models.CollectorStatus {
 				return models.CollectorStatus{State: models.CollectorStateMetricsCollecting}
@@ -435,7 +496,7 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return r, nil
 			},
 		},
-		// 6d. Rightsizing — compute per-VM utilization.
+		// 7d. Rightsizing — compute per-VM utilization.
 		{
 			Status: func() models.CollectorStatus {
 				return models.CollectorStatus{State: models.CollectorStateMetricsCollecting}
@@ -447,7 +508,7 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return r, nil
 			},
 		},
-		// 7. Sync user data from the previous collection into the new one.
+		// 8. Sync user data from the previous collection into the new one.
 		// Clone the previous collection to a temp DB, close the new collection DB,
 		// attach it onto the clone, run cross-DB SQL to copy groups, labels, and
 		// exclusion flags, then detach, discard the clone, and reopen the new DB.
@@ -545,7 +606,7 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return result, nil
 			},
 		},
-		// 8. Inventory: build the inventory JSON with embedded cluster utilization and persist.
+		// 9. Inventory: build the inventory JSON with embedded cluster utilization and persist.
 		{
 			Status: func() models.CollectorStatus {
 				return models.CollectorStatus{State: models.CollectorStateParsing}
@@ -612,7 +673,7 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return r, nil
 			},
 		},
-		// 9. Publish: write an inventory-update event to this collection's own outbox, plus an
+		// 10. Publish: write an inventory-update event to this collection's own outbox, plus an
 		// upsert/delete event for every group whose inventory changed during stage 8's refresh.
 		// The outbox lives per-collection (not in main) — mutations only ever happen against
 		// the latest collection (see ServiceManager.Latest*Service()), and Console reads/clears

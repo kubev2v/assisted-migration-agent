@@ -484,6 +484,8 @@ func NewCollectorStatus(status models.CollectorStatus) CollectorStatus {
 		// TODO: fix rightsizing status
 	case models.CollectorStateCollecting:
 		c.Status = CollectorStatusStatusCollecting
+	case models.CollectorStateApplianceDetection:
+		c.Status = CollectorStatusStatusCollecting
 	case models.CollectorStateMetricsCollecting:
 		c.Status = CollectorStatusMetricsCollecting
 	case models.CollectorStateParsing:

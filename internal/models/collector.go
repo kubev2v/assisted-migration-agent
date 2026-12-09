@@ -16,6 +16,8 @@ func (c CollectorStateType) IsRunning() bool {
 		fallthrough
 	case CollectorStateCollecting:
 		fallthrough
+	case CollectorStateApplianceDetection:
+		fallthrough
 	case CollectorStateMetricsCollecting:
 		fallthrough
 	case CollectorStateParsing:
@@ -32,6 +34,8 @@ const (
 	CollectorStateConnecting CollectorStateType = "connecting"
 	// CollectorStateCollecting - async collection in progress
 	CollectorStateCollecting CollectorStateType = "collecting"
+	// CollectorStateApplianceDetection appliance detection is running
+	CollectorStateApplianceDetection CollectorStateType = "appliance detection"
 	// Collectinc metrics
 	CollectorStateMetricsCollecting CollectorStateType = "collecting metrics"
 	// CollectorStateParsing - parsing collected data into duckdb
