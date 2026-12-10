@@ -362,9 +362,12 @@ func infraFromDuckDB(i *inventory.InfraData) api.Infra {
 			Name: n.Name,
 			Type: api.NetworkType(n.Type),
 		}
-		if n.Dvswitch != "" {
-			dvs := n.Dvswitch
-			net.Dvswitch = &dvs
+		if n.Switch != nil {
+			net.Switch = &api.InventoryNetworkSwitch{
+				Name: n.Switch.Name,
+				Type: api.InventoryNetworkSwitchType(n.Switch.Type),
+				Mtu:  n.Switch.MTU,
+			}
 		}
 		if n.VlanId != "" {
 			vlan := n.VlanId
