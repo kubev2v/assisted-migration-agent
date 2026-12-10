@@ -180,7 +180,6 @@ bin/agent run \
 | `--data-folder` | *required* | Existing directory for persistent data |
 | `--opa-policies-folder` | *required* | Existing directory containing OPA policies for VM validation |
 | `--version` | `v0.0.0` | Agent version to report to console |
-| `--legacy-status-enabled` | `true` | Use legacy status like waiting-for-credentials |
 | `--server-http-port` | `8000` | HTTP server port |
 | `--server-mode` | `dev` | `dev` \| `prod` (prod enables HTTPS with self-signed certs) |
 | `--server-statics-folder` | — | Existing directory of static files (required when `--server-mode=prod`) |
@@ -320,7 +319,6 @@ The `--agent-id` can be any valid UUID. Generate one with `uuidgen`.
 
 ```bash
 bin/agent run \
-  --legacy-status-enabled \
   --agent-id $(uuidgen) \
   --source-id <source-uuid> \
   --opa-policies-folder ./policies \

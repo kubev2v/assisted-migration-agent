@@ -2,11 +2,7 @@ package vmware
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
-	"io"
-	"math/rand"
-	"strings"
 	"time"
 
 	"github.com/vmware/govmomi"
@@ -262,89 +258,4 @@ func (d *DiskManager) DatastoreExists(ctx context.Context, datacenter *object.Da
 	}
 
 	return nil
-}
-
-// FillDiskRandom overwrites a VMDK's flat file with pseudo-random data via the
-// datastore HTTP API. This defeats storage zero-block optimization (dedup,
-// XCOPY short-circuit of all-zero blocks) so that benchmarks measure realistic
-// throughput. The diskPath is datastore-relative, e.g. "dir/benchmark-disk.vmdk".
-// onProgress is called periodically with the cumulative bytes uploaded so far.
-func (d *DiskManager) FillDiskRandom(ctx context.Context, datacenter *object.Datacenter, datastoreName, diskPath string, sizeGB int, onProgress func(bytesWritten int64)) error {
-	log := zap.S().Named("disk_manager")
-
-	ds, err := d.FindDatastore(ctx, datacenter, datastoreName)
-	if err != nil {
-		return fmt.Errorf("datastore %q not found: %w", datastoreName, err)
-	}
-
-	// Derive flat VMDK path: "dir/foo.vmdk" → "dir/foo-flat.vmdk"
-	flatPath := strings.TrimSuffix(diskPath, ".vmdk") + "-flat.vmdk"
-	sizeBytes := int64(sizeGB) * 1024 * 1024 * 1024
-
-	log.Infow("filling disk with random data",
-		"datastore", datastoreName, "flatPath", flatPath, "sizeGB", sizeGB)
-
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	reader := io.LimitReader(&fastRandReader{rng: rng}, sizeBytes)
-
-	// Wrap with progress tracking
-	if onProgress != nil {
-		reader = &progressReader{r: reader, onProgress: onProgress}
-	}
-
-	p := &soap.Upload{
-		ContentLength: sizeBytes,
-		Type:          "application/octet-stream",
-		Method:        "PUT",
-	}
-
-	start := time.Now()
-	if err := ds.Upload(ctx, reader, flatPath, p); err != nil {
-		return fmt.Errorf("failed to upload random data to %s: %w", flatPath, err)
-	}
-
-	log.Infow("disk filled with random data",
-		"datastore", datastoreName, "flatPath", flatPath,
-		"sizeGB", sizeGB, "duration", time.Since(start).Round(time.Second))
-
-	return nil
-}
-
-// progressReader wraps an io.Reader and reports cumulative bytes read.
-type progressReader struct {
-	r          io.Reader
-	total      int64
-	onProgress func(bytesWritten int64)
-}
-
-func (pr *progressReader) Read(p []byte) (int, error) {
-	n, err := pr.r.Read(p)
-	if n > 0 {
-		pr.total += int64(n)
-		pr.onProgress(pr.total)
-	}
-	return n, err
-}
-
-// fastRandReader generates pseudo-random bytes using math/rand. Not
-// cryptographically secure — its only purpose is producing non-zero data to
-// defeat storage zero-block optimization during benchmarks.
-type fastRandReader struct {
-	rng *rand.Rand
-}
-
-func (r *fastRandReader) Read(p []byte) (int, error) {
-	n := len(p)
-	i := 0
-	for ; i+8 <= n; i += 8 {
-		binary.LittleEndian.PutUint64(p[i:], r.rng.Uint64())
-	}
-	if i < n {
-		val := r.rng.Uint64()
-		for ; i < n; i++ {
-			p[i] = byte(val)
-			val >>= 8
-		}
-	}
-	return n, nil
 }

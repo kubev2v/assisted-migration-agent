@@ -14,7 +14,7 @@ import (
 
 type inspectionBuilderFactory = func(id string) work.WorkBuilder[models.InspectionStatus, models.InspectionResult]
 
-func defaultInspectionBuilderFactory(store *store.Store, operator vmware.VMOperator, detector *vmdetect.Detector) inspectionBuilderFactory {
+func defaultInspectionBuilderFactory(store *store.Store, operator *vmware.VMManager, detector *vmdetect.Detector) inspectionBuilderFactory {
 	return func(vmID string) work.WorkBuilder[models.InspectionStatus, models.InspectionResult] {
 		log := zap.S().Named("inspection_builder")
 

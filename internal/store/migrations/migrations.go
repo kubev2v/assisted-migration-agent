@@ -25,13 +25,6 @@ func RunCollection(ctx context.Context, db *sql.DB, database string) error {
 	return run(ctx, db, collectionMigrationFiles, "collection", table)
 }
 
-func Run(ctx context.Context, db *sql.DB, database string) error {
-	if err := RunMain(ctx, db); err != nil {
-		return err
-	}
-	return RunCollection(ctx, db, database)
-}
-
 // MainVersions returns the versions of the main schema migrations in the order
 // they are applied, so callers can assert on migration results without hard
 // coding the current version numbers.
