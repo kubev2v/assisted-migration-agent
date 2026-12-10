@@ -63,6 +63,7 @@ var _ = Describe("Application catalog migration", func() {
 			INSERT INTO vm_applications VALUES ('Existing App', 'Existing', 'vm-1', 'old-vm');
 			CREATE TABLE vinfo ("VM ID" VARCHAR PRIMARY KEY);
 			CREATE TABLE vnetwork ("VM ID" VARCHAR);
+			CREATE TABLE vnic ("Host" VARCHAR, "Host ID" VARCHAR, "Network Device" VARCHAR, "Speed" INTEGER);
 			CREATE TABLE dvport ("Port" VARCHAR);
 			CREATE TABLE vport ("Host" VARCHAR);
 			CREATE TABLE dvswitch ("Name" VARCHAR);
@@ -534,6 +535,51 @@ var _ = DescribeTableSubtree("Network topology collection migration",
 	Entry("fresh collection", false),
 )
 
+var _ = Describe("Physical NIC hardware migration", func() {
+	It("preserves NIC identity and speed when adding and rolling back hardware columns", func() {
+		ctx := context.Background()
+		db, err := sql.Open("duckdb", "")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+
+		_, err = db.ExecContext(ctx, `
+			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
+			CREATE TABLE vnic ("Host" VARCHAR, "Host ID" VARCHAR, "Network Device" VARCHAR, "Speed" INTEGER);
+			INSERT INTO vnic VALUES ('esxi-1', 'host-1', 'vmnic0', 10000);
+			INSERT INTO collection_schema_migrations SELECT version FROM range(?, ?) AS r(version);
+		`, collectionMigrationVersion("initial"), collectionMigrationVersion("physical_nic_hardware"))
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+
+		var speed int
+		var manufacturer, model sql.NullString
+		err = db.QueryRowContext(ctx, `SELECT "Speed", "Make", "Model" FROM vnic WHERE "Network Device" = 'vmnic0'`).
+			Scan(&speed, &manufacturer, &model)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(speed).To(Equal(10000))
+		Expect(manufacturer.Valid).To(BeFalse())
+		Expect(model.Valid).To(BeFalse())
+
+		rollback, err := os.ReadFile(collectionMigrationDownPath("physical_nic_hardware"))
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, string(rollback))
+		Expect(err).NotTo(HaveOccurred())
+
+		err = db.QueryRowContext(ctx, `SELECT "Speed" FROM vnic WHERE "Network Device" = 'vmnic0'`).Scan(&speed)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(speed).To(Equal(10000))
+
+		var columns int
+		err = db.QueryRowContext(ctx, `
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'vnic' AND column_name IN ('Make', 'Model')
+		`).Scan(&columns)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(columns).To(BeZero())
+	})
+})
+
 var _ = Describe("Network topology upgrade before vport existed", func() {
 	It("creates an empty standard port group table in a saved collection", func() {
 		ctx := context.Background()
@@ -545,6 +591,7 @@ var _ = Describe("Network topology upgrade before vport existed", func() {
 		_, err = db.ExecContext(ctx, `
 			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
 			CREATE TABLE vnetwork ("VM ID" VARCHAR);
+			CREATE TABLE vnic ("Host" VARCHAR, "Host ID" VARCHAR, "Network Device" VARCHAR, "Speed" INTEGER);
 			CREATE TABLE dvport ("Port" VARCHAR);
 			CREATE TABLE dvswitch ("Name" VARCHAR);
 			CREATE TABLE vhost ("Object ID" VARCHAR);

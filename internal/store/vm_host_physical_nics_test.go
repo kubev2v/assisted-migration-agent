@@ -56,28 +56,30 @@ var _ = Describe("VM host physical NICs", func() {
 			return migrations.RunCollection(ctx, raw, "collection")
 		})).To(Succeed())
 	})
-	It("preserves host ownership and nullable speeds in both APIs and CSV/XLSX exports", func() {
+	It("preserves host ownership, hardware identity, and adapter settings in APIs and exports", func() {
 		_, err := st.Querier().ExecContext(ctx, `INSERT INTO vinfo ("VM ID", "VM", "Host", "Host ID") VALUES
      ('vm-1','first','esxi-1','host-1'), ('vm-2','second','esxi-1','host-1'), ('vm-3','third','esxi-2','host-2'),
      ('vm-4','unknown','',NULL), ('vm-5','missing',NULL,NULL),
      ('vm-6','no-nics','esxi-3','host-3');
      INSERT INTO vhost ("Host", "Object ID", "VI SDK UUID") VALUES
      ('esxi-1','host-1','vc'), ('esxi-2','host-2',NULL), ('esxi-3','host-3','vc');
-     INSERT INTO vnetwork ("VM ID", "NIC label", "Network", "Mac Address") VALUES ('vm-1','adapter','network','00:11:22:33:44:55')`)
+     INSERT INTO vnetwork ("VM ID", "NIC label", "Network", "Mac Address", "Connected", "Starts Connected") VALUES
+     ('vm-1','Network adapter 1','network','00:11:22:33:44:55',false,true),
+     ('vm-2',NULL,'network','00:11:22:33:44:66',NULL,NULL)`)
 		Expect(err).NotTo(HaveOccurred())
 		vm, err := st.VM().Get(ctx, "vm-1")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(vm.HostPhysicalNICs).To(BeEmpty())
 		Expect(st.Export().CopyScope(ctx, "vms", filepath.Join(dir, "empty.csv"))).To(Succeed())
 		Expect(db.Migrate(ctx, func(ctx context.Context, raw *sql.DB) error { return migrations.RunCollection(ctx, raw, "collection") })).To(Succeed())
-		_, err = st.Querier().ExecContext(ctx, `INSERT INTO vnic ("Host", "Host ID", "Network Device", "Speed") VALUES
-     ('esxi-1','host-1','vmnic1',NULL), ('esxi-1','host-1','vmnic0',10000),
-     ('esxi-2','host-2','vmnic0',25000), ('',NULL,'unowned',1000), (NULL,NULL,'unowned-null',1000)`)
+		_, err = st.Querier().ExecContext(ctx, `INSERT INTO vnic ("Host", "Host ID", "Network Device", "Speed", "Make", "Model") VALUES
+     ('esxi-1','host-1','vmnic1',NULL,NULL,NULL), ('esxi-1','host-1','vmnic0',10000,'Intel','X710'),
+     ('esxi-2','host-2','vmnic0',25000,NULL,NULL), ('',NULL,'unowned',1000,NULL,NULL), (NULL,NULL,'unowned-null',1000,NULL,NULL)`)
 		Expect(err).NotTo(HaveOccurred())
 		want := map[string]string{
-			"vm-1": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
-			"vm-2": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
-			"vm-3": `[{"id":"vmnic0","linkSpeedMbps":25000}]`,
+			"vm-1": `[{"id":"vmnic0","linkSpeedMbps":10000,"make":"Intel","model":"X710"},{"id":"vmnic1","linkSpeedMbps":null,"make":null,"model":null}]`,
+			"vm-2": `[{"id":"vmnic0","linkSpeedMbps":10000,"make":"Intel","model":"X710"},{"id":"vmnic1","linkSpeedMbps":null,"make":null,"model":null}]`,
+			"vm-3": `[{"id":"vmnic0","linkSpeedMbps":25000,"make":null,"model":null}]`,
 			"vm-4": `[]`, "vm-5": `[]`, "vm-6": `[]`,
 		}
 		for id, expected := range want {
@@ -99,7 +101,20 @@ var _ = Describe("VM host physical NICs", func() {
 			if id == "vm-1" {
 				Expect(vm.NICs).To(HaveLen(1))
 				Expect(vm.NICs[0].MAC).To(Equal("00:11:22:33:44:55"))
+				Expect(detail.Nics[0].Label).To(HaveValue(Equal("Network adapter 1")))
+				Expect(detail.Nics[0].Connected).To(HaveValue(BeFalse()))
+				Expect(detail.Nics[0].StartsConnected).To(HaveValue(BeTrue()))
+				Expect(analyzerDetail.Nics[0].Label).To(HaveValue(Equal("Network adapter 1")))
+				Expect(analyzerDetail.Nics[0].Connected).To(HaveValue(BeFalse()))
+				Expect(analyzerDetail.Nics[0].StartsConnected).To(HaveValue(BeTrue()))
 				Expect(vm.HostPhysicalNICs[1].LinkSpeedMbps).To(BeNil())
+			}
+			if id == "vm-2" {
+				Expect(detail.Nics[0].Label).To(BeNil())
+				Expect(detail.Nics[0].Connected).To(BeNil())
+				Expect(detail.Nics[0].StartsConnected).To(BeNil())
+				Expect(analyzerDetail.Nics[0].Connected).To(BeNil())
+				Expect(analyzerDetail.Nics[0].StartsConnected).To(BeNil())
 			}
 		}
 		checkRows := func(rows [][]string) {
@@ -132,6 +147,44 @@ var _ = Describe("VM host physical NICs", func() {
 		rows, err = workbook.GetRows("VMs")
 		Expect(err).NotTo(HaveOccurred())
 		checkRows(rows)
+
+		checkNetworkRows := func(rows [][]string) {
+			Expect(rows).To(HaveLen(3))
+			header := rows[0]
+			Expect(header).To(ContainElements("vm_id", "nic_label", "connected", "starts_connected"))
+			idCol := slices.Index(header, "vm_id")
+			labelCol := slices.Index(header, "nic_label")
+			connectedCol := slices.Index(header, "connected")
+			startsCol := slices.Index(header, "starts_connected")
+
+			Expect(rows[1][idCol]).To(Equal("vm-1"))
+			Expect(rows[1][labelCol]).To(Equal("Network adapter 1"))
+			Expect(rows[1][connectedCol]).To(Equal("false"))
+			Expect(rows[1][startsCol]).To(Equal("true"))
+			Expect(rows[2][idCol]).To(Equal("vm-2"))
+			// Excelize omits trailing blank cells.
+			unknown := make([]string, len(header))
+			copy(unknown, rows[2])
+			Expect(unknown[connectedCol]).To(BeEmpty())
+			Expect(unknown[startsCol]).To(BeEmpty())
+		}
+
+		path = filepath.Join(dir, "networks.csv")
+		Expect(st.Export().CopyScope(ctx, "network", path)).To(Succeed())
+		data, err = os.ReadFile(path)
+		Expect(err).NotTo(HaveOccurred())
+		rows, err = csv.NewReader(bytes.NewReader(data)).ReadAll()
+		Expect(err).NotTo(HaveOccurred())
+		checkNetworkRows(rows)
+
+		output.Reset()
+		Expect(services.NewExportService(st).WriteExcel(ctx, []string{"network"}, &output)).To(Succeed())
+		networkWorkbook, err := excelize.OpenReader(bytes.NewReader(output.Bytes()))
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(networkWorkbook.Close)
+		rows, err = networkWorkbook.GetRows("Networks")
+		Expect(err).NotTo(HaveOccurred())
+		checkNetworkRows(rows)
 	})
 	DescribeTable("keeps RVTools host networking only for unambiguous ownership after merging files", func(sources []string, wantNICs, wantInterfaces string) {
 		for i, source := range sources {
@@ -235,7 +288,7 @@ var _ = Describe("VM host physical NICs", func() {
 		checkRows(rows)
 	},
 		Entry("same vCenter repeated host", []string{"vc-1", "vc-1"},
-			`[{"id":"vmnic0","linkSpeedMbps":10000}]`, `[{"device":"vmk0","mtu":1500}]`),
+			`[{"id":"vmnic0","linkSpeedMbps":10000,"make":null,"model":null}]`, `[{"device":"vmk0","mtu":1500}]`),
 		Entry("different vCenters with the same host ID", []string{"vc-1", "vc-2"}, `[]`, `[]`),
 	)
 
@@ -286,26 +339,42 @@ var _ = Describe("VM host physical NICs", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(result.IsValid()).To(BeTrue(), "%v", result.Errors)
 		Expect(st.Querier().QueryRowContext(ctx, `SELECT COUNT(*) FROM vnic`).Scan(&count)).To(Succeed())
+		firstHostNICs := `[{"id":"vmnic0","linkSpeedMbps":10000,"make":null,"model":null},{"id":"vmnic1","linkSpeedMbps":null,"make":null,"model":null}]`
 		if source == "rvtools" {
 			Expect(count).To(Equal(4))
 		} else {
 			Expect(count).To(Equal(3))
+			firstHostNICs = `[{"id":"vmnic0","linkSpeedMbps":10000,"make":"Intel","model":"X710"},{"id":"vmnic1","linkSpeedMbps":null,"make":null,"model":null}]`
 		}
 		want := map[string]string{
-			"vm-1": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
-			"vm-2": `[{"id":"vmnic0","linkSpeedMbps":10000},{"id":"vmnic1","linkSpeedMbps":null}]`,
-			"vm-3": `[{"id":"vmnic0","linkSpeedMbps":25000}]`,
+			"vm-1": firstHostNICs,
+			"vm-2": firstHostNICs,
+			"vm-3": `[{"id":"vmnic0","linkSpeedMbps":25000,"make":null,"model":null}]`,
 			"vm-4": `[]`,
 		}
 		for id, expected := range want {
 			vm, err := st.VM().Get(ctx, id)
 			Expect(err).NotTo(HaveOccurred())
+			if source == "forklift" && id == "vm-1" {
+				Expect(vm.NICs).To(HaveLen(1))
+				Expect(vm.NICs[0].Label).To(HaveValue(Equal("Network adapter 1")))
+				Expect(vm.NICs[0].Connected).To(HaveValue(BeFalse()))
+				Expect(vm.NICs[0].StartsConnected).To(HaveValue(BeTrue()))
+			}
 			for _, detail := range []interface{}{v2.NewVirtualMachineDetailFromModel(*vm), v1.NewVirtualMachineDetailFromModel(*vm)} {
 				encoded, err := json.Marshal(detail)
 				Expect(err).NotTo(HaveOccurred())
 				var response map[string]json.RawMessage
 				Expect(json.Unmarshal(encoded, &response)).To(Succeed())
 				Expect(string(response["hostPhysicalNics"])).To(MatchJSON(expected))
+
+				if source == "forklift" && id == "vm-2" {
+					var nics []map[string]json.RawMessage
+					Expect(json.Unmarshal(response["nics"], &nics)).To(Succeed())
+					Expect(nics).To(HaveLen(1))
+					Expect(nics[0]).NotTo(HaveKey("connected"))
+					Expect(nics[0]["startsConnected"]).To(MatchJSON("true"))
+				}
 			}
 		}
 		csvPath := filepath.Join(dir, "vms.csv")
@@ -331,15 +400,49 @@ func createHostPhysicalNICForkliftSource(path string) {
 	db := libmodel.New(path, &vsphere.About{}, &vsphere.Cluster{}, &vsphere.Host{}, &vsphere.VM{}, &vsphere.Folder{}, &vsphere.Datacenter{}, &vsphere.Network{}, &vsphere.Datastore{})
 	Expect(db.Open(true)).To(Succeed())
 	defer func() { Expect(db.Close(false)).To(Succeed()) }()
+
+	connected := false
 	for _, model := range []libmodel.Model{
 		&vsphere.About{Base: vsphere.Base{ID: "about"}, APIVersion: "8.0", InstanceUuid: "vc"},
 		&vsphere.Cluster{Base: vsphere.Base{ID: "cluster", Name: "cluster"}},
-		&vsphere.Host{Base: vsphere.Base{ID: "host-1"}, Cluster: "cluster", Network: vsphere.HostNetwork{PNICs: []vsphere.PNIC{{Key: "vmnic1"}, {Key: "vmnic0", LinkSpeed: 10000}}}},
+		&vsphere.Host{
+			Base:    vsphere.Base{ID: "host-1"},
+			Cluster: "cluster",
+			Network: vsphere.HostNetwork{PNICs: []vsphere.PNIC{
+				{Key: "vmnic1"},
+				{Key: "vmnic0", LinkSpeed: 10000, Make: "Intel", Model: "X710"},
+			}},
+		},
 		&vsphere.Host{Base: vsphere.Base{ID: "host-2"}, Cluster: "cluster", Network: vsphere.HostNetwork{PNICs: []vsphere.PNIC{{Key: "vmnic0", LinkSpeed: 25000}}}},
 		&vsphere.Host{Base: vsphere.Base{ID: "host-3"}, Cluster: "cluster"},
 		&vsphere.VM{Base: vsphere.Base{ID: "vm-4", Name: "no-nics"}, Host: "host-3", CpuCount: 2, MemoryMB: 4096},
-		&vsphere.VM{Base: vsphere.Base{ID: "vm-1", Name: "first"}, Host: "host-1", CpuCount: 2, MemoryMB: 4096},
-		&vsphere.VM{Base: vsphere.Base{ID: "vm-2", Name: "second"}, Host: "host-1", CpuCount: 2, MemoryMB: 4096},
+		&vsphere.VM{
+			Base:       vsphere.Base{ID: "vm-1", Name: "first"},
+			Host:       "host-1",
+			PowerState: "poweredOn",
+			CpuCount:   2,
+			MemoryMB:   4096,
+			NICs: []vsphere.NIC{{
+				MAC:            "00:11:22:33:44:55",
+				DeviceKey:      4000,
+				Label:          "Network adapter 1",
+				Connected:      &connected,
+				StartConnected: true,
+			}},
+		},
+		&vsphere.VM{
+			Base:       vsphere.Base{ID: "vm-2", Name: "second"},
+			Host:       "host-1",
+			PowerState: "poweredOff",
+			CpuCount:   2,
+			MemoryMB:   4096,
+			NICs: []vsphere.NIC{{
+				MAC:            "00:11:22:33:44:56",
+				DeviceKey:      4000,
+				Connected:      &connected,
+				StartConnected: true,
+			}},
+		},
 		&vsphere.VM{Base: vsphere.Base{ID: "vm-3", Name: "third"}, Host: "host-2", CpuCount: 2, MemoryMB: 4096},
 	} {
 		Expect(db.Insert(model)).To(Succeed())

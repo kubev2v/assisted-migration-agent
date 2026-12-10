@@ -698,15 +698,23 @@ func fromDB(pvm duckdb_models.VM, vmDisks vmDetailDisks) models.VM {
 			}
 		}
 
+		var label *string
+		if n.Label != "" {
+			label = &n.Label
+		}
+
 		nics = append(nics, models.NIC{
-			Adapter:       n.Adapter,
-			MAC:           n.MAC,
-			Network:       n.Network.ID,
-			Index:         i,
-			IPv4Addresses: n.IPv4Addresses,
-			IPv6Addresses: n.IPv6Addresses,
-			VlanID:        n.VlanID,
-			PortGroup:     portGroup,
+			Adapter:         n.Adapter,
+			Label:           label,
+			Connected:       n.Connected,
+			StartsConnected: n.StartsConnected,
+			MAC:             n.MAC,
+			Network:         n.Network.ID,
+			Index:           i,
+			IPv4Addresses:   n.IPv4Addresses,
+			IPv6Addresses:   n.IPv6Addresses,
+			VlanID:          n.VlanID,
+			PortGroup:       portGroup,
 		})
 	}
 

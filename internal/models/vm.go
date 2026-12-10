@@ -180,17 +180,22 @@ type StorageArray struct {
 type HostPhysicalNIC struct {
 	ID            string
 	LinkSpeedMbps *int32
+	Make          *string
+	Model         *string
 }
 
 type NIC struct {
-	PortGroup     *NetworkPortGroup
-	Adapter       string
-	MAC           string
-	Network       string
-	Index         int
-	IPv4Addresses []string
-	IPv6Addresses []string
-	VlanID        string
+	Label           *string
+	Connected       *bool
+	StartsConnected *bool
+	PortGroup       *NetworkPortGroup
+	Adapter         string
+	MAC             string
+	Network         string
+	Index           int
+	IPv4Addresses   []string
+	IPv6Addresses   []string
+	VlanID          string
 }
 
 type VirtualSwitch struct {

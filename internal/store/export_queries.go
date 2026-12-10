@@ -219,7 +219,9 @@ var vmsQuery = `
 					to_json(LIST(
 						{
 						    'id': "Network Device",
-						    'linkSpeedMbps': "Speed"
+						    'linkSpeedMbps': "Speed",
+						    'make': "Make",
+						    'model': "Model"
 						}
 						ORDER BY "Network Device"
 					)) AS nics
@@ -593,8 +595,8 @@ const networkQuery = `
 				COALESCE(array_to_string(n."IPv4 Addresses", ','), '') AS ipv4_address,
 				COALESCE(array_to_string(n."IPv6 Addresses", ','), '') AS ipv6_address,
 				COALESCE(n."VLAN", '') AS vlan_id,
-				COALESCE(n."Connected", false) AS connected,
-				COALESCE(n."Starts Connected", false) AS starts_connected
+				n."Connected" AS connected,
+				n."Starts Connected" AS starts_connected
 
 			FROM vnetwork n
 			LEFT JOIN network_adapter_links ng ON ng.nic_row_id = n.rowid
