@@ -23,7 +23,7 @@ require (
 	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346
 	github.com/kubev2v/vm-migration-detective v0.0.0-20261201110305-d4f20e705c3d
 	github.com/oapi-codegen/gin-middleware v1.2.1
-	github.com/oapi-codegen/runtime v1.9.1
+	github.com/oapi-codegen/runtime v1.10.0
 	github.com/onsi/ginkgo/v2 v2.35.0
 	github.com/onsi/gomega v1.44.0
 	github.com/opencontainers/go-digest v1.0.0
