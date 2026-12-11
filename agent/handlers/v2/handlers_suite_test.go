@@ -116,6 +116,9 @@ func (s *stubServiceProvider) ApplianceService(_ string) (*svc.ApplianceService,
 func (s *stubServiceProvider) ApplianceRulesService() (*svc.ApplianceRulesService, error) {
 	return nil, errServiceNotProvided
 }
+func (s *stubServiceProvider) ScheduleRulesDetection(_ context.Context, _ ...int64) error {
+	return nil
+}
 func (s *stubServiceProvider) GetCollectorStatus() models.CollectorStatus {
 	return models.CollectorStatus{State: models.CollectorStateReady}
 }

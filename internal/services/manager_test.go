@@ -3,6 +3,7 @@ package services_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -404,6 +405,608 @@ func completingCollectorBuilder() services.CollectorWorkBuilder {
 						},
 						Work: func(_ context.Context, r models.CollectorResult) (models.CollectorResult, error) {
 							return r, nil
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+var _ = Describe("ServiceManager detection", func() {
+	var (
+		ctx    context.Context
+		pool   *store.Pool
+		cfg    *config.Configuration
+		keyMgr *crypto.KeyManager
+		tmpDir string
+	)
+
+	BeforeEach(func() {
+		ctx = context.Background()
+
+		var err error
+		tmpDir, err = os.MkdirTemp("", "manager-detection-test-*")
+		Expect(err).NotTo(HaveOccurred())
+
+		pool = store.NewPool(5 * time.Minute)
+		mainDB, err := pool.NewDatabase(store.MainDatabaseID, filepath.Join(tmpDir, "agent.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(mainDB.Migrate(ctx, func(ctx context.Context, db *sql.DB) error {
+			return migrations.RunMain(ctx, db)
+		})).To(Succeed())
+		pool.Add(mainDB)
+
+		keyMgr, err = crypto.NewKeyManager("")
+		Expect(err).NotTo(HaveOccurred())
+
+		cfg = config.NewConfigurationWithOptionsAndDefaults(
+			config.WithAgent(config.Agent{
+				ID:         uuid.New().String(),
+				SourceID:   uuid.New().String(),
+				Mode:       "disconnected",
+				DataFolder: tmpDir,
+			}),
+		)
+	})
+
+	AfterEach(func() {
+		pool.Close()
+		_ = os.RemoveAll(tmpDir)
+	})
+
+	It("returns ready when no detector was started", func() {
+		// Given a manager with no detector
+		// When the detector status is read
+		// Then it is ready
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr)
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		Expect(mgr.GetDetectorStatus().State).To(Equal(models.DetectorStateReady))
+	})
+
+	It("fails when there is no latest collection", func() {
+		// Given a manager with no collection database
+		// When detection is started
+		// Then it fails
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr)
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		_, err = mgr.StartDetection(ctx)
+		Expect(err).To(HaveOccurred())
+	})
+
+	It("starts detection against the latest collection", func() {
+		// Given two collection databases
+		// When detection is started
+		// Then it uses the newest collection
+
+		first, err := pool.NewDatabase("collection-first", filepath.Join(tmpDir, "collection-first.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(first.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			firstSt, stErr := first.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(firstSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection-first")
+		})).To(Succeed())
+		pool.Add(first)
+
+		latest, err := pool.NewDatabase("collection-latest", filepath.Join(tmpDir, "collection-latest.duckdb"), time.Now().Add(time.Second), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(latest.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			latestSt, stErr := latest.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(latestSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection-latest")
+		})).To(Succeed())
+		pool.Add(latest)
+
+		builder := &mockDetectorBuilder{
+			buildFn: func() work.WorkBuilder[models.DetectorStatus, models.DetectorResult] {
+				return &mockDetectorWorkBuilder{
+					units: []work.WorkUnit[models.DetectorStatus, models.DetectorResult]{
+						{
+							Status: func() models.DetectorStatus {
+								return models.DetectorStatus{State: models.DetectorStateDetecting}
+							},
+							Work: func(_ context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+								return result, nil
+							},
+						},
+						{
+							Status: func() models.DetectorStatus {
+								return models.DetectorStatus{State: models.DetectorStateDone}
+							},
+							Work: func(_ context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+								return result, nil
+							},
+						},
+					},
+				}
+			},
+		}
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr, services.WithDetectorWorkBuilder(builder))
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		status, err := mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(status.ID).To(Equal(latest.ID))
+	})
+
+	It("starts detection while the collector is running", func() {
+		// Given a running collector
+		// When detection is started
+		// Then it starts, because detection is independent of collection
+
+		collection, err := pool.NewDatabase("collection", filepath.Join(tmpDir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(collection.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			collSt, stErr := collection.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(collSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection")
+		})).To(Succeed())
+		pool.Add(collection)
+
+		collectorGate := make(chan struct{})
+		defer close(collectorGate)
+
+		detectorGate := make(chan struct{})
+		defer close(detectorGate)
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr,
+			services.WithCollectorWorkBuilder(blockingCollectorBuilder(collectorGate)),
+			services.WithDetectorWorkBuilder(blockingDetectorBuilder(detectorGate)),
+		)
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		_, err = mgr.StartCollecting(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() bool {
+			return mgr.GetCollectorStatus().State.IsRunning()
+		}).Should(BeTrue())
+
+		status, err := mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(status.ID).To(Equal(collection.ID))
+		Eventually(func() models.DetectorStateType {
+			return mgr.GetDetectorStatus().State
+		}).Should(Equal(models.DetectorStateDetecting))
+	})
+
+	It("is idempotent while another detection is running", func() {
+		// Given a running detection
+		// When detection is started again
+		// Then the second call is a no-op on the same detector
+
+		collection, err := pool.NewDatabase("collection", filepath.Join(tmpDir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(collection.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			collSt, stErr := collection.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(collSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection")
+		})).To(Succeed())
+		pool.Add(collection)
+
+		gate := make(chan struct{})
+		defer close(gate)
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr, services.WithDetectorWorkBuilder(blockingDetectorBuilder(gate)))
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		first, err := mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() models.DetectorStateType {
+			return mgr.GetDetectorStatus().State
+		}).Should(Equal(models.DetectorStateDetecting))
+
+		second, err := mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(second.ID).To(Equal(first.ID))
+		Expect(mgr.GetDetectorStatus().State).To(Equal(models.DetectorStateDetecting))
+	})
+
+	It("allows the collector to run while detection is running", func() {
+		// Given a running detection
+		// When the collector starts
+		// Then it is allowed
+
+		collection, err := pool.NewDatabase("collection", filepath.Join(tmpDir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(collection.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			collSt, stErr := collection.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(collSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection")
+		})).To(Succeed())
+		pool.Add(collection)
+
+		detectorGate := make(chan struct{})
+		defer close(detectorGate)
+
+		detectorBuilder := &mockDetectorBuilder{
+			buildFn: func() work.WorkBuilder[models.DetectorStatus, models.DetectorResult] {
+				return &mockDetectorWorkBuilder{
+					units: []work.WorkUnit[models.DetectorStatus, models.DetectorResult]{
+						{
+							Status: func() models.DetectorStatus {
+								return models.DetectorStatus{State: models.DetectorStateDetecting}
+							},
+							Work: func(ctx context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+								select {
+								case <-detectorGate:
+									return result, nil
+								case <-ctx.Done():
+									result.Err = ctx.Err()
+									return result, nil
+								}
+							},
+						},
+					},
+				}
+			},
+		}
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr,
+			services.WithDetectorWorkBuilder(detectorBuilder),
+			services.WithCollectorWorkBuilder(completingCollectorBuilder()),
+		)
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		_, err = mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() models.DetectorStateType {
+			return mgr.GetDetectorStatus().State
+		}).Should(Equal(models.DetectorStateDetecting))
+
+		_, err = mgr.StartCollecting(ctx)
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("stops detection", func() {
+		// Given a running detection
+		// When detection is stopped
+		// Then it returns to ready
+
+		collection, err := pool.NewDatabase("collection", filepath.Join(tmpDir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(collection.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			collSt, stErr := collection.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(collSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection")
+		})).To(Succeed())
+		pool.Add(collection)
+
+		gate := make(chan struct{})
+		defer close(gate)
+
+		builder := &mockDetectorBuilder{
+			buildFn: func() work.WorkBuilder[models.DetectorStatus, models.DetectorResult] {
+				return &mockDetectorWorkBuilder{
+					units: []work.WorkUnit[models.DetectorStatus, models.DetectorResult]{
+						{
+							Status: func() models.DetectorStatus {
+								return models.DetectorStatus{State: models.DetectorStateDetecting}
+							},
+							Work: func(ctx context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+								select {
+								case <-gate:
+									return result, nil
+								case <-ctx.Done():
+									result.Err = ctx.Err()
+									return result, nil
+								}
+							},
+						},
+					},
+				}
+			},
+		}
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr, services.WithDetectorWorkBuilder(builder))
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		_, err = mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() models.DetectorStateType {
+			return mgr.GetDetectorStatus().State
+		}).Should(Equal(models.DetectorStateDetecting))
+
+		Expect(mgr.StopDetection()).To(Succeed())
+		Expect(mgr.GetDetectorStatus().State).To(Equal(models.DetectorStateReady))
+	})
+
+	It("stops detection when the manager stops", func() {
+		// Given a running detection
+		// When the manager stops
+		// Then detection is stopped too
+
+		collection, err := pool.NewDatabase("collection", filepath.Join(tmpDir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(collection.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			collSt, stErr := collection.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(collSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection")
+		})).To(Succeed())
+		pool.Add(collection)
+
+		gate := make(chan struct{})
+		defer close(gate)
+
+		builder := &mockDetectorBuilder{
+			buildFn: func() work.WorkBuilder[models.DetectorStatus, models.DetectorResult] {
+				return &mockDetectorWorkBuilder{
+					units: []work.WorkUnit[models.DetectorStatus, models.DetectorResult]{
+						{
+							Status: func() models.DetectorStatus {
+								return models.DetectorStatus{State: models.DetectorStateDetecting}
+							},
+							Work: func(ctx context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+								select {
+								case <-gate:
+									return result, nil
+								case <-ctx.Done():
+									result.Err = ctx.Err()
+									return result, nil
+								}
+							},
+						},
+					},
+				}
+			},
+		}
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr, services.WithDetectorWorkBuilder(builder))
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() models.DetectorStateType {
+			return mgr.GetDetectorStatus().State
+		}).Should(Equal(models.DetectorStateDetecting))
+
+		mgr.Stop(ctx)
+
+		Expect(mgr.GetDetectorStatus().State).To(Equal(models.DetectorStateReady))
+	})
+
+	It("starts a new detector after the previous one completed", func() {
+		// Given a completed detection
+		// When detection starts again
+		// Then a new detector runs
+
+		collection, err := pool.NewDatabase("collection", filepath.Join(tmpDir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(collection.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+			collSt, stErr := collection.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if parserErr := duckdb_parser.New(collSt.Querier(), nil).Init(); parserErr != nil {
+				return parserErr
+			}
+			return migrations.RunCollection(mCtx, sqlDB, "collection")
+		})).To(Succeed())
+		pool.Add(collection)
+
+		builder := &mockDetectorBuilder{
+			buildFn: func() work.WorkBuilder[models.DetectorStatus, models.DetectorResult] {
+				return &mockDetectorWorkBuilder{
+					units: []work.WorkUnit[models.DetectorStatus, models.DetectorResult]{
+						{
+							Status: func() models.DetectorStatus {
+								return models.DetectorStatus{State: models.DetectorStateDetecting}
+							},
+							Work: func(_ context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+								return result, nil
+							},
+						},
+						{
+							Status: func() models.DetectorStatus {
+								return models.DetectorStatus{State: models.DetectorStateDone}
+							},
+							Work: func(_ context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+								return result, nil
+							},
+						},
+					},
+				}
+			},
+		}
+
+		mgr, err := newAgentManager(cfg, pool, keyMgr, services.WithDetectorWorkBuilder(builder))
+		Expect(err).NotTo(HaveOccurred())
+		defer mgr.Stop(ctx)
+
+		_, err = mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() models.DetectorStateType {
+			return mgr.GetDetectorStatus().State
+		}).Should(Equal(models.DetectorStateDone))
+
+		_, err = mgr.StartDetection(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() models.DetectorStateType {
+			return mgr.GetDetectorStatus().State
+		}).Should(Equal(models.DetectorStateDone))
+	})
+
+	Context("ScheduleRulesDetection", func() {
+		addCollection := func(id string) *store.Database {
+			coll, err := pool.NewDatabase(id, filepath.Join(tmpDir, id+".duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(coll.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+				collSt, stErr := coll.Store()
+				if stErr != nil {
+					return stErr
+				}
+				if parserErr := duckdb_parser.New(collSt.Querier(), nil).Init(); parserErr != nil {
+					return parserErr
+				}
+				return migrations.RunCollection(mCtx, sqlDB, id)
+			})).To(Succeed())
+			pool.Add(coll)
+
+			return coll
+		}
+
+		It("does nothing without a latest collection", func() {
+			// Given a manager with no collection database
+			// When a rule is scheduled for detection
+			// Then the request succeeds and no detector starts
+
+			mgr, err := newAgentManager(cfg, pool, keyMgr)
+			Expect(err).NotTo(HaveOccurred())
+			defer mgr.Stop(ctx)
+
+			Expect(mgr.ScheduleRulesDetection(ctx, 1)).To(Succeed())
+			Expect(mgr.GetDetectorStatus().State).To(Equal(models.DetectorStateReady))
+		})
+
+		It("queues every rule in order and starts detection", func() {
+			// Given the latest collection
+			// When two rules are scheduled for detection
+			// Then both are queued in order and a detector runs
+
+			coll := addCollection("collection")
+
+			builder := &mockDetectorBuilder{
+				buildFn: func() work.WorkBuilder[models.DetectorStatus, models.DetectorResult] {
+					return &mockDetectorWorkBuilder{
+						units: []work.WorkUnit[models.DetectorStatus, models.DetectorResult]{
+							{
+								Status: func() models.DetectorStatus {
+									return models.DetectorStatus{State: models.DetectorStateDetecting}
+								},
+								Work: func(_ context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+									return result, nil
+								},
+							},
+							{
+								Status: func() models.DetectorStatus {
+									return models.DetectorStatus{State: models.DetectorStateDone}
+								},
+								Work: func(_ context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+									return result, nil
+								},
+							},
+						},
+					}
+				},
+			}
+
+			mgr, err := newAgentManager(cfg, pool, keyMgr, services.WithDetectorWorkBuilder(builder))
+			Expect(err).NotTo(HaveOccurred())
+			defer mgr.Stop(ctx)
+
+			Expect(mgr.ScheduleRulesDetection(ctx, 9, 3)).To(Succeed())
+			Eventually(func() models.DetectorStateType {
+				return mgr.GetDetectorStatus().State
+			}).Should(Equal(models.DetectorStateDone))
+
+			st, err := coll.Store()
+			Expect(err).NotTo(HaveOccurred())
+
+			ruleID, found, err := st.ApplianceRulesDetect().Pop(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			Expect(ruleID).To(Equal(int64(9)))
+
+			ruleID, found, err = st.ApplianceRulesDetect().Pop(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			Expect(ruleID).To(Equal(int64(3)))
+
+			_, found, err = st.ApplianceRulesDetect().Pop(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeFalse())
+		})
+
+		It("keeps the queued rule when detection cannot start", func() {
+			// Given the latest collection and a detector that cannot start
+			// When a rule is scheduled for detection
+			// Then the error is reported but the rule stays queued for a later run
+
+			coll := addCollection("collection")
+			expected := errors.New("build failed")
+
+			mgr, err := newAgentManager(cfg, pool, keyMgr, services.WithDetectorWorkBuilder(&mockDetectorBuilder{buildErr: expected}))
+			Expect(err).NotTo(HaveOccurred())
+			defer mgr.Stop(ctx)
+
+			err = mgr.ScheduleRulesDetection(ctx, 7)
+			Expect(err).To(MatchError(expected))
+			Expect(mgr.GetDetectorStatus().State).To(Equal(models.DetectorStateReady))
+
+			st, err := coll.Store()
+			Expect(err).NotTo(HaveOccurred())
+
+			ruleID, found, err := st.ApplianceRulesDetect().Pop(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			Expect(ruleID).To(Equal(int64(7)))
+		})
+	})
+})
+
+func blockingDetectorBuilder(gate chan struct{}) services.DetectorWorkBuilder {
+	return &mockDetectorBuilder{
+		buildFn: func() work.WorkBuilder[models.DetectorStatus, models.DetectorResult] {
+			return &mockDetectorWorkBuilder{
+				units: []work.WorkUnit[models.DetectorStatus, models.DetectorResult]{
+					{
+						Status: func() models.DetectorStatus {
+							return models.DetectorStatus{State: models.DetectorStateDetecting}
+						},
+						Work: func(ctx context.Context, result models.DetectorResult) (models.DetectorResult, error) {
+							select {
+							case <-gate:
+								return result, nil
+							case <-ctx.Done():
+								result.Err = ctx.Err()
+								return result, nil
+							}
 						},
 					},
 				},

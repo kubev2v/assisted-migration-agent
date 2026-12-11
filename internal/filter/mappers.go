@@ -469,6 +469,8 @@ var InventoryMapper filter.MapFunc = func(name string) (string, filter.FieldType
 // rules query joins rule_conditions, which carries a name column of its own.
 var RuleMapper filter.MapFunc = func(name string) (string, filter.FieldType, error) {
 	switch strings.ToLower(name) {
+	case "id":
+		return "r.id", filter.NumericField, nil
 	case "name":
 		return "r.name", filter.StringField, nil
 	default:

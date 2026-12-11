@@ -17,6 +17,7 @@ type ServiceProvider interface {
 	CredentialsService() *svc.CredentialsService
 	ForecasterService() *svc.ForecasterService
 	ApplianceRulesService() (*svc.ApplianceRulesService, error)
+	ScheduleRulesDetection(ctx context.Context, rules ...int64) error
 
 	ApplicationService(collectionID string) (*svc.ApplicationService, error)
 	ApplianceService(collectionID string) (*svc.ApplianceService, error)

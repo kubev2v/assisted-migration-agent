@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 
 	v2 "github.com/kubev2v/assisted-migration-agent/agent/api/v2"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
@@ -85,6 +86,12 @@ func (h *Handler) CreateApplianceRule(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}
 		return
+	}
+
+	if created.Active {
+		if err := h.svc.ScheduleRulesDetection(c.Request.Context(), created.ID); err != nil {
+			zap.S().Warnw("failed to schedule appliance rule detection", "rule_id", created.ID, "error", err)
+		}
 	}
 
 	apiRule, err := v2.NewApplianceRuleFromModel(created)
@@ -171,6 +178,12 @@ func (h *Handler) ActivateApplianceRule(c *gin.Context, ruleId string) {
 		return
 	}
 
+	if rule.Active {
+		if err := h.svc.ScheduleRulesDetection(c.Request.Context(), rid); err != nil {
+			zap.S().Warnw("failed to schedule appliance rule detection", "rule_id", rid, "error", err)
+		}
+	}
+
 	apiRule, err := v2.NewApplianceRuleFromModel(rule)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -223,6 +236,12 @@ func (h *Handler) UpdateApplianceRule(c *gin.Context, ruleId string) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}
 		return
+	}
+
+	if updated.Active {
+		if err := h.svc.ScheduleRulesDetection(c.Request.Context(), updated.ID); err != nil {
+			zap.S().Warnw("failed to schedule appliance rule detection", "rule_id", updated.ID, "error", err)
+		}
 	}
 
 	apiRule, err := v2.NewApplianceRuleFromModel(updated)

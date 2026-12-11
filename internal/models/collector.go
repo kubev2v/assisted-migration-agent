@@ -65,3 +65,31 @@ type CollectorResult struct {
 	Client        *govmomi.Client
 	ChangedGroups []Group
 }
+
+// DetectorStateType represents the current state of the detector.
+type DetectorStateType string
+
+func (d DetectorStateType) IsRunning() bool {
+	return d == DetectorStateDetecting
+}
+
+const (
+	// DetectorStateReady - waiting for detection request
+	DetectorStateReady DetectorStateType = "ready"
+	// DetectorStateDetecting - async detection in progress
+	DetectorStateDetecting DetectorStateType = "detecting"
+	// DetectorStateDone - detection complete
+	DetectorStateDone DetectorStateType = "done"
+	// DetectorStateError - error during detection
+	DetectorStateError DetectorStateType = "error"
+)
+
+type DetectorStatus struct {
+	ID    string
+	State DetectorStateType
+	Error error
+}
+
+type DetectorResult struct {
+	Err error
+}

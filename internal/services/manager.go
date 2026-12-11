@@ -16,17 +16,19 @@ type ServiceManager struct {
 	dataFolder string
 	pool       *store.Pool
 
-	console      *Console
-	collection   *CollectionService
-	credentials  *CredentialsService
-	mu           sync.Mutex
-	inspector    *InspectorService
-	vddk         *VddkService
-	imageUpgrade *ImageUpgradeService
-	forecaster   *ForecasterService
-	validator    *opa.Validator
-	collector    *CollectorService
-	workBuilder  CollectorWorkBuilder
+	console             *Console
+	collection          *CollectionService
+	credentials         *CredentialsService
+	mu                  sync.Mutex
+	inspector           *InspectorService
+	vddk                *VddkService
+	imageUpgrade        *ImageUpgradeService
+	forecaster          *ForecasterService
+	validator           *opa.Validator
+	collector           *CollectorService
+	detector            *DetectorService
+	workBuilder         CollectorWorkBuilder
+	detectorWorkBuilder DetectorWorkBuilder
 }
 
 type ServiceManagerOption func(*ServiceManager)
@@ -46,6 +48,12 @@ func WithOpaValidator(v *opa.Validator) ServiceManagerOption {
 func WithCollectorWorkBuilder(fn CollectorWorkBuilder) ServiceManagerOption {
 	return func(m *ServiceManager) {
 		m.workBuilder = fn
+	}
+}
+
+func WithDetectorWorkBuilder(builder DetectorWorkBuilder) ServiceManagerOption {
+	return func(m *ServiceManager) {
+		m.detectorWorkBuilder = builder
 	}
 }
 
@@ -141,6 +149,111 @@ func (m *ServiceManager) StopCollecting() error {
 	}
 	m.collector.Stop()
 	m.collector = nil
+	return nil
+}
+
+func (m *ServiceManager) GetDetectorStatus() models.DetectorStatus {
+	m.mu.Lock()
+	detector := m.detector
+	m.mu.Unlock()
+
+	if detector != nil {
+		return detector.GetStatus()
+	}
+
+	return models.DetectorStatus{State: models.DetectorStateReady}
+}
+
+// StartDetection starts appliance detection.
+// It is an idempotent op. If detection is in progress returns the status.
+func (m *ServiceManager) StartDetection(ctx context.Context) (models.DetectorStatus, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.detector != nil && m.detector.IsBusy() {
+		return m.detector.GetStatus(), nil
+	}
+
+	// clean the old one
+	if m.detector != nil {
+		m.detector.Stop()
+		m.detector = nil
+	}
+
+	collectionDB, err := m.pool.Latest()
+	if err != nil {
+		return models.DetectorStatus{}, err
+	}
+
+	mainDB, err := m.pool.Get(store.MainDatabaseID)
+	if err != nil {
+		return models.DetectorStatus{}, err
+	}
+
+	detector := NewDetectorService(newDetectorWorkFactory(collectionDB, mainDB))
+	if m.detectorWorkBuilder != nil {
+		detector = NewDetectorService(m.detectorWorkBuilder)
+	}
+	detector.ID = collectionDB.ID
+
+	if err := detector.Start(ctx); err != nil {
+		return models.DetectorStatus{}, err
+	}
+
+	m.detector = detector
+	return detector.GetStatus(), nil
+}
+
+func (m *ServiceManager) StopDetection() error {
+	m.mu.Lock()
+	detector := m.detector
+	m.detector = nil
+	m.mu.Unlock()
+
+	if detector != nil {
+		detector.Stop()
+	}
+
+	return nil
+}
+
+// ScheduleRulesDetection queues rules on the latest collection and
+// starts detection when it is not already running.
+func (m *ServiceManager) ScheduleRulesDetection(ctx context.Context, rules ...int64) error {
+	collectionDB, err := m.pool.Latest()
+	if err != nil {
+		if srvErrors.IsResourceNotFoundError(err) {
+			return nil
+		}
+
+		return err
+	}
+
+	collectionStore, err := collectionDB.Store()
+	if err != nil {
+		return err
+	}
+
+	rulesSvc, err := m.ApplianceRulesService()
+	if err != nil {
+		return err
+	}
+
+	applianceSvc, err := NewApplianceService(collectionStore, rulesSvc)
+	if err != nil {
+		return err
+	}
+
+	for _, r := range rules {
+		if err := applianceSvc.AddRuleToDetect(ctx, r); err != nil {
+			return err
+		}
+	}
+
+	if _, err := m.StartDetection(ctx); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -423,9 +536,16 @@ func (m *ServiceManager) Stop(ctx context.Context) {
 	m.mu.Lock()
 	c := m.collector
 	m.collector = nil
+	d := m.detector
+	m.detector = nil
 	m.mu.Unlock()
+
 	if c != nil {
 		c.Stop()
+	}
+
+	if d != nil {
+		d.Stop()
 	}
 
 	if m.forecaster != nil {

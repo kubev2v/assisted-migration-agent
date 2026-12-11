@@ -87,9 +87,12 @@ func (s *Store) Forecast() *ForecastStore                 { return NewForecastSt
 func (s *Store) Application() *ApplicationStore           { return NewApplicationStore(s.qi) }
 func (s *Store) ApplianceRules() *ApplianceRulesStore     { return NewApplianceRulesStore(s.qi) }
 func (s *Store) ApplianceResults() *ApplianceResultsStore { return NewApplianceResultsStore(s.qi) }
-func (s *Store) Credentials() *CredentialsStore           { return NewCredentialsStore(s.qi) }
-func (s *Store) Collection() *CollectionStore             { return NewCollectionStore(s.qi) }
-func (s *Store) Export() *ExportStore                     { return NewExportStore(s.qi) }
+func (s *Store) ApplianceRulesDetect() *ApplianceRulesDetectStore {
+	return NewApplianceRulesDetectStore(s.qi)
+}
+func (s *Store) Credentials() *CredentialsStore { return NewCredentialsStore(s.qi) }
+func (s *Store) Collection() *CollectionStore   { return NewCollectionStore(s.qi) }
+func (s *Store) Export() *ExportStore           { return NewExportStore(s.qi) }
 
 func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	return s.transactor.WithTx(ctx, fn)
