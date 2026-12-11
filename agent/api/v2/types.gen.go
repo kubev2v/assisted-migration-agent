@@ -1945,6 +1945,33 @@ type VmUtilizationDetails struct {
 	VmName              string  `json:"vm_name"`
 }
 
+// ListLatestAppliancesParams defines parameters for ListLatestAppliances.
+type ListLatestAppliancesParams struct {
+	// Page Page number, starting at 1
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize Number of appliances per page
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Sort Sort fields with direction (e.g. "name:asc"). Valid fields are name, vendor, category, migrationReadiness, confidence, vmCount and ruleId. migrationReadiness sorts from the best readiness (supported) to the worst (not_supported), then unknown.
+	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// ListLatestRuleEvidencesParams defines parameters for ListLatestRuleEvidences.
+type ListLatestRuleEvidencesParams struct {
+	// ByExpression Filter over the rule evaluation counts of a VM, for example "matchingRuleCount = 1". Valid fields are totalRuleCount, matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and skippedRuleCount.
+	ByExpression *string `form:"byExpression,omitempty" json:"byExpression,omitempty"`
+
+	// Sort Sort fields with direction (e.g. "name:asc"). Valid fields are name, totalRuleCount, matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and skippedRuleCount.
+	Sort *[]string `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Page Page number for pagination
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize Number of items per page
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
 // ListApplianceRulesParams defines parameters for ListApplianceRules.
 type ListApplianceRulesParams struct {
 	// ByExpression Filter by expression

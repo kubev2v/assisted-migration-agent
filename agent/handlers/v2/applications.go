@@ -34,3 +34,28 @@ func (h *Handler) ListApplications(c *gin.Context, id string) {
 		Applications: v2.NewApplicationList(apps),
 	})
 }
+
+// ListLatestApplications returns detected applications for the latest collection.
+// (GET /applications)
+func (h *Handler) ListLatestApplications(c *gin.Context) {
+	appSvc, err := h.svc.LatestApplicationService()
+	if err != nil {
+		if srvErrors.IsResourceNotFoundError(err) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "no collections found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	noFilter := ""
+	apps, err := appSvc.List(c.Request.Context(), noFilter)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to list applications: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, v2.ApplicationListResponse{
+		Applications: v2.NewApplicationList(apps),
+	})
+}
