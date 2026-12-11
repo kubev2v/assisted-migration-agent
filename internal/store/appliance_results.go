@@ -721,6 +721,23 @@ func (s *ApplianceResultsStore) InsertResults(ctx context.Context, results []mod
 	return nil
 }
 
+// DeleteResults removes every detection row of one rule. Conditions are
+// deleted before the rule rows they belong to. It is idempotent.
+func (s *ApplianceResultsStore) DeleteResults(ctx context.Context, ruleID int64) error {
+	for _, table := range []string{applianceConditionResultsTable, applianceRuleResultsTable} {
+		query, args, err := sq.Delete(table).Where(sq.Eq{resultsColRuleID: ruleID}).ToSql()
+		if err != nil {
+			return fmt.Errorf("building delete %s query: %w", table, err)
+		}
+
+		if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("deleting %s: %w", table, err)
+		}
+	}
+
+	return nil
+}
+
 // ClearResults removes every detection row. It is idempotent.
 //
 // Conditions are deleted before the rules they belong to so the snapshot can

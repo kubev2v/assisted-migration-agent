@@ -588,6 +588,44 @@ func (a *AgentSvc) ListApplications(collectionID string) (*v2.ApplicationListRes
 	return &result, nil
 }
 
+func (a *AgentSvc) ListRuleEvidences(collectionID string) (*v2.RuleEvidenceListResponse, error) {
+	path := fmt.Sprintf("/api/v2/collections/%s/rule-evidences?pageSize=100", url.PathEscape(collectionID))
+	resp, err := a.doGet(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	}
+
+	var result v2.RuleEvidenceListResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+	return &result, nil
+}
+
+func (a *AgentSvc) GetVMRuleEvidences(collectionID, vmID string) (*v2.VMRuleEvidenceResponse, error) {
+	path := fmt.Sprintf("/api/v2/collections/%s/virtualmachines/%s/rule-evidences", url.PathEscape(collectionID), url.PathEscape(vmID))
+	resp, err := a.doGet(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	}
+
+	var result v2.VMRuleEvidenceResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+	return &result, nil
+}
+
 // --- Group Applications (latest-collection shortcut) ---
 
 func (a *AgentSvc) ListGroupApplications(groupID string) (*v2.ApplicationListResponse, error) {

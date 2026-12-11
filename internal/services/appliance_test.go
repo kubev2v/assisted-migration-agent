@@ -496,4 +496,33 @@ var _ = Describe("ApplianceService", Ordered, func() {
 			Expect(srvErrors.IsInvalidFilterError(err)).To(BeTrue())
 		})
 	})
+
+	Context("Given the detection queue", func() {
+		AfterEach(func() {
+			_, err := sqlDB.ExecContext(ctx, `DELETE FROM appliance_rules_detect`)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		// Given an empty detection queue
+		// When two rules are added
+		// Then they are consumed in the order they were added
+		It("should add and consume rules in order", func() {
+			Expect(srv.AddRuleToDetect(ctx, 9)).To(Succeed())
+			Expect(srv.AddRuleToDetect(ctx, 3)).To(Succeed())
+
+			ruleID, found, err := srv.NextRuleToDetect(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			Expect(ruleID).To(Equal(int64(9)))
+
+			ruleID, found, err = srv.NextRuleToDetect(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			Expect(ruleID).To(Equal(int64(3)))
+
+			_, found, err = srv.NextRuleToDetect(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeFalse())
+		})
+	})
 })

@@ -229,6 +229,17 @@ func (s *ApplianceService) Detect(ctx context.Context, vmFilter, ruleFilter stri
 	return results, nil
 }
 
+// NextRuleToDetect pops the next rule waiting for detection. The second return
+// value is false when the queue is empty.
+func (s *ApplianceService) NextRuleToDetect(ctx context.Context) (int64, bool, error) {
+	return s.store.ApplianceRulesDetect().Pop(ctx)
+}
+
+// AddRuleToDetect adds a rule to the detection queue.
+func (s *ApplianceService) AddRuleToDetect(ctx context.Context, ruleID int64) error {
+	return s.store.ApplianceRulesDetect().Push(ctx, ruleID)
+}
+
 // ListRuleEvaluations returns one page of the rule verdict counts of the VMs in
 // the collection, ordered by the requested fields.
 func (s *ApplianceService) ListRuleEvaluations(ctx context.Context, params RuleEvaluationListParams) (models.RuleEvaluationPage, error) {
