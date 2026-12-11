@@ -32,6 +32,7 @@ type ServiceProvider interface {
 	LatestInventoryService() (*svc.InventoryService, error)
 	LatestRightsizingService() (*svc.RightsizingService, error)
 	LatestApplicationService() (*svc.ApplicationService, error)
+	LatestApplianceService() (*svc.ApplianceService, error)
 	LatestEstimationService() (*svc.EstimationService, error)
 	LatestSizerService() (*svc.SizerService, error)
 

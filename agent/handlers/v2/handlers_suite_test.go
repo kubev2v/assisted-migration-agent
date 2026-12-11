@@ -113,6 +113,9 @@ func (s *stubServiceProvider) LatestSizerService() (*svc.SizerService, error) {
 func (s *stubServiceProvider) ApplianceService(_ string) (*svc.ApplianceService, error) {
 	return nil, errServiceNotProvided
 }
+func (s *stubServiceProvider) LatestApplianceService() (*svc.ApplianceService, error) {
+	return nil, errServiceNotProvided
+}
 func (s *stubServiceProvider) ApplianceRulesService() (*svc.ApplianceRulesService, error) {
 	return nil, errServiceNotProvided
 }

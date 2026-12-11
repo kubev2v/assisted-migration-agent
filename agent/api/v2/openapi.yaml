@@ -14,13 +14,13 @@ tags:
   - name: Inventories
     description: Collected inventory resources
   - name: VirtualMachines
-    description: Virtual machine queries across all vCenters
+    description: Virtual machine queries across all vCenters on the latest collection
   - name: Groups
     description: VirtualMachine group management
   - name: Applications
-    description: Detected application inventory
+    description: Detected application inventory on the latest collection
   - name: Appliances
-    description: Detected virtual appliance inventory
+    description: Detected virtual appliance inventory on the latest collection
   - name: Rightsizing
     description: Rightsizing reports and cluster/VM utilization
   - name: Inspector
@@ -624,55 +624,64 @@ paths:
           description: Delete all collections
         '500':
           description: Internal server error
-
-  # ── Collectors ─────────────────────────────────────────────────────────
-  /collector:
-    post:
-      tags: [Collector]
-      summary: Start a collection
-      operationId: startCollector
-      responses:
-        '202':
-          description: Collection started
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CollectorStatus'
-        '400':
-          description: Invalid request
-        '409':
-          description: Collection already in progress
-        '500':
-          description: Internal server error
+  /collections/{id}/appliances:
     get:
-      tags: [Collector]
-      summary: Get collector status
-      operationId: getCollectorStatus
+      tags: [Collections]
+      summary: List detected appliances in a collection
+      operationId: listAppliances
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: Page number, starting at 1
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          description: Number of appliances per page
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: sort
+          in: query
+          description: >
+            Sort fields with direction (e.g. "name:asc"). Valid fields are name,
+            vendor, category, migrationReadiness, confidence, vmCount and ruleId.
+            migrationReadiness sorts from the best readiness (supported) to the
+            worst (not_supported), then unknown.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          example: ["vmCount:desc", "name:asc"]
       responses:
         '200':
-          description: Collector status
+          description: List of detected appliances
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CollectorStatus'
+                $ref: '#/components/schemas/ApplianceEvidenceListResponse'
+        '400':
+          description: Invalid page, pageSize, sort field or direction
+        '404':
+          description: Collection not found
         '500':
           description: Internal server error
-    delete:
-      tags: [Collector]
-      summary: Stop collector
-      operationId: stopCollector
-      responses:
-        '204':
-          description: Collector stopped
-        '500':
-          description: Internal server error
-
-  # ── Inventories ─────────────────────────────────────────────────────────
-  /collections/{id}/inventory:
+  /collections/{id}/applications:
     get:
-      tags: [Inventories]
-      summary: Get collected inventory for a collection
-      operationId: getInventory
+      tags: [Collections]
+      summary: List detected applications in a collection
+      operationId: listApplications
       parameters:
         - name: id
           in: path
@@ -682,20 +691,19 @@ paths:
             type: string
       responses:
         '200':
-          description: Collected inventory
+          description: List of detected applications
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CollectedInventory'
+                $ref: '#/components/schemas/ApplicationListResponse'
         '404':
-          description: Collection or inventory not found
+          description: Collection not found
         '500':
           description: Internal server error
 
-  # ── Virtual Machines ───────────────────────────────────────────────────
   /collections/{id}/virtualmachines:
     get:
-      tags: [VirtualMachines]
+      tags: [Collections]
       summary: List VirtualMachines in a collection
       operationId: listVirtualMachines
       parameters:
@@ -749,7 +757,7 @@ paths:
 
   /collections/{id}/virtualmachines/filter-options:
     get:
-      tags: [VirtualMachines]
+      tags: [Collections]
       summary: Get available filter option values
       operationId: getVMFilterOptions
       parameters:
@@ -773,7 +781,7 @@ paths:
 
   /collections/{id}/virtualmachines/labels:
     get:
-      tags: [VirtualMachines]
+      tags: [Collections]
       summary: Get all distinct labels with counts
       operationId: getVMLabels
       parameters:
@@ -797,7 +805,7 @@ paths:
 
   /collections/{id}/virtualmachines/{vmId}:
     get:
-      tags: [VirtualMachines]
+      tags: [Collections]
       summary: Get VirtualMachine details
       operationId: getVirtualMachine
       parameters:
@@ -827,7 +835,7 @@ paths:
 
   /collections/{id}/virtualmachines/{vmId}/utilization:
     get:
-      tags: [VirtualMachines]
+      tags: [Collections]
       summary: Get utilization breakdown for a specific VM
       operationId: getVMUtilization
       parameters:
@@ -854,7 +862,164 @@ paths:
           description: Collection not found or no utilization data for this VM
         '500':
           description: Internal server error
+  
+  /collections/{id}/virtualmachines/{vmId}/rule-evidences:
+    get:
+      tags: [Collections]
+      summary: Get every rule evidence for one VM
+      operationId: getVMRuleEvidences
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+        - name: vmId
+          in: path
+          required: true
+          description: VM ID
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Rule evidences for the VM
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VMRuleEvidenceResponse'
+        '404':
+          description: Collection or VM not found
+        '500':
+          description: Internal server error
+  
+  /collections/{id}/rule-evidences:
+    get:
+      tags: [Collections]
+      summary: List VMs with their appliance rule evaluation summary
+      operationId: listRuleEvidences
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+        - name: byExpression
+          in: query
+          description: >
+            Filter over the rule evaluation counts of a VM, for example
+            "matchingRuleCount = 1". Valid fields are totalRuleCount,
+            matchingRuleCount, unmatchedRuleCount, missingDataRuleCount and
+            skippedRuleCount.
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: >
+            Sort fields with direction (e.g. "name:asc"). Valid fields are name,
+            totalRuleCount, matchingRuleCount, unmatchedRuleCount,
+            missingDataRuleCount and skippedRuleCount.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          example: ["unmatchedRuleCount:desc", "name:asc"]
+        - name: page
+          in: query
+          description: Page number for pagination
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: pageSize
+          in: query
+          description: Number of items per page
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: VMs with their rule evaluation counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleEvidenceListResponse'
+        '400':
+          description: Invalid expression or sort field
+        '404':
+          description: Collection not found
+        '500':
+          description: Internal server error
 
+
+  # ── Collectors ─────────────────────────────────────────────────────────
+  /collector:
+    post:
+      tags: [Collector]
+      summary: Start a collection
+      operationId: startCollector
+      responses:
+        '202':
+          description: Collection started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectorStatus'
+        '400':
+          description: Invalid request
+        '409':
+          description: Collection already in progress
+        '500':
+          description: Internal server error
+    get:
+      tags: [Collector]
+      summary: Get collector status
+      operationId: getCollectorStatus
+      responses:
+        '200':
+          description: Collector status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectorStatus'
+        '500':
+          description: Internal server error
+    delete:
+      tags: [Collector]
+      summary: Stop collector
+      operationId: stopCollector
+      responses:
+        '204':
+          description: Collector stopped
+        '500':
+          description: Internal server error
+
+  /collections/{id}/inventory:
+    get:
+      tags: [Collections]
+      summary: Get collected inventory for a collection
+      operationId: getInventory
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection ID
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Collected inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectedInventory'
+        '404':
+          description: Collection or inventory not found
+        '500':
+          description: Internal server error
 
   # ── Export ─────────────────────────────────────────────────────────────
   /collections/{id}/export:
@@ -903,18 +1068,11 @@ paths:
           description: Internal server error
 
   # ── Applications ───────────────────────────────────────────────────────
-  /collections/{id}/applications:
+  /applications:
     get:
       tags: [Applications]
-      summary: List detected applications in a collection
-      operationId: listApplications
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Collection ID
-          schema:
-            type: string
+      summary: List detected applications in the latest collection
+      operationId: listLatestApplications
       responses:
         '200':
           description: List of detected applications
@@ -923,23 +1081,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApplicationListResponse'
         '404':
-          description: Collection not found
+          description: No collection found
         '500':
           description: Internal server error
 
   # ── Appliances ────────────────────────────────────────────────────────
-  /collections/{id}/appliances:
+
+  /appliances:
     get:
       tags: [Appliances]
-      summary: List detected appliances in a collection
-      operationId: listAppliances
+      summary: List detected appliances in the latest collection
+      operationId: listLatestAppliances
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: Collection ID
-          schema:
-            type: string
         - name: page
           in: query
           description: Page number, starting at 1
@@ -978,11 +1131,10 @@ paths:
         '400':
           description: Invalid page, pageSize, sort field or direction
         '404':
-          description: Collection not found
+          description: No collection found 
         '500':
           description: Internal server error
 
-  # ── Appliance rules ───────────────────────────────────────────────────
   /appliances/rules:
     get:
       tags: [Appliances]
@@ -1137,19 +1289,12 @@ paths:
         '500':
           description: Internal server error
 
-  # ── Rule evidences ────────────────────────────────────────────────────
-  /collections/{id}/rule-evidences:
+  /appliances/rule-evidences:
     get:
       tags: [Appliances]
       summary: List VMs with their appliance rule evaluation summary
-      operationId: listRuleEvidences
+      operationId: listLatestRuleEvidences
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: Collection ID
-          schema:
-            type: string
         - name: byExpression
           in: query
           description: >
@@ -1195,22 +1340,16 @@ paths:
         '400':
           description: Invalid expression or sort field
         '404':
-          description: Collection not found
+          description: No collection found
         '500':
           description: Internal server error
 
-  /collections/{id}/virtualmachines/{vmId}/rule-evidences:
+  /appliances/rule-evidences/{vmId}:
     get:
       tags: [Appliances]
-      summary: Get every rule evidence for one VM
-      operationId: getVMRuleEvidences
+      summary: Get every rule evidence for one virtual machine from the latest collection
+      operationId: getLatestVirtualMachineRuleEvidences
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: Collection ID
-          schema:
-            type: string
         - name: vmId
           in: path
           required: true
@@ -1228,6 +1367,7 @@ paths:
           description: Collection or VM not found
         '500':
           description: Internal server error
+
 
   /groups/{groupId}/rule-evidences:
     get:
