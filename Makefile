@@ -1,4 +1,4 @@
-.PHONY: generate generate.proto build build.analyzer build.e2e e2e e2e.container e2e.vm e2e.container.clean run run.analyzer container.run container.stop help tidy tidy-check clean lint format check-format check-generate validate-all image image.analyzer setup-opa-policies clean-opa-policies build-filler-image test test.fuzz build-local run-local stop-local
+.PHONY: generate build build.analyzer build.e2e e2e e2e.container e2e.vm e2e.container.clean run run.analyzer run.container stop.container help tidy tidy-check clean lint format check-format check-generate validate-all image image.analyzer setup-opa-policies clean-opa-policies build-filler-image test test.fuzz build-local run-local
 
 PODMAN ?= podman
 PLANNER_AGENT_GIT_COMMIT ?= $(shell git rev-list -1 HEAD --abbrev-commit)
@@ -47,14 +47,11 @@ help:
 	@echo "    e2e.vm:          run e2e tests in VM mode (externally managed infra, v1 API)"
 	@echo "    e2e.container.clean: remove all e2e test containers and volumes"
 	@echo "    image:           build container image"
-	@echo "    run.image:       run container image locally (requires AGENT_ID and SOURCE_ID)"
 	@echo "    run.container:   run container with persistent volume (requires AGENT_ID and SOURCE_ID)"
 	@echo "    run:             run the agent locally"
 	@echo "    run.analyzer:    run the RVTools Analyzer locally"
-	@echo "    run.ui:          start React dev server"
 	@echo "    clean:           clean up binaries and tools"
 	@echo "    generate:        "
-	@echo "    generate.proto:  "
 	@echo "    check-generate:  "
 	@echo "    validate-all:    run all validations (lint, format check, tidy check)"
 	@echo "    lint:            run golangci-lint"
@@ -140,8 +137,8 @@ image.analyzer:
 		-f analyzer/Containerfile .
 
 # Run container image locally
-# Usage: make run.image AGENT_ID=<uuid> SOURCE_ID=<uuid>
-# Example: make run.image AGENT_ID=550e8400-e29b-41d4-a716-446655440000 SOURCE_ID=6ba7b810-9dad-11d1-80b4-00c04fd430c8
+# Usage: make run.container AGENT_ID=<uuid> SOURCE_ID=<uuid>
+# Example: make run.container AGENT_ID=550e8400-e29b-41d4-a716-446655440000 SOURCE_ID=6ba7b810-9dad-11d1-80b4-00c04fd430c8
 AGENT_ID ?= `uuidgen`
 SOURCE_ID ?= `uuidgen`
 CONTAINER_NAME ?= migration-planner-agent
@@ -171,7 +168,6 @@ run.container:
         -e AGENT_OPA_POLICIES_FOLDER=/app/policies \
         -e AGENT_DATA_FOLDER=/var/lib/agent \
         -e AGENT_SERVER_STATICS_FOLDER=/app/static \
-        -e AGENT_LEGACY_STATUS_ENABLED=true \
 		$(IMAGE_NAME):$(IMAGE_TAG) \
 		run \
 		--agent-id $(AGENT_ID) \
@@ -211,9 +207,6 @@ run-local: build-local
 	$(BINARY_PATH) run --opa-policies-folder "$(OPA_POLICIES_FOLDER)" \
 		--agent-id "$(AGENT_ID)" --source-id "$(SOURCE_ID)" \
 		--data-folder "$(AGENT_LOCAL_DATA_DIR)" --console-url http://localhost:7443
-
-run.ui:
-	cd $(CURDIR)/ui && npm run start
 
 generate:
 	@echo "Generating code..."

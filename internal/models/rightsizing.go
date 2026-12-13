@@ -37,46 +37,8 @@ type InventoryVM struct {
 	Name string
 }
 
-// RightsizingCollectionStateType is the state of an async rightsizing collection run.
-type RightsizingCollectionStateType string
-
-const (
-	RightsizingCollectionStateConnecting  RightsizingCollectionStateType = "connecting"
-	RightsizingCollectionStateDiscovering RightsizingCollectionStateType = "discovering"
-	RightsizingCollectionStateQuerying    RightsizingCollectionStateType = "querying"
-	RightsizingCollectionStatePersisting  RightsizingCollectionStateType = "persisting"
-	RightsizingCollectionStateCompleted   RightsizingCollectionStateType = "completed"
-	RightsizingCollectionStateIdle        RightsizingCollectionStateType = "idle"
-	RightsizingCollectionStateError       RightsizingCollectionStateType = "error"
-)
-
-// RightsizingCollectionStatus is the status type threaded through the work pipeline.
-// During the persisting phase, BatchNum and TotalBatches describe batch progress.
-type RightsizingCollectionStatus struct {
-	State        RightsizingCollectionStateType
-	Error        error
-	BatchNum     int // 1-indexed; 0 = not in batch phase
-	TotalBatches int
-}
-
-// RightsizingCollectionResult is the result type threaded through the work pipeline.
-type RightsizingCollectionResult struct {
-	ReportID string
-}
-
 // API read-model types (RightsizingXxx — lowercase s).
 // These are returned by RightsizingService and consumed by the HTTP handler layer.
-
-// RightsizingParams holds request parameters for the TriggerCollection service call.
-type RightsizingParams struct {
-	Credentials
-	NameFilter  string
-	ClusterID   string
-	LookbackH   int // hours; e.g. 720 = 30 days
-	IntervalID  int // vSphere interval in seconds (300=day, 1800=week, 7200=month)
-	BatchSize   int
-	DiscoverVMs bool // true = query vSphere live; false (default) = use local inventory
-}
 
 // RightsizingMetricStats holds per-metric aggregated statistics for the API read model.
 type RightsizingMetricStats struct {

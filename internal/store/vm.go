@@ -30,9 +30,6 @@ func NewVMStore(db QueryInterceptor) *VMStore {
 	return &VMStore{db: db}
 }
 
-// FilterOption is a SQL WHERE condition for filtering VMs in the flat filter subquery.
-type FilterOption = sq.Sqlizer
-
 // List returns VM summaries with filters, sorting, and pagination.
 func (s *VMStore) List(ctx context.Context, filter sq.Sqlizer, opts ...ListOption) ([]models.VirtualMachineSummary, error) {
 	builder := vmOutputQuery.

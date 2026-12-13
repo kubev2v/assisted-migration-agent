@@ -24,14 +24,6 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 )
 
-type Collector interface {
-	VerifyCredentials(ctx context.Context, creds *models.Credentials) error
-	Collect(ctx context.Context, creds *models.Credentials) error
-	DB() libmodel.DB
-	DBPath() string
-	Close()
-}
-
 type VSphereCollector struct {
 	collector *vsphere.Collector
 	container *libcontainer.Container
@@ -70,14 +62,6 @@ func (c *VSphereCollector) Collect(ctx context.Context, creds *models.Credential
 
 	zap.S().Info("forklift vSphere collection completed (parity reached)")
 	return nil
-}
-
-func (c *VSphereCollector) DB() libmodel.DB {
-	return c.db
-}
-
-func (c *VSphereCollector) DBPath() string {
-	return c.dbPath
 }
 
 // Close cleans up collector resources.

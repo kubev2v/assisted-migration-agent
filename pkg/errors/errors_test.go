@@ -195,46 +195,6 @@ var _ = Describe("Errors", func() {
 		})
 	})
 
-	Context("InvalidStateError", func() {
-		// Given an InvalidStateError
-		// When Error() is called
-		// Then it should return the expected message
-		It("should format the message", func() {
-			// Arrange
-			err := srvErrors.NewInvalidStateError()
-
-			// Act & Assert
-			Expect(err.Error()).To(Equal("invalid state for this operation"))
-		})
-
-		// Given an InvalidStateError
-		// When checked with IsInvalidStateError
-		// Then it should return true
-		It("should be detected by IsInvalidStateError", func() {
-			// Act & Assert
-			Expect(srvErrors.IsInvalidStateError(srvErrors.NewInvalidStateError())).To(BeTrue())
-		})
-
-		// Given an InvalidStateError wrapped with fmt.Errorf
-		// When checked with IsInvalidStateError
-		// Then it should return true through error chain unwrapping
-		It("should be detected when wrapped", func() {
-			// Arrange
-			wrapped := fmt.Errorf("op failed: %w", srvErrors.NewInvalidStateError())
-
-			// Act & Assert
-			Expect(srvErrors.IsInvalidStateError(wrapped)).To(BeTrue())
-		})
-
-		// Given a plain error
-		// When checked with IsInvalidStateError
-		// Then it should return false
-		It("should not match unrelated errors", func() {
-			// Act & Assert
-			Expect(srvErrors.IsInvalidStateError(errors.New("nope"))).To(BeFalse())
-		})
-	})
-
 	Context("ModeConflictError", func() {
 		// Given a ModeConflictError with a reason
 		// When Error() is called

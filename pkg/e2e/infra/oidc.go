@@ -114,11 +114,6 @@ func (o *OIDCServer) JWKSURL() string {
 	return o.baseURL + "/openid-connect/certs"
 }
 
-// BaseURL returns the base URL of the OIDC server.
-func (o *OIDCServer) BaseURL() string {
-	return o.baseURL
-}
-
 // GenerateToken creates a signed RS256 JWT with the given user claims.
 func (o *OIDCServer) GenerateToken(username, orgID, email string) (string, error) {
 	type tokenClaims struct {

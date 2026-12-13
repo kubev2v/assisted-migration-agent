@@ -11,12 +11,6 @@ import (
 	"github.com/vmware/govmomi"
 )
 
-type VMOperator interface {
-	CreateSnapshot(context.Context, CreateSnapshotRequest) (string, error)
-	RemoveSnapshot(context.Context, RemoveSnapshotRequest) error
-	ValidatePrivileges(ctx context.Context, vmId string, requiredPrivileges []string) error
-}
-
 // VMManager provides operations for managing virtual machines within a specific vSphere datacenter.
 type VMManager struct {
 	gc       *govmomi.Client

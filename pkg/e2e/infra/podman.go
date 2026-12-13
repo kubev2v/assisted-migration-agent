@@ -3,18 +3,14 @@ package infra
 import (
 	"context"
 	"fmt"
-	"time"
 
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	nettypes "go.podman.io/common/libnetwork/types"
 	"go.podman.io/podman/v6/pkg/bindings"
 	"go.podman.io/podman/v6/pkg/bindings/containers"
-	"go.podman.io/podman/v6/pkg/bindings/network"
 	"go.podman.io/podman/v6/pkg/bindings/volumes"
 	"go.podman.io/podman/v6/pkg/specgen"
 )
-
-const NetworkName = "planner"
 
 type ContainerConfig struct {
 	name       string
@@ -47,14 +43,6 @@ func (c *ContainerConfig) WithPort(hostPort, containerPort int) *ContainerConfig
 // WithEnvVar adds a single environment variable.
 func (c *ContainerConfig) WithEnvVar(key, value string) *ContainerConfig {
 	c.envVars[key] = value
-	return c
-}
-
-// WithEnvVars adds multiple environment variables.
-func (c *ContainerConfig) WithEnvVars(envVars map[string]string) *ContainerConfig {
-	for k, v := range envVars {
-		c.envVars[k] = v
-	}
 	return c
 }
 
@@ -140,14 +128,6 @@ func (p *PodmanRunner) StartContainer(cfg *ContainerConfig) (string, error) {
 	return createResponse.ID, nil
 }
 
-func (p *PodmanRunner) WaitContainer(id string) (int32, error) {
-	exitCode, err := containers.Wait(p.conn, id, nil)
-	if err != nil {
-		return -1, fmt.Errorf("failed to wait for container: %w", err)
-	}
-	return exitCode, nil
-}
-
 func (p *PodmanRunner) StopContainer(id string) error {
 	if err := containers.Stop(p.conn, id, nil); err != nil {
 		return fmt.Errorf("failed to stop container: %w", err)
@@ -173,29 +153,6 @@ func (p *PodmanRunner) RemoveContainer(id string) error {
 	return nil
 }
 
-func (p *PodmanRunner) IsRunning(id string) (bool, error) {
-	data, err := containers.Inspect(p.conn, id, nil)
-	if err != nil {
-		return false, fmt.Errorf("failed to inspect container: %w", err)
-	}
-	return data.State.Running, nil
-}
-
-func (p *PodmanRunner) WaitForRunning(id string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		running, err := p.IsRunning(id)
-		if err != nil {
-			return err
-		}
-		if running {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return fmt.Errorf("container %s did not start within %v", id, timeout)
-}
-
 func (p *PodmanRunner) Logs(id string) (string, error) {
 	var stdout, stderr []string
 	stdoutChan := make(chan string)
@@ -217,21 +174,6 @@ func (p *PodmanRunner) Logs(id string) (string, error) {
 		return "", fmt.Errorf("failed to get logs: %w", err)
 	}
 	return fmt.Sprintf("stdout: %v\nstderr: %v", stdout, stderr), nil
-}
-
-func (p *PodmanRunner) CreateNetwork() error {
-	exists, err := network.Exists(p.conn, NetworkName, nil)
-	if err != nil {
-		return fmt.Errorf("failed to check network: %w", err)
-	}
-	if exists {
-		return nil
-	}
-	_, err = network.Create(p.conn, &nettypes.Network{Name: NetworkName})
-	if err != nil {
-		return fmt.Errorf("failed to create network: %w", err)
-	}
-	return nil
 }
 
 func (p *PodmanRunner) RemoveVolume(name string) error {

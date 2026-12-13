@@ -42,16 +42,6 @@ func (s *ExportStore) IsValidScope(scope string) bool {
 	return ok
 }
 
-// ExportSupportedScopes returns all export scope names without a database connection.
-func ExportSupportedScopes() []string {
-	return (&ExportStore{}).SupportedScopes()
-}
-
-// IsExportScope reports whether name is a known export scope without a database connection.
-func IsExportScope(name string) bool {
-	return (&ExportStore{}).IsValidScope(name)
-}
-
 // ScopeFilename returns the CSV filename for a COPY scope.
 func (s *ExportStore) ScopeFilename(scope string) (string, bool) {
 	spec, ok := exportScopes[scope]
