@@ -28,6 +28,21 @@ type evaluatorModel struct {
 	ClusterInfo evaluatorNested
 }
 
+type evaluatorTaggedNested struct {
+	Value string `expression_field:"value"`
+}
+
+type evaluatorTaggedModel struct {
+	Name            string `expression_field:"name"`
+	ProductName     string `expression_field:"product_name"`
+	GuestID         string `expression_field:"guest_id"`
+	NestedHVEnabled bool   `expression_field:"nested_hv"`
+	NICCount        int32  `expression_field:"nic_count"`
+	Untagged        string
+	Ignored         string                `expression_field:""`
+	Nested          evaluatorTaggedNested `expression_field:"nested"`
+}
+
 var _ = Describe("Evaluator", func() {
 	newModel := func() evaluatorModel {
 		return evaluatorModel{
@@ -239,6 +254,86 @@ var _ = Describe("Evaluator", func() {
 			Entry("contains with an unparsable element", `Sizes contains "two"`, "cannot parse"),
 			Entry("unsupported LIKE operator", `Name like "web%"`, "unsupported operator like2"),
 		)
+	})
+
+	Context("Given a tagged model", func() {
+		newTaggedModel := func() evaluatorTaggedModel {
+			return evaluatorTaggedModel{
+				Name:            "web-01",
+				ProductName:     "Panorama",
+				GuestID:         "rhel9_64Guest",
+				NestedHVEnabled: true,
+				NICCount:        2,
+				Untagged:        "untagged",
+				Ignored:         "ignored",
+				Nested:          evaluatorTaggedNested{Value: "nested-value"},
+			}
+		}
+
+		evaluateTagged := func(expression string, diagFn func(name string, val any)) (bool, error) {
+			expr, err := ParseExpression([]byte(expression))
+			Expect(err).NotTo(HaveOccurred())
+
+			return Evaluate(expr, newTaggedModel(), diagFn)
+		}
+
+		DescribeTable("resolves a field through expression_field first",
+			func(expression string) {
+				// Act
+				matched, err := evaluateTagged(expression, nil)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(matched).To(BeTrue())
+			},
+			Entry("tag name", `product_name = "Panorama"`),
+			Entry("tag name in upper case", `PRODUCT_NAME = "Panorama"`),
+			Entry("tag name for a string field", `guest_id = "rhel9_64Guest"`),
+			Entry("tag name for a boolean field", `nested_hv = true`),
+			Entry("tag name for a numeric field", `nic_count = 2`),
+			Entry("dotted path through a tagged field", `nested.value = "nested-value"`),
+		)
+
+		DescribeTable("falls back to the Go field name",
+			func(expression string) {
+				// Act
+				matched, err := evaluateTagged(expression, nil)
+
+				// Assert
+				Expect(err).NotTo(HaveOccurred())
+				Expect(matched).To(BeTrue())
+			},
+			Entry("tagged field by Go name", `ProductName = "Panorama"`),
+			Entry("tagged field by Go name case-insensitively", `productname = "Panorama"`),
+			Entry("untagged field", `Untagged = "untagged"`),
+			Entry("empty tag falls back to Go name", `Ignored = "ignored"`),
+		)
+
+		It("reports the expression name to the diagnostics callback", func() {
+			// Arrange
+			var gotName string
+			var gotValue any
+
+			// Act
+			matched, err := evaluateTagged(`product_name = "Panorama"`, func(name string, val any) {
+				gotName = name
+				gotValue = val
+			})
+
+			// Assert
+			Expect(err).NotTo(HaveOccurred())
+			Expect(matched).To(BeTrue())
+			Expect(gotName).To(Equal("product_name"))
+			Expect(gotValue).To(Equal("Panorama"))
+		})
+
+		It("returns an error for an unknown tagged name", func() {
+			// Act
+			_, err := evaluateTagged(`missing = "x"`, nil)
+
+			// Assert
+			Expect(err).To(MatchError(ContainSubstring(`unknown field "missing"`)))
+		})
 	})
 
 	Context("Given an invalid expression", func() {

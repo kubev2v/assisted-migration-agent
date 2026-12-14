@@ -226,7 +226,7 @@ var _ = ginkgo.Describe("Appliance detection v2 e2e tests", ginkgo.Ordered, func
 
 			// When the rule is updated to two conditions
 			annotationExpression := `Name = 'test-vm-01'`
-			guestIDExpression := `PowerState = 'poweredOn'`
+			guestIDExpression := `vapp_product = 'product'`
 			_, status, err := agentSvc.UpdateApplianceRule(ruleID, v2.ApplianceRuleRequest{
 				Name:       created.Name,
 				Vendor:     "E2E",

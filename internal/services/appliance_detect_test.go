@@ -19,7 +19,7 @@ import (
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
 
-var _ = Describe("ApplianceService Detect", Ordered, func() {
+var _ = Describe("ApplianceServiceDetect", Ordered, func() {
 	const (
 		ruleName = "test-rule"
 		vmID     = "vm-1"
@@ -142,8 +142,13 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 	Context("Given a collection seeded with a single VM", func() {
 		BeforeEach(func() {
 			_, err := sqlDB.ExecContext(ctx, `
-				INSERT INTO vinfo ("VM ID", "VM", "Powerstate", "Cluster", "CPUs", "Memory")
-				VALUES (?, 'web-01', 'poweredOn', 'cluster-a', 4, 8192)
+				INSERT INTO vinfo ("VM ID", "VM", "Annotation", "OS according to the configuration file", "NICs")
+				VALUES (?, 'web-01', 'web annotation', 'Red Hat Enterprise Linux 9 (64-bit)', 2)
+			`, vmID)
+			Expect(err).NotTo(HaveOccurred())
+
+			_, err = sqlDB.ExecContext(ctx, `
+				INSERT INTO vm_vapp_products (vm_id, key, name) VALUES (?, 1, 'Panorama')
 			`, vmID)
 			Expect(err).NotTo(HaveOccurred())
 
@@ -161,7 +166,10 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 		AfterEach(func() {
 			clearRules()
 
-			_, err := sqlDB.ExecContext(ctx, `DELETE FROM vdisk`)
+			_, err := sqlDB.ExecContext(ctx, `DELETE FROM vm_vapp_products`)
+			Expect(err).NotTo(HaveOccurred())
+
+			_, err = sqlDB.ExecContext(ctx, `DELETE FROM vdisk`)
 			Expect(err).NotTo(HaveOccurred())
 
 			_, err = sqlDB.ExecContext(ctx, `DELETE FROM vinfo`)
@@ -182,7 +190,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`}},
 				})
 				Expect(rulesSrv.Activate(ctx, rule.ID, false)).To(Succeed())
 
@@ -212,7 +220,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "db-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "db-01"`}},
 				})
 				Expect(rulesSrv.Activate(ctx, rule.ID, false)).To(Succeed())
 
@@ -233,7 +241,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 			// Then the rule reports the VM as detected
 			It("returns the VM once the rule is activated again", func() {
 				// Arrange
-				const expression = `Name = "web-01"`
+				const expression = `name = "web-01"`
 				rule := createRule(models.Rule{
 					Active:     true,
 					Name:       ruleName,
@@ -262,7 +270,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					RuleKind:           models.CustomRule,
 					RuleMinMatches:     1,
 					RuleOsvVerdict:     models.OsvUnknown,
-					Conditions:         []models.ConditionResult{matchedCondition("annotation", expression, 2, models.VMEvaluatedAttributes{"Name": "web-01"})},
+					Conditions:         []models.ConditionResult{matchedCondition("annotation", expression, 2, models.VMEvaluatedAttributes{"name": "web-01"})},
 					RuleConfidence:     models.ConfidenceHighLevel,
 					Confidence:         models.ConfidenceHighLevel,
 					Status:             models.MatchedStatus,
@@ -282,7 +290,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`}},
 				})
 				Expect(rulesSrv.Activate(ctx, inactive.ID, false)).To(Succeed())
 
@@ -294,7 +302,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`}},
 				})
 
 				// Act
@@ -352,18 +360,19 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 						Status:             models.MatchedStatus,
 					}))
 				},
-				Entry("equal", `Name = "web-01"`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("not equal", `Name != "db-01"`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("greater or equal", `CpuCount >= 4`, models.VMEvaluatedAttributes{"CpuCount": int32(4)}),
-				Entry("less", `CpuCount < 8`, models.VMEvaluatedAttributes{"CpuCount": int32(4)}),
-				Entry("quantity in MB", `MemoryMB >= 8GB`, models.VMEvaluatedAttributes{"MemoryMB": int32(8192)}),
-				Entry("regex", `Name ~ /^web-/`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("negated regex", `Name !~ /^db-/`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("in", `Name in ["db-01", "web-01"]`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("not in", `Name not in ["db-01"]`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("and", `Name = "web-01" and CpuCount = 4`, models.VMEvaluatedAttributes{"Name": "web-01", "CpuCount": int32(4)}),
-				Entry("or", `Name = "db-01" or CpuCount = 4`, models.VMEvaluatedAttributes{"Name": "web-01", "CpuCount": int32(4)}),
-				Entry("parentheses", `(Name = "db-01" or Name = "web-01") and CpuCount = 4`, models.VMEvaluatedAttributes{"Name": "web-01", "CpuCount": int32(4)}),
+				Entry("equal", `name = "web-01"`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("not equal", `name != "db-01"`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("greater or equal", `nic_count >= 2`, models.VMEvaluatedAttributes{"nic_count": int32(2)}),
+				Entry("less", `nic_count < 5`, models.VMEvaluatedAttributes{"nic_count": int32(2)}),
+				Entry("product name", `vapp_product = "Panorama"`, models.VMEvaluatedAttributes{"vapp_product": "Panorama"}),
+				Entry("guest id", `guest_id ~ /^Red Hat/`, models.VMEvaluatedAttributes{"guest_id": "Red Hat Enterprise Linux 9 (64-bit)"}),
+				Entry("regex", `name ~ /^web-/`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("negated regex", `name !~ /^db-/`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("in", `name in ["db-01", "web-01"]`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("not in", `name not in ["db-01"]`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("and", `name = "web-01" and nic_count = 2`, models.VMEvaluatedAttributes{"name": "web-01", "nic_count": int32(2)}),
+				Entry("or", `name = "db-01" or nic_count = 2`, models.VMEvaluatedAttributes{"name": "web-01", "nic_count": int32(2)}),
+				Entry("parentheses", `(name = "db-01" or name = "web-01") and nic_count = 2`, models.VMEvaluatedAttributes{"name": "web-01", "nic_count": int32(2)}),
 			)
 
 			// Given a rule with one expression condition and a VM the expression does not match
@@ -404,15 +413,15 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 						Status:             models.NoMatchStatus,
 					}))
 				},
-				Entry("equal with a different value", `Name = "db-01"`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("greater", `CpuCount > 4`, models.VMEvaluatedAttributes{"CpuCount": int32(4)}),
-				Entry("less or equal", `CpuCount <= 2`, models.VMEvaluatedAttributes{"CpuCount": int32(4)}),
-				Entry("quantity above the field", `MemoryMB > 8GB`, models.VMEvaluatedAttributes{"MemoryMB": int32(8192)}),
-				Entry("regex that does not match", `Name ~ /^db-/`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("in without a match", `Name in ["db-01", "api-01"]`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("not in with a match", `Name not in ["db-01", "web-01"]`, models.VMEvaluatedAttributes{"Name": "web-01"}),
-				Entry("and with one mismatch", `Name = "web-01" and CpuCount = 8`, models.VMEvaluatedAttributes{"Name": "web-01", "CpuCount": int32(4)}),
-				Entry("or without a match", `Name = "db-01" or CpuCount = 8`, models.VMEvaluatedAttributes{"Name": "web-01", "CpuCount": int32(4)}),
+				Entry("equal with a different value", `name = "db-01"`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("greater", `nic_count > 2`, models.VMEvaluatedAttributes{"nic_count": int32(2)}),
+				Entry("less or equal", `nic_count <= 1`, models.VMEvaluatedAttributes{"nic_count": int32(2)}),
+				Entry("product name with a different value", `vapp_product = "NSX"`, models.VMEvaluatedAttributes{"vapp_product": "Panorama"}),
+				Entry("regex that does not match", `name ~ /^db-/`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("in without a match", `name in ["db-01", "api-01"]`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("not in with a match", `name not in ["db-01", "web-01"]`, models.VMEvaluatedAttributes{"name": "web-01"}),
+				Entry("and with one mismatch", `name = "web-01" and nic_count = 5`, models.VMEvaluatedAttributes{"name": "web-01", "nic_count": int32(2)}),
+				Entry("or without a match", `name = "db-01" or nic_count = 5`, models.VMEvaluatedAttributes{"name": "web-01", "nic_count": int32(2)}),
 			)
 
 			// Given a rule whose expression spells the attribute in lower case
@@ -868,7 +877,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 						OsvVerdict: models.OsvUnknown,
 						Confidence: models.ConfidenceHighLevel,
 						MinMatches: 1,
-						Conditions: []any{models.ConditionInput{Name: condition, Expression: `Name = "web-01"`}},
+						Conditions: []any{models.ConditionInput{Name: condition, Expression: `name = "web-01"`}},
 					})
 
 					// Act
@@ -887,7 +896,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 						RuleVendor:         "Test",
 						RuleOsvVerdict:     models.OsvUnknown,
 						RuleConfidence:     models.ConfidenceHighLevel,
-						Conditions:         []models.ConditionResult{matchedCondition(condition, `Name = "web-01"`, tier, models.VMEvaluatedAttributes{"Name": "web-01"})},
+						Conditions:         []models.ConditionResult{matchedCondition(condition, `name = "web-01"`, tier, models.VMEvaluatedAttributes{"name": "web-01"})},
 						Confidence:         expected,
 						Status:             models.MatchedStatus,
 					}))
@@ -912,7 +921,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "name", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "name", Expression: `name = "web-01"`}},
 				})
 
 				// Act
@@ -931,7 +940,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					RuleVendor:         "Test",
 					RuleOsvVerdict:     models.OsvUnknown,
 					RuleConfidence:     models.ConfidenceHighLevel,
-					Conditions:         []models.ConditionResult{matchedCondition("name", `Name = "web-01"`, 6, models.VMEvaluatedAttributes{"Name": "web-01"})},
+					Conditions:         []models.ConditionResult{matchedCondition("name", `name = "web-01"`, 6, models.VMEvaluatedAttributes{"name": "web-01"})},
 					Confidence:         models.NoConfidence,
 					Status:             models.NoMatchStatus,
 				}))
@@ -951,7 +960,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 						OsvVerdict: models.OsvUnknown,
 						Confidence: ruleConfidence,
 						MinMatches: 1,
-						Conditions: []any{models.ConditionInput{Name: condition, Expression: `Name = "web-01"`}},
+						Conditions: []any{models.ConditionInput{Name: condition, Expression: `name = "web-01"`}},
 					})
 
 					// Act
@@ -970,7 +979,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 						RuleVendor:         "Test",
 						RuleOsvVerdict:     models.OsvUnknown,
 						RuleConfidence:     ruleConfidence,
-						Conditions:         []models.ConditionResult{matchedCondition(condition, `Name = "web-01"`, tier, models.VMEvaluatedAttributes{"Name": "web-01"})},
+						Conditions:         []models.ConditionResult{matchedCondition(condition, `name = "web-01"`, tier, models.VMEvaluatedAttributes{"name": "web-01"})},
 						Confidence:         expected,
 						Status:             models.MatchedStatus,
 					}))
@@ -994,7 +1003,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`}},
 				})
 
 				// Act
@@ -1013,7 +1022,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					RuleVendor:         "Test",
 					RuleOsvVerdict:     models.OsvUnknown,
 					RuleConfidence:     models.ConfidenceHighLevel,
-					Conditions:         []models.ConditionResult{matchedCondition("annotation", `Name = "web-01"`, 2, models.VMEvaluatedAttributes{"Name": "web-01"})},
+					Conditions:         []models.ConditionResult{matchedCondition("annotation", `name = "web-01"`, 2, models.VMEvaluatedAttributes{"name": "web-01"})},
 					Confidence:         models.ConfidenceHighLevel,
 					Status:             models.MatchedStatus,
 				}))
@@ -1033,8 +1042,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 2,
 					Conditions: []any{
-						models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`},
-						models.ConditionInput{Name: "vapp_product", Expression: `Name = "db-01"`},
+						models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`},
+						models.ConditionInput{Name: "vapp_product", Expression: `name = "db-01"`},
 					},
 				})
 
@@ -1055,8 +1064,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(result.RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(result.Confidence).To(Equal(models.NoConfidence))
 				Expect(result.Conditions).To(ConsistOf(
-					matchedCondition("annotation", `Name = "web-01"`, 2, models.VMEvaluatedAttributes{"Name": "web-01"}),
-					unmatchedCondition("vapp_product", `Name = "db-01"`, 1, models.VMEvaluatedAttributes{"Name": "web-01"}),
+					matchedCondition("annotation", `name = "web-01"`, 2, models.VMEvaluatedAttributes{"name": "web-01"}),
+					unmatchedCondition("vapp_product", `name = "db-01"`, 1, models.VMEvaluatedAttributes{"name": "web-01"}),
 				))
 			})
 
@@ -1074,8 +1083,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 2,
 					Conditions: []any{
-						models.ConditionInput{Name: "nic_count", Expression: `Name = "web-01"`},
-						models.ConditionInput{Name: "vapp_product", Expression: `PowerState = "poweredOn"`},
+						models.ConditionInput{Name: "nic_count", Expression: `name = "web-01"`},
+						models.ConditionInput{Name: "vapp_product", Expression: `vapp_product = "Panorama"`},
 					},
 				})
 
@@ -1094,8 +1103,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(results[0].RuleVendor).To(Equal("Test"))
 				Expect(results[0].RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(results[0].Conditions).To(ConsistOf(
-					matchedCondition("nic_count", `Name = "web-01"`, 5, models.VMEvaluatedAttributes{"Name": "web-01"}),
-					matchedCondition("vapp_product", `PowerState = "poweredOn"`, 1, models.VMEvaluatedAttributes{"PowerState": "poweredOn"}),
+					matchedCondition("nic_count", `name = "web-01"`, 5, models.VMEvaluatedAttributes{"name": "web-01"}),
+					matchedCondition("vapp_product", `vapp_product = "Panorama"`, 1, models.VMEvaluatedAttributes{"vapp_product": "Panorama"}),
 				))
 				Expect(results[0].Confidence).To(Equal(models.ConfidenceHighLevel))
 			})
@@ -1114,8 +1123,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 2,
 					Conditions: []any{
-						models.ConditionInput{Name: "vapp_product", Expression: `Name = "web-01"`},
-						models.ConditionInput{Name: "annotation", Expression: `PowerState = "poweredOff"`},
+						models.ConditionInput{Name: "vapp_product", Expression: `name = "web-01"`},
+						models.ConditionInput{Name: "annotation", Expression: `name = "db-01"`},
 					},
 				})
 
@@ -1136,8 +1145,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(result.RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(result.Confidence).To(Equal(models.NoConfidence))
 				Expect(result.Conditions).To(ConsistOf(
-					matchedCondition("vapp_product", `Name = "web-01"`, 1, models.VMEvaluatedAttributes{"Name": "web-01"}),
-					unmatchedCondition("annotation", `PowerState = "poweredOff"`, 2, models.VMEvaluatedAttributes{"PowerState": "poweredOn"}),
+					matchedCondition("vapp_product", `name = "web-01"`, 1, models.VMEvaluatedAttributes{"name": "web-01"}),
+					unmatchedCondition("annotation", `name = "db-01"`, 2, models.VMEvaluatedAttributes{"name": "web-01"}),
 				))
 			})
 
@@ -1155,9 +1164,9 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 3,
 					Conditions: []any{
-						models.ConditionInput{Name: "nic_count", Expression: `Name = "web-01"`},
-						models.ConditionInput{Name: "nested_hv", Expression: `PowerState = "poweredOn"`},
-						models.ConditionInput{Name: "disk_geometry", Expression: `DiskSize >= 2048`},
+						models.ConditionInput{Name: "nic_count", Expression: `name = "web-01"`},
+						models.ConditionInput{Name: "nested_hv", Expression: `nic_count = 2`},
+						models.ConditionInput{Name: "disk_geometry", Expression: `guest_id ~ /^Red Hat/`},
 					},
 				})
 
@@ -1176,9 +1185,9 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(results[0].RuleVendor).To(Equal("Test"))
 				Expect(results[0].RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(results[0].Conditions).To(ConsistOf(
-					matchedCondition("nic_count", `Name = "web-01"`, 5, models.VMEvaluatedAttributes{"Name": "web-01"}),
-					matchedCondition("nested_hv", `PowerState = "poweredOn"`, 5, models.VMEvaluatedAttributes{"PowerState": "poweredOn"}),
-					matchedCondition("disk_geometry", `DiskSize >= 2048`, 5, models.VMEvaluatedAttributes{"DiskSize": int64(6144)}),
+					matchedCondition("nic_count", `name = "web-01"`, 5, models.VMEvaluatedAttributes{"name": "web-01"}),
+					matchedCondition("nested_hv", `nic_count = 2`, 5, models.VMEvaluatedAttributes{"nic_count": int32(2)}),
+					matchedCondition("disk_geometry", `guest_id ~ /^Red Hat/`, 5, models.VMEvaluatedAttributes{"guest_id": "Red Hat Enterprise Linux 9 (64-bit)"}),
 				))
 				Expect(results[0].Confidence).To(Equal(models.ConfidenceLowerLevel))
 			})
@@ -1197,8 +1206,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 2,
 					Conditions: []any{
-						models.ConditionInput{Name: "nic_count", Expression: `Name = "web-01"`},
-						models.ConditionInput{Name: "guest_id", Expression: `PowerState = "poweredOn"`},
+						models.ConditionInput{Name: "nic_count", Expression: `name = "web-01"`},
+						models.ConditionInput{Name: "guest_id", Expression: `guest_id ~ /^Red Hat/`},
 					},
 				})
 
@@ -1217,8 +1226,8 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 				Expect(results[0].RuleVendor).To(Equal("Test"))
 				Expect(results[0].RuleConfidence).To(Equal(models.ConfidenceHighLevel))
 				Expect(results[0].Conditions).To(ConsistOf(
-					matchedCondition("nic_count", `Name = "web-01"`, 5, models.VMEvaluatedAttributes{"Name": "web-01"}),
-					matchedCondition("guest_id", `PowerState = "poweredOn"`, 3, models.VMEvaluatedAttributes{"PowerState": "poweredOn"}),
+					matchedCondition("nic_count", `name = "web-01"`, 5, models.VMEvaluatedAttributes{"name": "web-01"}),
+					matchedCondition("guest_id", `guest_id ~ /^Red Hat/`, 3, models.VMEvaluatedAttributes{"guest_id": "Red Hat Enterprise Linux 9 (64-bit)"}),
 				))
 				Expect(results[0].Confidence).To(Equal(models.ConfidenceMediumLevel))
 			})
@@ -1238,7 +1247,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`}},
 				})
 
 				selected := createRule(models.Rule{
@@ -1249,7 +1258,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`}},
 				})
 
 				// Act
@@ -1268,7 +1277,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					RuleVendor:         "Test",
 					RuleOsvVerdict:     models.OsvUnknown,
 					RuleConfidence:     models.ConfidenceHighLevel,
-					Conditions:         []models.ConditionResult{matchedCondition("annotation", `Name = "web-01"`, 2, models.VMEvaluatedAttributes{"Name": "web-01"})},
+					Conditions:         []models.ConditionResult{matchedCondition("annotation", `name = "web-01"`, 2, models.VMEvaluatedAttributes{"name": "web-01"})},
 					Confidence:         models.ConfidenceHighLevel,
 					Status:             models.MatchedStatus,
 				}))
@@ -1309,7 +1318,7 @@ var _ = Describe("ApplianceService Detect", Ordered, func() {
 					OsvVerdict: models.OsvUnknown,
 					Confidence: models.ConfidenceHighLevel,
 					MinMatches: 1,
-					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`}},
+					Conditions: []any{models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`}},
 				})
 
 				// Act

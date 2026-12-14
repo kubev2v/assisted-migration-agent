@@ -504,45 +504,15 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			},
 			Entry("ID", `ID = "vm-1"`),
 			Entry("ID in lower case", `id = "vm-1"`),
-			Entry("Name", `Name = "web-01"`),
-			Entry("Name in lower case", `name = "web-01"`),
-			Entry("Annotation", `Annotation ~ /^appliance/`),
-			Entry("Annotation in lower case", `annotation ~ /^appliance/`),
-			Entry("Folder", `Folder != "prod"`),
-			Entry("Folder in lower case", `folder != "prod"`),
-			Entry("Host", `Host in ["esx-1", "esx-2"]`),
-			Entry("Host in lower case", `host in ["esx-1", "esx-2"]`),
-			Entry("UUID", `UUID not in ["4210", "4220"]`),
-			Entry("UUID in lower case", `uuid not in ["4210", "4220"]`),
-			Entry("Firmware", `Firmware = "efi"`),
-			Entry("Firmware in lower case", `firmware = "efi"`),
-			Entry("PowerState", `PowerState = "poweredOn"`),
-			Entry("PowerState in lower case", `powerstate = "poweredOn"`),
-			Entry("ConnectionState", `ConnectionState = "connected"`),
-			Entry("ConnectionState in lower case", `connectionstate = "connected"`),
-			Entry("GuestID", `GuestID ~ /_64Guest$/`),
-			Entry("GuestID in lower case", `guestid ~ /_64Guest$/`),
-			Entry("NestedHVEnabled", `NestedHVEnabled = true`),
-			Entry("NestedHVEnabled in lower case", `nestedhvenabled = true`),
-			Entry("CpuCount", `CpuCount >= 4`),
-			Entry("CpuCount in lower case", `cpucount >= 4`),
-			Entry("CoresPerSocket", `CoresPerSocket < 8`),
-			Entry("CoresPerSocket in lower case", `corespersocket < 8`),
-			Entry("MemoryMB", `MemoryMB > 8GB`),
-			Entry("MemoryMB in lower case", `memorymb > 8GB`),
-			Entry("DiskSize", `DiskSize <= 1024`),
-			Entry("DiskSize in lower case", `disksize <= 1024`),
-			Entry("NICCount", `NICCount = 2`),
-			Entry("NICCount in lower case", `niccount = 2`),
-			Entry("Datacenter", `Datacenter = "dc-1"`),
-			Entry("Datacenter in lower case", `datacenter = "dc-1"`),
-			Entry("Cluster", `Cluster = "cluster-a"`),
-			Entry("Cluster in lower case", `cluster = "cluster-a"`),
-			Entry("HostName", `HostName = "web-01.corp"`),
-			Entry("HostName in lower case", `hostname = "web-01.corp"`),
-			Entry("IPAddress", `IPAddress = "10.0.0.5"`),
-			Entry("IPAddress in lower case", `ipaddress = "10.0.0.5"`),
-			Entry("CpuCount in mixed case", `cPuCount >= 4`),
+			Entry("name", `name = "web-01"`),
+			Entry("name in upper case", `NAME = "web-01"`),
+			Entry("annotation", `annotation ~ /^appliance/`),
+			Entry("vapp_product", `vapp_product ~ /Panorama/`),
+			Entry("vapp_product in upper case", `vapp_product ~ /Panorama/`),
+			Entry("guest_id", `guest_id ~ /_64Guest$/`),
+			Entry("nested_hv", `nested_hv = true`),
+			Entry("nic_count", `nic_count = 2`),
+			Entry("nic_count in mixed case", `nIc_Count = 2`),
 		)
 
 		// Given a rule with an expression the DSL cannot evaluate against a virtual machine
@@ -573,11 +543,11 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 				Expect(err.Error()).To(ContainSubstring("condition[0]"))
 				Expect(err.Error()).To(ContainSubstring("cannot be evaluated"))
 			},
-			Entry("a number compared with a text attribute", `Name = 4`),
-			Entry("a quoted string compared with a numeric attribute", `CpuCount = "4"`),
-			Entry("a number compared with a boolean attribute", `NestedHVEnabled = 4`),
-			Entry("in with a list of strings on a numeric attribute", `CpuCount in ["4"]`),
-			Entry("a regex used on a numeric attribute", `CpuCount ~ /4/`),
+			Entry("a number compared with a text attribute", `name = 4`),
+			Entry("a quoted string compared with a numeric attribute", `nic_count = "2"`),
+			Entry("a number compared with a boolean attribute", `nested_hv = 4`),
+			Entry("in with a list of strings on a numeric attribute", `nic_count in ["2"]`),
+			Entry("a regex used on a numeric attribute", `nic_count ~ /2/`),
 			Entry("an attribute the virtual machine does not have", `Bogus = "vm-01"`),
 		)
 
@@ -595,8 +565,8 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 				Confidence: models.ConfidenceHighLevel,
 				MinMatches: 2,
 				Conditions: []any{
-					models.ConditionInput{Name: "annotation", Expression: `Name = "web-01"`},
-					models.ConditionInput{Name: "annotation", Expression: `Name = 4`},
+					models.ConditionInput{Name: "annotation", Expression: `name = "web-01"`},
+					models.ConditionInput{Name: "annotation", Expression: `name = 4`},
 				},
 			}
 
@@ -1256,6 +1226,93 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 					`SELECT COUNT(*) FROM rule_conditions`,
 				).Scan(&conditionCount)).To(Succeed())
 				Expect(conditionCount).To(Equal(1))
+			})
+		})
+
+		When("an existing default rule was deactivated by the user", func() {
+			// Given a default rule the user turned off
+			// When the rule is imported again with a different definition
+			// Then the definition is replaced but the rule stays off
+			It("should keep the state set by the user", func() {
+				// Arrange
+				Expect(importRules(validRule("alpha")).Imported).To(Equal(1))
+
+				before := rulesByName()
+				alphaID := before["alpha"].ID
+				Expect(srv.Activate(ctx, alphaID, false)).To(Succeed())
+
+				changed := validRule("alpha")
+				changed["vendor"] = "ChangedVendor"
+
+				// Act
+				report := importRules(changed)
+
+				// Assert
+				Expect(report.Imported).To(Equal(1))
+				Expect(report.Skipped).To(BeZero())
+				Expect(report.Errors).To(BeEmpty())
+
+				rules := rulesByName()
+				Expect(rules).To(HaveLen(1))
+				Expect(rules["alpha"].ID).To(Equal(alphaID))
+				Expect(rules["alpha"].Vendor).To(Equal("ChangedVendor"))
+				Expect(rules["alpha"].Active).To(BeFalse())
+			})
+
+			// Given one active and one inactive default rule
+			// When both are imported again
+			// Then each rule keeps its own stored state
+			It("should keep the state of every rule independently", func() {
+				// Arrange
+				Expect(importRules(validRule("alpha"), validRule("beta")).Imported).To(Equal(2))
+
+				before := rulesByName()
+				Expect(srv.Activate(ctx, before["alpha"].ID, true)).To(Succeed())
+				Expect(srv.Activate(ctx, before["beta"].ID, false)).To(Succeed())
+
+				changedAlpha := validRule("alpha")
+				changedAlpha["vendor"] = "ChangedAlpha"
+
+				changedBeta := validRule("beta")
+				changedBeta["vendor"] = "ChangedBeta"
+
+				// Act
+				report := importRules(changedAlpha, changedBeta)
+
+				// Assert
+				Expect(report.Imported).To(Equal(2))
+				Expect(report.Skipped).To(BeZero())
+
+				rules := rulesByName()
+				Expect(rules["alpha"].Vendor).To(Equal("ChangedAlpha"))
+				Expect(rules["alpha"].Active).To(BeTrue())
+				Expect(rules["beta"].Vendor).To(Equal("ChangedBeta"))
+				Expect(rules["beta"].Active).To(BeFalse())
+			})
+		})
+
+		When("an imported rule has no stored counterpart", func() {
+			// Given an empty rules table
+			// When a rule is imported, deactivated and imported again
+			// Then the new rule starts active and the second import keeps the user state
+			It("should start active and keep the state set by the user", func() {
+				// Act: first import creates the rule active by default
+				report := importRules(validRule("alpha"))
+
+				// Assert
+				Expect(report.Imported).To(Equal(1))
+				Expect(rulesByName()["alpha"].Active).To(BeTrue())
+
+				// Act: the user deactivates the rule
+				alphaID := rulesByName()["alpha"].ID
+				Expect(srv.Activate(ctx, alphaID, false)).To(Succeed())
+
+				// Act: the rule is imported again
+				report = importRules(validRule("alpha"))
+
+				// Assert
+				Expect(report.Imported).To(Equal(1))
+				Expect(rulesByName()["alpha"].Active).To(BeFalse())
 			})
 		})
 
