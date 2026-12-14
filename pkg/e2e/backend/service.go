@@ -9,12 +9,7 @@ import (
 	e2eUtils "github.com/kubev2v/assisted-migration-agent/pkg/e2e/utils"
 )
 
-const (
-	apiV1SourcesPath            = "/api/v1/sources"
-	apiV1AssessmentsPath        = "/api/v1/assessments"
-	apiV1AssessmentsRVToolsPath = "/api/v1/assessments/rvtools"
-	apiV1AssessmentsJobsPath    = "/api/v1/assessments/jobs"
-)
+const apiV1SourcesPath = "/api/v1/sources"
 
 // TokenGenerator is a function that generates a JWT token for a given user.
 type TokenGenerator func(username, orgID, email string) (string, error)
