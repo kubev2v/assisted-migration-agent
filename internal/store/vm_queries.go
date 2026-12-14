@@ -502,26 +502,14 @@ var vmApplianceDetectionQuery = sq.Select(
 	`v."VM ID" AS id`,
 	`COALESCE(v."VM", '') AS name`,
 	`COALESCE(v."Annotation", '') AS annotation`,
-	`COALESCE(v."Folder", '') AS folder`,
-	`COALESCE(v."Host", '') AS host`,
-	`COALESCE(v."SMBIOS UUID", v."VM UUID", '') AS uuid`,
-	`COALESCE(v."Firmware", '') AS firmware`,
-	`COALESCE(v."Powerstate", '') AS power_state`,
-	`COALESCE(v."Connection state", '') AS connection_state`,
-	`COALESCE(v."CPUs", 0) AS cpu_count`,
-	`COALESCE(c."Cores p/s", 0) AS cores_per_socket`,
-	`COALESCE(v."Memory", 0) AS memory_mb`,
-	`COALESCE(d.total, 0)::BIGINT AS disk_size`,
+	`COALESCE(p.product_name, '') AS product_name`,
+	`COALESCE(v."OS according to the configuration file", '') AS guest_id`,
 	`COALESCE(v."NICs", 0) AS nic_count`,
-	`COALESCE(v."Datacenter", '') AS datacenter`,
-	`COALESCE(v."Cluster", '') AS cluster`,
-	`COALESCE(v."DNS Name", '') AS host_name`,
-	`COALESCE(v."Primary IP Address", '') AS ip_address`,
 	`COALESCE((SELECT list("Capacity MiB" ORDER BY "Disk Key") FROM vdisk vd WHERE vd."VM ID" = v."VM ID"), []) AS disk_sizes`,
 ).From("vinfo v").
-	LeftJoin(`vcpu c ON c."VM ID" = v."VM ID"`).
 	LeftJoin(`(
-		SELECT "VM ID", SUM("Capacity MiB") AS total
-		FROM vdisk
-		GROUP BY 1
-	) d ON d."VM ID" = v."VM ID"`)
+		SELECT vm_id, arg_min(name, key) AS product_name
+		FROM vm_vapp_products
+		WHERE name IS NOT NULL AND name <> ''
+		GROUP BY vm_id
+	) p ON p.vm_id = v."VM ID"`)

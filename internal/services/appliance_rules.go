@@ -224,9 +224,11 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (Applia
 	// created. Custom rules are skipped above, so they are never touched.
 	if err := s.store.WithTx(ctx, func(txCtx context.Context) error {
 		defaultIDs := make(map[string]int64, len(existing))
+		defaultState := make(map[string]bool, len(existing))
 		for _, rule := range existing {
 			if rule.RuleKind == models.DefaultRule {
 				defaultIDs[rule.Name] = rule.ID
+				defaultState[rule.Name] = rule.Active
 			}
 		}
 
@@ -237,6 +239,8 @@ func (s *ApplianceRulesService) Import(ctx context.Context, r io.Reader) (Applia
 			if rule.ID == 0 {
 				_, err = s.store.ApplianceRules().CreateRule(txCtx, rule)
 			} else {
+				// keep the user's value for active flag
+				rule.Active = defaultState[rule.Name]
 				err = s.store.ApplianceRules().UpdateRule(txCtx, rule)
 			}
 

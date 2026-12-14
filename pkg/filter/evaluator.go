@@ -303,14 +303,30 @@ func lookup(model any, name string) (any, error) {
 	return v.Interface(), nil
 }
 
+// expressionFieldTag maps a Go field to the name rules use for it.
+const expressionFieldTag = "expression_field"
+
 func fieldByName(v reflect.Value, name string) (reflect.Value, bool) {
-	if f, ok := v.Type().FieldByName(name); ok {
-		return v.FieldByIndex(f.Index), true
-	}
+	t := v.Type()
+
+	// Tags first, so the rule language does not depend on Go field names.
 	for i := 0; i < v.NumField(); i++ {
-		if strings.EqualFold(v.Type().Field(i).Name, name) {
+		tag, ok := t.Field(i).Tag.Lookup(expressionFieldTag)
+		if !ok {
+			continue
+		}
+
+		if strings.EqualFold(strings.TrimSpace(tag), name) {
 			return v.Field(i), true
 		}
 	}
+
+	// By name if tag is not found
+	for i := 0; i < v.NumField(); i++ {
+		if strings.EqualFold(t.Field(i).Name, name) {
+			return v.Field(i), true
+		}
+	}
+
 	return reflect.Value{}, false
 }

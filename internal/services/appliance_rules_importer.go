@@ -109,6 +109,7 @@ func (ri *RuleImporter) Read(ctx context.Context, r io.Reader) ([]models.Rule, A
 
 func (ri *RuleImporter) parseDefinition(rd ruleDefinition) (models.Rule, error) {
 	rule := models.Rule{
+		Active:     true,
 		Conditions: make([]any, 0),
 	}
 

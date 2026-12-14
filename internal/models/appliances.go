@@ -34,25 +34,12 @@ type ApplianceMatchingRule struct {
 // does not depend on the full VM model.
 type ApplianceVirtualMachine struct {
 	ID              string
-	Name            string
-	Annotation      string
-	Folder          string
-	Host            string
-	UUID            string
-	Firmware        string
-	PowerState      string
-	ConnectionState string
-	GuestID         string
-	NestedHVEnabled bool
-	CpuCount        int32
-	CoresPerSocket  int32
-	MemoryMB        int32
-	DiskSize        int64
-	NICCount        int32
-	Datacenter      string
-	Cluster         string
-	HostName        string
-	IPAddress       string
+	Name            string `expression_field:"name"`
+	ProductName     string `expression_field:"vapp_product"`
+	Annotation      string `expression_field:"annotation"`
+	GuestID         string `expression_field:"guest_id"`
+	NestedHVEnabled bool   `expression_field:"nested_hv"`
+	NICCount        int32  `expression_field:"nic_count"`
 	Disks           []ApplianceDisk
 }
 

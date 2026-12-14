@@ -69,10 +69,10 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred())
 	}
 
-	insertCPU := func(vmID string, sockets, coresPerSocket int) {
+	insertProduct := func(vmID string, key int, name any) {
 		_, err := s.Querier().ExecContext(ctx, `
-			INSERT INTO vcpu ("VM ID", "Sockets", "Cores p/s") VALUES (?, ?, ?)
-		`, vmID, sockets, coresPerSocket)
+			INSERT INTO vm_vapp_products (vm_id, key, name) VALUES (?, ?, ?)
+		`, vmID, key, name)
 		Expect(err).NotTo(HaveOccurred())
 	}
 
@@ -110,22 +110,20 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 		BeforeEach(func() {
 			_, err := s.Querier().ExecContext(ctx, `
 				INSERT INTO vinfo (
-					"VM ID", "VM", "Annotation", "Folder", "Host", "SMBIOS UUID", "Firmware",
-					"Powerstate", "Connection state", "CPUs", "Memory",
-					"DNS Name", "Primary IP Address", "Template", "Datacenter", "Cluster", "NICs"
+					"VM ID", "VM", "Annotation", "OS according to the configuration file", "NICs"
 				) VALUES
-					('vm-1', 'pa-vm-01', 'PA-VM firewall', 'folder-1', 'host-1', 'uuid-1', 'efi',
-					 'poweredOn', 'connected', 8, 16384, 'pa-vm-01.local', '10.0.0.5', true,
-					 'dc-1', 'cluster-a', 3),
-					('vm-2', 'app-02', '', 'folder-2', 'host-2', 'uuid-2', 'bios',
-					 'poweredOff', 'disconnected', 2, 4096, '', '', false, 'dc-1', 'cluster-b', 1)
+					('vm-1', 'pa-vm-01', 'PA-VM firewall', 'PA-VM', 3),
+					('vm-2', 'app-02', '', '', 1)
 			`)
 			Expect(err).NotTo(HaveOccurred())
 
 			insertVM("vm-3", "bare-03")
 
-			insertCPU("vm-1", 2, 4)
-			insertCPU("vm-2", 1, 2)
+			insertProduct("vm-1", 3, "Palo Alto Panorama")
+			insertProduct("vm-1", 1, nil)
+			insertProduct("vm-1", 4, "PAN-OS")
+			insertProduct("vm-1", 2, "")
+			insertProduct("vm-2", 1, "Second Product")
 
 			insertDisk("vm-1", "0", 51200)
 			insertDisk("vm-1", "1", 102400)
@@ -133,7 +131,7 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 		})
 
 		AfterEach(func() {
-			for _, table := range []string{"vdisk", "vcpu", "vinfo"} {
+			for _, table := range []string{"vm_vapp_products", "vdisk", "vinfo"} {
 				_, err := s.Querier().ExecContext(ctx, `DELETE FROM `+table)
 				Expect(err).NotTo(HaveOccurred())
 			}
@@ -160,21 +158,17 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 				vm := findVM(vms, "vm-1")
 				Expect(vm.Name).To(Equal("pa-vm-01"))
 				Expect(vm.Annotation).To(Equal("PA-VM firewall"))
-				Expect(vm.Folder).To(Equal("folder-1"))
-				Expect(vm.Host).To(Equal("host-1"))
-				Expect(vm.UUID).To(Equal("uuid-1"))
-				Expect(vm.Firmware).To(Equal("efi"))
-				Expect(vm.PowerState).To(Equal("poweredOn"))
-				Expect(vm.ConnectionState).To(Equal("connected"))
-				Expect(vm.CpuCount).To(Equal(int32(8)))
-				Expect(vm.CoresPerSocket).To(Equal(int32(4)))
-				Expect(vm.MemoryMB).To(Equal(int32(16384)))
-				Expect(vm.DiskSize).To(Equal(int64(153600)))
+				Expect(vm.ProductName).To(Equal("Palo Alto Panorama"))
+				Expect(vm.GuestID).To(Equal("PA-VM"))
 				Expect(vm.NICCount).To(Equal(int32(3)))
-				Expect(vm.Datacenter).To(Equal("dc-1"))
-				Expect(vm.Cluster).To(Equal("cluster-a"))
-				Expect(vm.HostName).To(Equal("pa-vm-01.local"))
-				Expect(vm.IPAddress).To(Equal("10.0.0.5"))
+				Expect(vm.NestedHVEnabled).To(BeFalse())
+				Expect(vm.Disks).To(Equal([]models.ApplianceDisk{
+					{Size: 51200},
+					{Size: 102400},
+				}))
+
+				other := findVM(vms, "vm-2")
+				Expect(other.ProductName).To(Equal("Second Product"))
 			})
 
 			It("should default the missing columns of a bare VM", func() {
@@ -187,13 +181,11 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 				bare := findVM(vms, "vm-3")
 				Expect(bare.Name).To(Equal("bare-03"))
 				Expect(bare.Annotation).To(BeEmpty())
-				Expect(bare.Folder).To(BeEmpty())
-				Expect(bare.UUID).To(BeEmpty())
-				Expect(bare.CpuCount).To(Equal(int32(0)))
-				Expect(bare.CoresPerSocket).To(Equal(int32(0)))
-				Expect(bare.MemoryMB).To(Equal(int32(0)))
-				Expect(bare.DiskSize).To(Equal(int64(0)))
+				Expect(bare.ProductName).To(BeEmpty())
+				Expect(bare.GuestID).To(BeEmpty())
 				Expect(bare.NICCount).To(Equal(int32(0)))
+				Expect(bare.NestedHVEnabled).To(BeFalse())
+				Expect(bare.Disks).To(BeEmpty())
 			})
 		})
 

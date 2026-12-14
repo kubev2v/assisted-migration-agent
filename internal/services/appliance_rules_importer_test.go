@@ -284,7 +284,7 @@ var _ = Describe("RuleImporter", func() {
 			// Then the name is trimmed and the expression is copied as written
 			It("should copy the expression as written", func() {
 				// Arrange
-				expression := `Name = "vm-01" and CpuCount >= 4`
+				expression := `name = "vm-01" and nic_count >= 2`
 				definition := importerRulesWithConditions("alpha", importerExpressionCondition("  name  ", expression))
 
 				// Act
