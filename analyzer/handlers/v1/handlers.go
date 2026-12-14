@@ -23,7 +23,7 @@ type ServiceProvider interface {
 	LatestRightsizingService() (*services.RightsizingService, error)
 	GetCollectorStatus() models.CollectorStatus
 	StopCollecting() error
-	StartRVToolsCollecting([]string, bool) (models.CollectorStatus, error)
+	StartRVToolsCollecting(map[string]string, bool) (models.CollectorStatus, error)
 	DeleteCollections(context.Context) error
 }
 

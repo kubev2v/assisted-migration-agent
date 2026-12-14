@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS inventory DROP COLUMN IF EXISTS filename;

@@ -90,7 +90,7 @@ var _ = Describe("RVTools validation errors", func() {
 			if tc.initializationFailure {
 				dataDir = path // An existing file cannot be used as the database directory.
 			}
-			factory, err := newRvtoolWorkFactory(pool, []string{path}, false, dataDir, nil)
+			factory, err := newRvtoolWorkFactory(pool, map[string]string{path: "rvtools.xlsx"}, false, dataDir, nil)
 			Expect(err).NotTo(HaveOccurred())
 
 			collector := NewCollectorService(factory)
@@ -360,7 +360,7 @@ var _ = Describe("RVTools work", func() {
 		validator, err := opa.NewValidator(map[string]string{"test.rego": "package io.konveyor.forklift.vmware\nconcerns := []"})
 		Expect(err).NotTo(HaveOccurred())
 
-		factory, err := newRvtoolWorkFactory(pool, []string{path}, false, dir, validator)
+		factory, err := newRvtoolWorkFactory(pool, map[string]string{path: "original_export.xlsx"}, false, dir, validator)
 		Expect(err).NotTo(HaveOccurred())
 
 		builder := factory.Build()
@@ -415,6 +415,7 @@ var _ = Describe("RVTools work", func() {
 		// Per-source inventory survives the temporary-DB append as well as aggregation.
 		subset, err := inventoryStore.GetByID(ctx, "vc-1")
 		Expect(err).NotTo(HaveOccurred())
+		Expect(subset.Filename).To(HaveValue(Equal("original_export.xlsx")))
 		var sourceInventory struct {
 			VCenter struct {
 				Infra struct {
@@ -440,7 +441,7 @@ var _ = Describe("RVTools guest disks", func() {
 		ctx   context.Context
 		dir   string
 		pool  *store.Pool
-		paths []string
+		files map[string]string
 		st    *store.Store
 	)
 
@@ -454,7 +455,7 @@ var _ = Describe("RVTools guest disks", func() {
 		Expect(mainDB.Migrate(ctx, migrations.RunMain)).To(Succeed())
 		pool.Add(mainDB)
 
-		paths = nil
+		files = make(map[string]string)
 		for _, source := range []struct {
 			vcenter string
 			vm      []string
@@ -475,14 +476,14 @@ var _ = Describe("RVTools guest disks", func() {
 			Expect(book.SetSheetRow("vPartition", "A2", &source.disk)).To(Succeed())
 			path := filepath.Join(dir, source.vcenter+".xlsx")
 			Expect(book.SaveAs(path)).To(Succeed())
-			paths = append(paths, path)
+			files[path] = filepath.Base(path)
 		}
 	})
 
 	JustBeforeEach(func() {
 		validator, err := opa.NewValidator(map[string]string{"test.rego": "package io.konveyor.forklift.vmware\nconcerns := []"})
 		Expect(err).NotTo(HaveOccurred())
-		factory, err := newRvtoolWorkFactory(pool, paths, false, dir, validator)
+		factory, err := newRvtoolWorkFactory(pool, files, false, dir, validator)
 		Expect(err).NotTo(HaveOccurred())
 		collector := NewCollectorService(factory)
 		DeferCleanup(collector.Stop)

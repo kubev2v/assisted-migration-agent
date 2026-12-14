@@ -586,11 +586,11 @@ func NewVCenterInventory(m models.VCenterInventory) (InventoryResponse, error) {
 
 	resp := InventoryResponse{
 		Data:     inventory,
-		Vcenters: make([]SubResource, 0, len(m.VcenterIDs)),
+		Vcenters: make([]SubResource, 0, len(m.Vcenters)),
 	}
 
-	for _, id := range m.VcenterIDs {
-		resp.Vcenters = append(resp.Vcenters, SubResource{Id: id})
+	for _, inv := range m.Vcenters {
+		resp.Vcenters = append(resp.Vcenters, SubResource{Id: inv.VCenterID, Filename: inv.Filename})
 	}
 
 	return resp, nil

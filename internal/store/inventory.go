@@ -20,6 +20,11 @@ const (
 	hostMultipathTable     = "vhostmultipath"
 	hostPathTable          = "vhostpath"
 	hostNVMeTable          = "vhostnvme"
+
+	inventoryTable       = "inventory"
+	inventoryColID       = "id"
+	inventoryColIsSubset = "is_subset"
+	inventoryColFilename = "filename"
 )
 
 type InventoryStore struct {
@@ -54,7 +59,7 @@ func (s *InventoryStore) Get(ctx context.Context) (*models.Inventory, error) {
 }
 
 func (s *InventoryStore) GetByID(ctx context.Context, vcenterID string) (models.Inventory, error) {
-	query, args, err := sq.Select("data", "created_at", "updated_at").
+	query, args, err := sq.Select(inventoryColID, "data", "created_at", "updated_at", inventoryColFilename).
 		From("inventory").
 		Where(sq.Eq{"id": vcenterID}).
 		ToSql()
@@ -65,7 +70,7 @@ func (s *InventoryStore) GetByID(ctx context.Context, vcenterID string) (models.
 	row := s.db.QueryRowContext(ctx, query, args...)
 	var inv models.Inventory
 
-	err = row.Scan(&inv.Data, &inv.CreatedAt, &inv.UpdatedAt)
+	err = row.Scan(&inv.VCenterID, &inv.Data, &inv.CreatedAt, &inv.UpdatedAt, &inv.Filename)
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.Inventory{}, srvErrors.NewInventoryNotFoundError()
 	}
@@ -76,44 +81,42 @@ func (s *InventoryStore) GetByID(ctx context.Context, vcenterID string) (models.
 	return inv, nil
 }
 
-func (s *InspectionStore) GetVCenterIDs(ctx context.Context) ([]string, error) {
-	query, args, err := sq.Select("id").
-		From("inventory").
-		Where(sq.Eq{"is_subset": true}).
+func (s *InventoryStore) ListSubsets(ctx context.Context) ([]models.Inventory, error) {
+	query, args, err := sq.Select(inventoryColID, inventoryColFilename).
+		From(inventoryTable).
+		Where(sq.Eq{inventoryColIsSubset: true}).
+		OrderBy(inventoryColID).
 		ToSql()
 	if err != nil {
-		return []string{}, err
+		return nil, err
 	}
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return []string{}, err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	ids := []string{}
+	inventories := make([]models.Inventory, 0)
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return []string{}, err
+		var inv models.Inventory
+		if err := rows.Scan(&inv.VCenterID, &inv.Filename); err != nil {
+			return nil, err
 		}
-
-		ids = append(ids, id)
+		inventories = append(inventories, inv)
 	}
-
-	if err := rows.Err(); err != nil {
-		return []string{}, err
-	}
-
-	return ids, nil
+	return inventories, rows.Err()
 }
 
 func (s *InventoryStore) Save(ctx context.Context, data []byte) error {
-	return s.save(ctx, data, false)
+	return s.save(ctx, data, false, nil)
 }
 
-func (s *InventoryStore) SaveSubset(ctx context.Context, data []byte) error {
-	return s.save(ctx, data, true)
+func (s *InventoryStore) SaveSubset(ctx context.Context, data []byte, filename string) error {
+	if filename == "" {
+		return s.save(ctx, data, true, nil)
+	}
+	return s.save(ctx, data, true, &filename)
 }
 
 func (s *InventoryStore) Delete(ctx context.Context, filter sq.Sqlizer) error {
@@ -153,7 +156,7 @@ func (s *InventoryStore) DeleteHostStorage(ctx context.Context, vcenterID string
 	return nil
 }
 
-func (s *InventoryStore) save(ctx context.Context, data []byte, isSubset bool) error {
+func (s *InventoryStore) save(ctx context.Context, data []byte, isSubset bool, filename *string) error {
 	// Remark:
 	// Inventory is passed as bytes to keep backwards compability with the services
 	// but, the schema changed to allow storing inventories for multi vcenter, therefore
@@ -171,9 +174,9 @@ func (s *InventoryStore) save(ctx context.Context, data []byte, isSubset bool) e
 	}
 
 	query, args, err := sq.Insert("inventory").
-		Columns("id", "data", "updated_at", "is_subset").
-		Values(inventory.VCenterID, data, sq.Expr("now()"), isSubset).
-		Suffix("ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()").
+		Columns("id", "data", "updated_at", "is_subset", inventoryColFilename).
+		Values(inventory.VCenterID, data, sq.Expr("now()"), isSubset, filename).
+		Suffix("ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now(), filename = COALESCE(EXCLUDED.filename, inventory.filename)").
 		ToSql()
 	if err != nil {
 		return err

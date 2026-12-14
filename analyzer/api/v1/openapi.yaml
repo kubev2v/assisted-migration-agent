@@ -1148,6 +1148,9 @@ components:
       properties:
         id:
           type: string
+        filename:
+          type: string
+          description: RVTools workbook filename for this vCenter inventory. Omitted when no filename was recorded.
 
     Collection:
       type: object
