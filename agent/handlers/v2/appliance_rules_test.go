@@ -29,6 +29,7 @@ import (
 	svc "github.com/kubev2v/assisted-migration-agent/internal/services"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
+	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
 )
 
 type applianceRulesProvider struct {
@@ -42,6 +43,10 @@ func (p *applianceRulesProvider) ApplianceRulesService() (*svc.ApplianceRulesSer
 		return nil, p.rulesErr
 	}
 	return p.rulesSvc, nil
+}
+
+func (p *applianceRulesProvider) LatestApplianceService() (*svc.ApplianceService, error) {
+	return nil, srvErrors.NewResourceNotFoundError("collection", "latest")
 }
 
 var _ = Describe("Appliance rule handlers", Ordered, func() {

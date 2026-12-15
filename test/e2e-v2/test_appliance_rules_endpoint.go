@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,8 +26,7 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 
 		agentSvc = service.DefaultAgentSvc(cfg.AgentAPIUrl)
 
-		// Rules live in the agent database, not in a collection, so this suite
-		// needs no vCenter and no collector run.
+		// Start the simulator only in specs that need a collection.
 		agentID := uuid.NewString()
 		ginkgo.GinkgoWriter.Printf("Starting agent %s in disconnected mode (v2)...\n", agentID)
 		_, err = infraManager.StartAgent(infra.AgentConfig{
@@ -676,6 +676,87 @@ var _ = ginkgo.Describe("Appliance rules endpoint v2 e2e tests", ginkgo.Ordered,
 			againStatus, err := agentSvc.DeleteApplianceRule(id)
 			gm.Expect(err).ToNot(gm.HaveOccurred())
 			gm.Expect(againStatus).To(gm.Equal(204))
+		})
+	})
+
+	ginkgo.Context("With saved detection evidence", func() {
+		ginkgo.It("removes saved evidence when a rule is disabled or deleted", func() {
+			err := infraManager.StartVcsim()
+			gm.Expect(err).NotTo(gm.HaveOccurred(), "failed to start vcsim")
+			ginkgo.DeferCleanup(infraManager.StopVcsim)
+
+			ginkgo.GinkgoWriter.Println("Storing credentials...")
+			_, err = agentSvc.StoreCredentials(infra.VcsimURL, infra.VcsimUsername, infra.VcsimPassword)
+			gm.Expect(err).ToNot(gm.HaveOccurred(), "failed to store credentials")
+
+			ginkgo.GinkgoWriter.Println("Starting collector...")
+			_, err = agentSvc.StartCollector()
+			gm.Expect(err).ToNot(gm.HaveOccurred(), "failed to start collector")
+
+			gm.Eventually(func() int {
+				collections, err := agentSvc.ListCollections()
+				if err != nil {
+					return 0
+				}
+				return len(collections.Collections)
+			}, 120*time.Second, 2*time.Second).Should(gm.Equal(1), "expected exactly one collection")
+
+			collections, err := agentSvc.ListCollections()
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			collectionID := collections.Collections[0].Id
+
+			expression := "name = 'test-vm-01'"
+			vms, err := agentSvc.ListVMs(collectionID, &service.VMListParams{ByExpression: &expression})
+			gm.Expect(err).ToNot(gm.HaveOccurred())
+			gm.Expect(vms.VirtualMachines).To(gm.HaveLen(1), "expected test-vm-01 in the collection")
+			vmID := vms.VirtualMachines[0].Id
+
+			request := ruleRequest(uniqueRuleName("evidence-removal"))
+			request.Conditions = []v2.ApplianceRuleCondition{{Name: "annotation", Expression: &expression}}
+			ruleID := createRule(request)
+
+			verdict := func() (v2.RuleEvidenceResult, error) {
+				evidence, err := agentSvc.GetVMRuleEvidences(collectionID, vmID)
+				if err != nil {
+					return "", err
+				}
+
+				for _, rule := range evidence.Rules {
+					if rule.RuleId == ruleID {
+						return rule.Result, nil
+					}
+				}
+
+				return "", nil
+			}
+			gm.Eventually(verdict, 60*time.Second, 2*time.Second).Should(gm.Equal(v2.RuleEvidenceResultMatched))
+
+			_, status, err := agentSvc.ActivateApplianceRule(ruleID, false)
+			gm.Expect(err).NotTo(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(http.StatusOK))
+			gm.Expect(verdict()).To(gm.BeEmpty())
+
+			_, status, err = agentSvc.ActivateApplianceRule(ruleID, true)
+			gm.Expect(err).NotTo(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(http.StatusOK))
+			gm.Eventually(verdict, 60*time.Second, 2*time.Second).Should(gm.Equal(v2.RuleEvidenceResultMatched))
+
+			inactive := false
+			request.Active = &inactive
+			_, status, err = agentSvc.UpdateApplianceRule(ruleID, request)
+			gm.Expect(err).NotTo(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(http.StatusOK))
+			gm.Expect(verdict()).To(gm.BeEmpty())
+
+			_, status, err = agentSvc.ActivateApplianceRule(ruleID, true)
+			gm.Expect(err).NotTo(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(http.StatusOK))
+			gm.Eventually(verdict, 60*time.Second, 2*time.Second).Should(gm.Equal(v2.RuleEvidenceResultMatched))
+
+			status, err = agentSvc.DeleteApplianceRule(ruleID)
+			gm.Expect(err).NotTo(gm.HaveOccurred())
+			gm.Expect(status).To(gm.Equal(http.StatusNoContent))
+			gm.Expect(verdict()).To(gm.BeEmpty())
 		})
 	})
 })

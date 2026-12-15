@@ -480,6 +480,64 @@ var _ = Describe("ServiceManager detection", func() {
 		Expect(err).To(HaveOccurred())
 	})
 
+	It("removes one appliance rule's saved results from the latest collection", func() {
+		collectionIDs := []string{"first", "latest"}
+		stores := make(map[string]*store.Store, len(collectionIDs))
+
+		for index, id := range collectionIDs {
+			dbPath := filepath.Join(tmpDir, id+".duckdb")
+			db, err := pool.NewDatabase(id, dbPath, time.Now().Add(time.Duration(index)*time.Minute), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+			Expect(err).NotTo(HaveOccurred())
+			pool.Add(db)
+
+			st, err := db.Store()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(duckdb_parser.New(st.Querier(), nil).Init()).To(Succeed())
+			Expect(db.Migrate(ctx, func(mCtx context.Context, sqlDB *sql.DB) error {
+				return migrations.RunCollection(mCtx, sqlDB, id)
+			})).To(Succeed())
+
+			results := []models.DetectionResult{
+				{
+					RuleID:           1,
+					RuleName:         "removed",
+					VirtualMachineID: "vm-1",
+					Conditions:       []models.ConditionResult{{Name: "annotation", Status: models.MatchedStatus}},
+				},
+				{
+					RuleID:           2,
+					RuleName:         "retained",
+					VirtualMachineID: "vm-1",
+					Conditions:       []models.ConditionResult{{Name: "annotation", Status: models.MatchedStatus}},
+				},
+			}
+			Expect(st.ApplianceResults().InsertResults(ctx, results)).To(Succeed())
+			stores[id] = st
+		}
+
+		mgr := services.NewServiceManager(tmpDir, services.WithPool(pool))
+		applianceSvc, err := mgr.LatestApplianceService()
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(applianceSvc.DeleteRuleResults(ctx, 1)).To(Succeed())
+		Expect(applianceSvc.DeleteRuleResults(ctx, 1)).To(Succeed())
+
+		latestResults, err := stores["latest"].ApplianceResults().ListResults(ctx, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(latestResults).To(HaveLen(1))
+		Expect(latestResults[0].RuleID).To(Equal(int64(2)))
+		Expect(latestResults[0].Conditions).To(HaveLen(1))
+
+		var remainingConditions int
+		err = stores["latest"].Querier().QueryRowContext(ctx, "SELECT count(*) FROM appliance_condition_results").Scan(&remainingConditions)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(remainingConditions).To(Equal(1))
+
+		olderResults, err := stores["first"].ApplianceResults().ListResults(ctx, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(olderResults).To(HaveLen(2))
+	})
+
 	It("starts detection against the latest collection", func() {
 		// Given two collection databases
 		// When detection is started
