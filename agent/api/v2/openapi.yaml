@@ -872,7 +872,10 @@ paths:
         - name: scope
           in: query
           required: false
-          description: Comma-separated export scopes (e.g., "overview,multipath-luns,multipath-paths,nvme-topology"). Defaults to "overview".
+          description: >
+            Comma-separated export scopes, such as overview, appliances, or nvme-topology.
+            The appliances scope exports one row per VM and matched appliance rule.
+            Defaults to overview.
           schema:
             type: string
         - name: format

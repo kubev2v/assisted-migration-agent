@@ -154,6 +154,7 @@ var sheetNames = map[string]string{
 	"guest_disks":      "Guest Disks",
 	"applications":     "Applications",
 	"processes":        "Processes",
+	"appliances":       "Appliances",
 	"groups":           "Groups",
 	"inspection":       "Inspection",
 	"storage-forecast": "Storage Forecast",
