@@ -1039,6 +1039,22 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			return byName
 		}
 
+		It("should import the packaged appliance rules as default rules", func() {
+			payload, err := os.ReadFile("../../agent/appliance-rules.json")
+			Expect(err).NotTo(HaveOccurred())
+
+			report, err := srv.Import(ctx, bytes.NewReader(payload))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(report.Errors).To(BeEmpty())
+			Expect(report.Skipped).To(BeZero())
+
+			rules := rulesByName()
+			Expect(rules).To(HaveKey("Dell PowerStore VSA"))
+			for _, rule := range rules {
+				Expect(rule.RuleKind).To(Equal(models.DefaultRule))
+			}
+		})
+
 		When("the import file has rules and no custom rules exist", func() {
 			// Given an empty rules table
 			// When two valid rules are imported
