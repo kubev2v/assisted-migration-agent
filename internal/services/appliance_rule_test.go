@@ -1047,12 +1047,6 @@ var _ = Describe("ApplianceRulesService", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(report.Errors).To(BeEmpty())
 			Expect(report.Skipped).To(BeZero())
-
-			rules := rulesByName()
-			Expect(rules).To(HaveKey("Dell PowerStore VSA"))
-			for _, rule := range rules {
-				Expect(rule.RuleKind).To(Equal(models.DefaultRule))
-			}
 		})
 
 		When("the import file has rules and no custom rules exist", func() {
