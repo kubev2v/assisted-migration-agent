@@ -1,6 +1,7 @@
 package v2
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -182,6 +183,18 @@ func (h *Handler) ActivateApplianceRule(c *gin.Context, ruleId string) {
 		if err := h.svc.ScheduleRulesDetection(c.Request.Context(), rid); err != nil {
 			zap.S().Warnw("failed to schedule appliance rule detection", "rule_id", rid, "error", err)
 		}
+	} else {
+		applianceSvc, err := h.svc.LatestApplianceService()
+		if err == nil {
+			err = applianceSvc.DeleteRuleResults(c.Request.Context(), rid)
+		} else if isCollectionNotFound(err) {
+			err = nil
+		}
+
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
 	}
 
 	apiRule, err := v2.NewApplianceRuleFromModel(rule)
@@ -242,6 +255,18 @@ func (h *Handler) UpdateApplianceRule(c *gin.Context, ruleId string) {
 		if err := h.svc.ScheduleRulesDetection(c.Request.Context(), updated.ID); err != nil {
 			zap.S().Warnw("failed to schedule appliance rule detection", "rule_id", updated.ID, "error", err)
 		}
+	} else if !created {
+		applianceSvc, err := h.svc.LatestApplianceService()
+		if err == nil {
+			err = applianceSvc.DeleteRuleResults(c.Request.Context(), updated.ID)
+		} else if isCollectionNotFound(err) {
+			err = nil
+		}
+
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
 	}
 
 	apiRule, err := v2.NewApplianceRuleFromModel(updated)
@@ -278,7 +303,24 @@ func (h *Handler) DeleteApplianceRule(c *gin.Context, ruleId string) {
 		return
 	}
 
+	applianceSvc, err := h.svc.LatestApplianceService()
+	if err == nil {
+		err = applianceSvc.DeleteRuleResults(c.Request.Context(), rid)
+	} else if isCollectionNotFound(err) {
+		err = nil
+	}
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
 	c.Status(http.StatusNoContent)
+}
+
+func isCollectionNotFound(err error) bool {
+	var notFound *srvErrors.ResourceNotFoundError
+	return errors.As(err, &notFound) && notFound.Kind == "collection"
 }
 
 // validateApplianceRuleRequest checks the request against the shape the API can

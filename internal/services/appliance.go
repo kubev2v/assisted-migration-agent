@@ -240,6 +240,13 @@ func (s *ApplianceService) AddRuleToDetect(ctx context.Context, ruleID int64) er
 	return s.store.ApplianceRulesDetect().Push(ctx, ruleID)
 }
 
+// DeleteRuleResults removes the rule's results from this collection.
+func (s *ApplianceService) DeleteRuleResults(ctx context.Context, ruleID int64) error {
+	return s.store.WithTx(ctx, func(txCtx context.Context) error {
+		return s.store.ApplianceResults().DeleteResults(txCtx, ruleID)
+	})
+}
+
 // ListRuleEvaluations returns one page of the rule verdict counts of the VMs in
 // the collection, ordered by the requested fields.
 func (s *ApplianceService) ListRuleEvaluations(ctx context.Context, params RuleEvaluationListParams) (models.RuleEvaluationPage, error) {
