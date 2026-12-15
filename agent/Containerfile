@@ -150,6 +150,8 @@ COPY --from=ui-builder /apps/agent-ui/dist /app/static
 # Copy OPA policies
 COPY --from=opa-builder /app/policies /app/policies
 
+COPY agent/appliance-rules.json /app/appliance-rules.json
+
 # Copy DuckDB extensions
 COPY --from=duckdb-extensions /extensions /app/extensions
 

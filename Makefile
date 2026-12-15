@@ -169,6 +169,7 @@ run.container:
 		-v $(AGENT_VOLUME_NAME):/var/lib/agent \
         -e AGENT_SERVER_MODE=prod \
         -e AGENT_OPA_POLICIES_FOLDER=/app/policies \
+        -e AGENT_APPLIANCE_RULES=/app/appliance-rules.json \
         -e AGENT_DATA_FOLDER=/var/lib/agent \
         -e AGENT_SERVER_STATICS_FOLDER=/app/static \
         -e AGENT_LEGACY_STATUS_ENABLED=true \

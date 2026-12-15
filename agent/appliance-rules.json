@@ -1,0 +1,31 @@
+[
+  {
+    "name": "Dell PowerStore VSA",
+    "vendor": "Dell EMC",
+    "category": "Storage",
+    "osvVerdict": "supported",
+    "confidence": "low",
+    "minMatched": 3,
+    "conditions": [
+      {
+        "name": "vapp_product",
+        "expression": "vapp_product = 'PowerStore VSA'"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 8"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [1024, 32768, 122880, 174080, 174080, 174080, 174080, 174080, 174080],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  }
+]
