@@ -737,6 +737,22 @@ const processesQuery = `
 		) TO ? (FORMAT CSV, HEADER TRUE)
 `
 
+// The collection schema stores a matched verdict as result = 1.
+const appliancesQuery = `
+		COPY (
+			SELECT
+				r.vm_name,
+				r.vm_id,
+				r.rule_name AS appliance_name,
+				r.rule_vendor AS vendor,
+				r.rule_category AS category,
+				r.rule_id
+			FROM appliance_rule_results r
+			WHERE r.result = 1
+			ORDER BY r.rule_name, r.vm_name, r.vm_id, r.rule_id
+		) TO ? (FORMAT CSV, HEADER TRUE)
+`
+
 // groupsQuery — scope "groups": user-defined VM groups with metadata and matched VM count.
 const groupsQuery = `
 
@@ -947,6 +963,7 @@ var exportScopes = map[string]exportScopeSpec{
 	"guest_disks":      {filename: "guest_disks.csv", query: guestDisksQuery},
 	"applications":     {filename: "applications.csv", query: applicationsQuery},
 	"processes":        {filename: "processes.csv", query: processesQuery},
+	"appliances":       {filename: "appliances.csv", query: appliancesQuery},
 	"groups":           {filename: "groups.csv", query: groupsQuery},
 	"inspection":       {filename: "inspection.csv", query: inspectionQuery},
 	"storage-forecast": {filename: "storage-forecast.csv", query: storageForecastQuery},

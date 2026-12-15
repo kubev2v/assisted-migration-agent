@@ -2048,7 +2048,7 @@ type ListAppliancesParams struct {
 
 // ExportCollectionParams defines parameters for ExportCollection.
 type ExportCollectionParams struct {
-	// Scope Comma-separated export scopes (e.g., "overview,multipath-luns,multipath-paths,nvme-topology"). Defaults to "overview".
+	// Scope Comma-separated export scopes, such as overview, appliances, or nvme-topology. The appliances scope exports one row per VM and matched appliance rule. Defaults to overview.
 	Scope *string `form:"scope,omitempty" json:"scope,omitempty"`
 
 	// Format Output format: zip (CSV files in a ZIP archive) or xlsx (Excel workbook with one sheet per scope)
