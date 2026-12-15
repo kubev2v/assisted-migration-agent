@@ -1,30 +1,1371 @@
 [
   {
-    "name": "Dell PowerStore VSA",
-    "vendor": "Dell EMC",
-    "category": "Storage",
-    "osvVerdict": "supported",
-    "confidence": "low",
-    "minMatched": 3,
+    "name": "VMware vCenter Server Appliance (VCSA)",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
     "conditions": [
       {
-        "name": "vapp_product",
-        "expression": "vapp_product = 'PowerStore VSA'"
+        "name": "annotation",
+        "expression": "annotation ~ /VMware vCenter Server Appliance/"
       },
       {
         "name": "nic_count",
-        "expression": "nic_count = 8"
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "VMware vCLS agent VM (vSphere Cluster Services)",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 3,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /vSphere Cluster Service VM is deployed from an OVA/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 0"
       },
       {
         "name": "disk_geometry",
         "function": {
           "name": "disk_geometry",
           "diskGeometry": {
-            "disks": [1024, 32768, 122880, 174080, 174080, 174080, 174080, 174080, 174080],
+            "disks": [
+              2048
+            ],
             "mode": "exact",
             "toleranceMib": 0
           }
         }
+      }
+    ]
+  },
+  {
+    "name": "VMware vSphere Replication Appliance",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /vSphere Replication Appliance/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              2048,
+              16384
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware Site Recovery Manager Appliance (Photon)",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /VMware Site Recovery Manager Appliance/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              4096,
+              16384
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware Site Recovery Manager (Windows)",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /^SRM$/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              20480,
+              61440
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware Health and Security Toolkit (HST)",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Health and Security Toolkit/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              5120,
+              5120,
+              10240,
+              30720
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware TAM Data Manager",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /^VMware TAM Data Manager/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              10240,
+              30720
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware Aria Operations (vRealize Operations) Manager",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /vRealize Operations Manager|Aria Operations\\s+[Vv]ersi[oó]n/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "VMware Aria Operations Cloud Proxy",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Aria Operations Cloud Proxy/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              4096,
+              20480,
+              122880
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware Aria Operations for Logs",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Aria Operations for Logs/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              20480,
+              522240
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware vRealize Log Insight",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /vRealize Log Insight/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              512,
+              20480,
+              522240
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "VMware vRealize Orchestrator / Aria Automation Orchestrator",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /VMware (Aria Automation Orchestrator|vRealize Orchestrator)/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "Dell Avamar virtual machine (combined proxy/gateway)",
+    "vendor": "Dell",
+    "category": "Backup",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Avamar virtual machine combined proxy/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              1024,
+              20480
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Dell Backup and Recovery vProxy Appliance",
+    "vendor": "Dell",
+    "category": "Backup",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Backup and Recovery vProxy Appliance/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              60000,
+              100000
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Veeam Backup & Replication (server / proxy / repository)",
+    "vendor": "Veeam",
+    "category": "Backup",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /[Vv]eeam/"
+      }
+    ]
+  },
+  {
+    "name": "F5 BIG-IP Virtual Edition",
+    "vendor": "F5",
+    "category": "Load Balancer",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /BIG-IP Local Traffic Manager Virtual Edition/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              83968
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "F5 BIG-IQ / Enterprise Manager Virtual Edition",
+    "vendor": "F5",
+    "category": "Load Balancer",
+    "osvVerdict": "conditional",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /BIG-IQ Virtual Edition|Enterprise Manager Virtual Edition/"
+      }
+    ]
+  },
+  {
+    "name": "Palo Alto Networks VM-Series (PA-VM)",
+    "vendor": "Palo Alto Networks",
+    "category": "Firewall",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /^PA-VM-/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              40960
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Palo Alto Networks Panorama (management)",
+    "vendor": "Palo Alto Networks",
+    "category": "Firewall",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /^Panorama/"
+      }
+    ]
+  },
+  {
+    "name": "Fortinet FortiManager (virtual appliance)",
+    "vendor": "Fortinet",
+    "category": "Firewall",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /FortiManager Virtual Appliance/"
+      }
+    ]
+  },
+  {
+    "name": "Barracuda Web Application Firewall (VM)",
+    "vendor": "Barracuda",
+    "category": "Firewall",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Barracuda Web Application Firewall|BarracudaWebAppFirewall/"
+      }
+    ]
+  },
+  {
+    "name": "Check Point (Gaia/SmartConsole server)",
+    "vendor": "Check Point",
+    "category": "Firewall",
+    "osvVerdict": "unknown",
+    "confidence": "low",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /CheckPoint/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 3"
+      }
+    ]
+  },
+  {
+    "name": "Check Point SmartConsole R82 (Gaia on FreeBSD 14)",
+    "vendor": "Check Point",
+    "category": "Firewall",
+    "osvVerdict": "supported",
+    "confidence": "low",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "name",
+        "expression": "name ~ /(?i)smartconsole/"
+      },
+      {
+        "name": "guest_id",
+        "expression": "guest_id ~ /FreeBSD 14/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              1048576
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Cisco Identity Services Engine 2.0 (legacy, pre-container)",
+    "vendor": "Cisco",
+    "category": "NAC",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /^ISE-2\\.0/"
+      }
+    ]
+  },
+  {
+    "name": "Infoblox NIOS virtual appliance (DNS/DHCP/IPAM)",
+    "vendor": "Infoblox",
+    "category": "Network",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /NIOS automates/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 4"
+      }
+    ]
+  },
+  {
+    "name": "HPE Aruba Mobility Master (ArubaOS-MM)",
+    "vendor": "HPE Aruba",
+    "category": "Network",
+    "osvVerdict": "conditional",
+    "confidence": "medium",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /ArubaOS_MM/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 3"
+      }
+    ]
+  },
+  {
+    "name": "Cisco Application Networking Manager (ANM)",
+    "vendor": "Cisco",
+    "category": "Network",
+    "osvVerdict": "blocked",
+    "confidence": "medium",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Application Networking Manager/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "Zscaler Virtual ZEN enforcement node (VZEN)",
+    "vendor": "Zscaler",
+    "category": "Network",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 3,
+    "conditions": [
+      {
+        "name": "guest_id",
+        "expression": "guest_id ~ /^FreeBSD/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 3"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              512000
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Zscaler ZPA Connector",
+    "vendor": "Zscaler",
+    "category": "Network",
+    "osvVerdict": "conditional",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /ZPA [Cc]onector|[Cc]onector ZPA|Edge ZPA/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              65536
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "QualysGuard Virtual Scanner Appliance (qVSA)",
+    "vendor": "Qualys",
+    "category": "Security",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Virtual Scanner Appliance|build:qVSA/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 2"
+      }
+    ]
+  },
+  {
+    "name": "Symantec appliance (unspecified, OVA copyright banner)",
+    "vendor": "Symantec",
+    "category": "Security",
+    "osvVerdict": "unknown",
+    "confidence": "medium",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /^Copyright \\(c\\) 20\\d\\d Symantec, Inc\\. All rights reserved\\. Build #/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "IBM Guardium (database activity monitoring)",
+    "vendor": "IBM",
+    "category": "Security",
+    "osvVerdict": "conditional",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /IBM[\\s_]GUARDIUM/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "Cisco Unified Communications Manager (CUCM) / IM and Presence",
+    "vendor": "Cisco",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /CUCM/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "Cisco Expressway (VCS) Base",
+    "vendor": "Cisco",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Cisco Expressway/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              4224,
+              131072
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Avaya Aura Device Services",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Avaya Aura.{0,3} Device Services/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              10240,
+              40960,
+              71680,
+              128000
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Avaya Aura Application Enablement Services (AES)",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Application Enablement Services/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 3"
+      }
+    ]
+  },
+  {
+    "name": "Avaya Media Server",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /The Avaya Media Server is a real-time media services/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              51200
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Avaya Aura Experience Portal",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Experience Portal/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              122880
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Avaya WebLM (license manager)",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /WebLM is a Web-based License Manager/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "Avaya Aura Utility Services",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Avaya Aura Utility Services/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              20480
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Avaya Aura Web Gateway",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Avaya Aura.{0,3} Web Gateway/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              10240,
+              20480,
+              43008,
+              61440
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Avaya Aura System Manager",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /System Manager is the intuitive administration/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              174080
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Avaya Breeze",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Avaya Breeze for VMware/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 2"
+      }
+    ]
+  },
+  {
+    "name": "Avaya Diagnostic Server",
+    "vendor": "Avaya",
+    "category": "Unified Communications",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Avaya Diagnostic Server/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              256000
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Genesys Contact Center (WAS node)",
+    "vendor": "Genesys",
+    "category": "Unified Communications",
+    "osvVerdict": "conditional",
+    "confidence": "medium",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Contact Center\\/? ?Genesys/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 2"
+      }
+    ]
+  },
+  {
+    "name": "NetApp Active IQ Unified Manager",
+    "vendor": "NetApp",
+    "category": "Storage",
+    "osvVerdict": "conditional",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Active IQ Unified Manager/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              30720,
+              61440,
+              102400,
+              122880
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "HPE iLO Amplifier Pack",
+    "vendor": "HPE",
+    "category": "Storage",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /iLO Amplifier Pack/"
+      },
+      {
+        "name": "disk_geometry",
+        "function": {
+          "name": "disk_geometry",
+          "diskGeometry": {
+            "disks": [
+              102400
+            ],
+            "mode": "exact",
+            "toleranceMib": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Zabbix server",
+    "vendor": "Zabbix",
+    "category": "Monitoring",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "name",
+        "expression": "name ~ /(?i)zabbix/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "Nagios monitoring server",
+    "vendor": "Nagios",
+    "category": "Monitoring",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Nagios|NagiosXI/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 1"
+      }
+    ]
+  },
+  {
+    "name": "Cisco ThousandEyes Virtual Appliance (sensor)",
+    "vendor": "Cisco",
+    "category": "Monitoring",
+    "osvVerdict": "conditional",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /ThousandEyes Virtual Appliance/"
+      }
+    ]
+  },
+  {
+    "name": "SolarWinds monitoring server",
+    "vendor": "SolarWinds",
+    "category": "Monitoring",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 2,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Solarwinds/"
+      },
+      {
+        "name": "nic_count",
+        "expression": "nic_count = 2"
+      }
+    ]
+  },
+  {
+    "name": "Oracle Solaris (EOL guest OS, migration blocker)",
+    "vendor": "Oracle",
+    "category": "Operating System",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "guest_id",
+        "expression": "guest_id ~ /Solaris/"
+      }
+    ]
+  },
+  {
+    "name": "Fortinet FortiGate-VM",
+    "vendor": "Fortinet",
+    "category": "Firewall",
+    "osvVerdict": "supported",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /FortiGate Virtual Appliance/"
+      }
+    ]
+  },
+  {
+    "name": "Fortinet FortiAnalyzer (virtual appliance)",
+    "vendor": "Fortinet",
+    "category": "Management",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /FortiAnalyzer Virtual Appliance/"
+      }
+    ]
+  },
+  {
+    "name": "Nested ESXi host / vSAN Witness Appliance",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "guest_id",
+        "expression": "guest_id ~ /VMware ESXi/"
+      }
+    ]
+  },
+  {
+    "name": "VMware Photon CRX VM (vCLS agent on vSphere 8 / vSphere Pod)",
+    "vendor": "VMware",
+    "category": "Management",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "guest_id",
+        "expression": "guest_id ~ /Photon CRX/"
+      }
+    ]
+  },
+  {
+    "name": "IBM Security Verify Access (ISVA)",
+    "vendor": "IBM",
+    "category": "Security",
+    "osvVerdict": "blocked",
+    "confidence": "high",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "guest_id",
+        "expression": "guest_id ~ /^ISVA/"
+      }
+    ]
+  },
+  {
+    "name": "Commvault (commserver / proxy)",
+    "vendor": "Commvault",
+    "category": "Backup",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)commvault|commserver/"
+      }
+    ]
+  },
+  {
+    "name": "CyberArk Privileged Access Management (PAS)",
+    "vendor": "CyberArk",
+    "category": "Security",
+    "osvVerdict": "conditional",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)cyber(ark|ak)/"
+      }
+    ]
+  },
+  {
+    "name": "Cacti monitoring server",
+    "vendor": "Cacti",
+    "category": "Monitoring",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)\\bcacti/"
+      }
+    ]
+  },
+  {
+    "name": "Palo Alto Cortex XDR (broker / data lake)",
+    "vendor": "Palo Alto Networks",
+    "category": "Security",
+    "osvVerdict": "conditional",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /Cortex XDR|Cortex Broker/"
+      }
+    ]
+  },
+  {
+    "name": "Splunk server (indexer / search head / cluster master)",
+    "vendor": "Splunk",
+    "category": "Monitoring",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)splunk (search head|search capitan|indexer|master|deploy)|(search head|indexer|master|deployment) splunk/"
+      }
+    ]
+  },
+  {
+    "name": "Tenable vulnerability scanner",
+    "vendor": "Tenable",
+    "category": "Security",
+    "osvVerdict": "conditional",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)\\btenable/"
+      }
+    ]
+  },
+  {
+    "name": "Proofpoint Ironport (email security appliance)",
+    "vendor": "Proofpoint",
+    "category": "Security",
+    "osvVerdict": "conditional",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)ironport (virtual|ias|sma)/"
+      }
+    ]
+  },
+  {
+    "name": "Zscaler appliance (ZAB / NSS / authentication bridge)",
+    "vendor": "Zscaler",
+    "category": "Security",
+    "osvVerdict": "blocked",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)zscaler (nss|zab)|zscaler authentication bridge|zab-tenant/"
+      }
+    ]
+  },
+  {
+    "name": "OpenText GoAnywhere MFT (managed file transfer)",
+    "vendor": "OpenText",
+    "category": "Security",
+    "osvVerdict": "supported",
+    "confidence": "medium",
+    "minMatched": 1,
+    "conditions": [
+      {
+        "name": "annotation",
+        "expression": "annotation ~ /(?i)go anywhere|anywhere mft/"
       }
     ]
   }
