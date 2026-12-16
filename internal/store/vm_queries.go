@@ -302,6 +302,7 @@ SELECT
     COALESCE(i."Powerstate", '') AS "PowerState",
     COALESCE(i."Connection state", '') AS "ConnectionState",
     COALESCE(i."FT State" IN ('enabled', 'running', 'starting', 'needSecondary', 'primary', 'secondary'), false) AS "FaultToleranceEnabled",
+    COALESCE(i.nested_hv, false) AS "NestedHVEnabled",
     COALESCE(i."CPUs", 0) AS "CpuCount",
     COALESCE(i."Memory", 0) AS "MemoryMB",
     COALESCE(i."OS according to the configuration file", '') AS "GuestName",
@@ -510,6 +511,7 @@ var vmApplianceDetectionQuery = sq.Select(
 	`COALESCE(v."Annotation", '') AS annotation`,
 	`COALESCE(p.product_name, '') AS product_name`,
 	`COALESCE(v."OS according to the configuration file", '') AS guest_id`,
+	`COALESCE(v.nested_hv, false) AS nested_hv`,
 	`COALESCE(v."NICs", 0) AS nic_count`,
 	`COALESCE((SELECT list("Capacity MiB" ORDER BY "Disk Key") FROM vdisk vd WHERE vd."VM ID" = v."VM ID"), []) AS disk_sizes`,
 ).From("vinfo v").

@@ -580,6 +580,31 @@ var _ = Describe("Physical NIC hardware migration", func() {
 	})
 })
 
+var _ = Describe("Nested virtualization collection migration", func() {
+	It("leaves the setting unknown for VMs already in a collection", func() {
+		ctx := context.Background()
+		db, err := sql.Open("duckdb", "")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+
+		_, err = db.ExecContext(ctx, `
+			CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY);
+			CREATE TABLE vinfo ("VM ID" VARCHAR PRIMARY KEY);
+			INSERT INTO vinfo VALUES ('vm-1');
+			INSERT INTO collection_schema_migrations SELECT version FROM range(1, ?) AS r(version);
+		`, collectionMigrationVersion("nested_hv"))
+		Expect(err).NotTo(HaveOccurred())
+
+		err = migrations.RunCollection(ctx, db, "memory")
+		Expect(err).NotTo(HaveOccurred())
+
+		var enabled sql.NullBool
+		err = db.QueryRowContext(ctx, `SELECT nested_hv FROM vinfo WHERE "VM ID" = 'vm-1'`).Scan(&enabled)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(enabled.Valid).To(BeFalse())
+	})
+})
+
 var _ = Describe("Network topology upgrade before vport existed", func() {
 	It("creates an empty standard port group table in a saved collection", func() {
 		ctx := context.Background()

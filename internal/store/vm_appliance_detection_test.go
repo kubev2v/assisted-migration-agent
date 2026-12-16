@@ -110,10 +110,10 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 		BeforeEach(func() {
 			_, err := s.Querier().ExecContext(ctx, `
 				INSERT INTO vinfo (
-					"VM ID", "VM", "Annotation", "OS according to the configuration file", "NICs"
+					"VM ID", "VM", "Annotation", "OS according to the configuration file", "NICs", nested_hv
 				) VALUES
-					('vm-1', 'pa-vm-01', 'PA-VM firewall', 'PA-VM', 3),
-					('vm-2', 'app-02', '', '', 1)
+					('vm-1', 'pa-vm-01', 'PA-VM firewall', 'PA-VM', 3, true),
+					('vm-2', 'app-02', '', '', 1, false)
 			`)
 			Expect(err).NotTo(HaveOccurred())
 
@@ -161,7 +161,7 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 				Expect(vm.ProductName).To(Equal("Palo Alto Panorama"))
 				Expect(vm.GuestID).To(Equal("PA-VM"))
 				Expect(vm.NICCount).To(Equal(int32(3)))
-				Expect(vm.NestedHVEnabled).To(BeFalse())
+				Expect(vm.NestedHVEnabled).To(BeTrue())
 				Expect(vm.Disks).To(Equal([]models.ApplianceDisk{
 					{Size: 51200},
 					{Size: 102400},
@@ -169,6 +169,7 @@ var _ = Describe("VMStore ListForApplianceDetection", Ordered, func() {
 
 				other := findVM(vms, "vm-2")
 				Expect(other.ProductName).To(Equal("Second Product"))
+				Expect(other.NestedHVEnabled).To(BeFalse())
 			})
 
 			It("should default the missing columns of a bare VM", func() {
