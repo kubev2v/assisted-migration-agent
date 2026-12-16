@@ -111,6 +111,17 @@ var _ = Describe("Collector work collection time", func() {
 		Expect(err).To(MatchError(os.ErrNotExist))
 	})
 
+	It("stores nested virtualization from the Forklift VM record", func() {
+		db, err := store.NewConnection(nil, files[0])
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+
+		var enabled bool
+		err = db.QueryRowContext(ctx, `SELECT nested_hv FROM vinfo WHERE "VM ID" = 'vm-1'`).Scan(&enabled)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(enabled).To(BeTrue())
+	})
+
 	It("persists the returned inventory with host storage", func() {
 		db, err := store.NewConnection(nil, files[0])
 		Expect(err).NotTo(HaveOccurred())
@@ -236,7 +247,7 @@ func setupCollectorWork(ctx context.Context, pool *store.Pool, dataDir string) (
 			ChangeTrackingEnabled INTEGER, DiskEnableUuid INTEGER, Disks VARCHAR, NICs VARCHAR,
 			CpuHotAddEnabled INTEGER, CpuHotRemoveEnabled INTEGER, CoresPerSocket INTEGER,
 			MemoryHotAddEnabled INTEGER, BalloonedMemory INTEGER, GuestApps VARCHAR, GuestNetworks VARCHAR,
-			GuestDisks VARCHAR
+			GuestDisks VARCHAR, NestedHVEnabled BOOLEAN
 		)`,
 		`INSERT INTO fixture.VM (
 			ID, Name, Folder, Host, UUID, Firmware,
@@ -245,7 +256,7 @@ func setupCollectorWork(ctx context.Context, pool *store.Pool, dataDir string) (
 			HostName, IpAddress, StorageUsed, IsTemplate,
 			ChangeTrackingEnabled, DiskEnableUuid, Disks, NICs,
 			CpuHotAddEnabled, CpuHotRemoveEnabled, CoresPerSocket,
-			MemoryHotAddEnabled, BalloonedMemory, GuestApps, GuestNetworks
+			MemoryHotAddEnabled, BalloonedMemory, GuestApps, GuestNetworks, NestedHVEnabled
 		) VALUES (
 			'vm-1', 'vm1', '/', 'host-1', 'uuid-1', 'efi',
 			'poweredOn', 'connected', 0,
@@ -253,7 +264,7 @@ func setupCollectorWork(ctx context.Context, pool *store.Pool, dataDir string) (
 			'', '', 0, 0,
 			0, 0, '[]', '[]',
 			0, 0, 2,
-			0, 0, '[]', '[]'
+			0, 0, '[]', '[]', true
 		)`,
 	}
 
