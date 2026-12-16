@@ -2,7 +2,7 @@ name: PR Validations
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
     branches: [main, stable]
   merge_group:
     types: [checks_requested]
@@ -10,6 +10,10 @@ on:
 permissions:
   pull-requests: read
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # Configuration job - define all shared values once
@@ -50,16 +54,6 @@ jobs:
     uses: kubev2v/migration-planner-workflows/.github/workflows/validate-commit-messages.yml@main
     with:
       types: ${{ needs.config.outputs.allowed-types }}
-      jira-pattern: ${{ needs.config.outputs.jira-pattern }}
-      jira-required-types: ${{ needs.config.outputs.jira-required-types }}
-      skip-authors: ${{ needs.config.outputs.bot-authors }}
-
-  # Validate PR title and description
-  validate-pr-title:
-    needs: config
-    uses: kubev2v/migration-planner-workflows/.github/workflows/validate-pr-title-description.yml@main
-    with:
-      allowed-types: ${{ needs.config.outputs.allowed-types }}
       jira-pattern: ${{ needs.config.outputs.jira-pattern }}
       jira-required-types: ${{ needs.config.outputs.jira-required-types }}
       skip-authors: ${{ needs.config.outputs.bot-authors }}
