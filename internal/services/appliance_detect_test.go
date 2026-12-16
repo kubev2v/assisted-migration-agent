@@ -176,6 +176,42 @@ var _ = Describe("ApplianceServiceDetect", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 		})
 
+		DescribeTable("evaluates nested virtualization from the collection",
+			func(saved any, usedValue bool, expression string, expected models.StatusType) {
+				_, err := sqlDB.ExecContext(ctx, `UPDATE vinfo SET nested_hv = ? WHERE "VM ID" = ?`, saved, vmID)
+				Expect(err).NotTo(HaveOccurred())
+
+				rule := createRule(models.Rule{
+					Active:     true,
+					Name:       ruleName,
+					Vendor:     "Test",
+					Category:   "Test",
+					OsvVerdict: models.OsvUnknown,
+					Confidence: models.ConfidenceHighLevel,
+					MinMatches: 1,
+					Conditions: []any{models.ConditionInput{Name: "nested_hv", Expression: expression}},
+				})
+
+				results, err := srv.Detect(ctx, "", "")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(HaveLen(1))
+				Expect(results[0].RuleID).To(Equal(rule.ID))
+				Expect(results[0].Status).To(Equal(expected))
+				Expect(results[0].Conditions).To(ConsistOf(models.ConditionResult{
+					Name:        "nested_hv",
+					Status:      expected,
+					Description: expression,
+					Tier:        5,
+					VMValue:     models.VMEvaluatedAttributes{"nested_hv": usedValue},
+				}))
+			},
+			Entry("matches enabled", true, true, "nested_hv = true", models.MatchedStatus),
+			Entry("matches disabled", false, false, "nested_hv = false", models.MatchedStatus),
+			Entry("distinguishes disabled from enabled", false, false, "nested_hv = true", models.NoMatchStatus),
+			Entry("uses false for an enabled check on an older VM", nil, false, "nested_hv = true", models.NoMatchStatus),
+			Entry("uses false for a disabled check on an older VM", nil, false, "nested_hv = false", models.MatchedStatus),
+		)
+
 		Context("When the rule is inactive", func() {
 			// Given a rule the VM would be detected by, and the rule is deactivated
 			// When detection runs

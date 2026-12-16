@@ -174,6 +174,7 @@ func (s *VMStore) ListForApplianceDetection(ctx context.Context, filter sq.Sqliz
 			&vm.Annotation,
 			&vm.ProductName,
 			&vm.GuestID,
+			&vm.NestedHVEnabled,
 			&vm.NICCount,
 			&diskSizes,
 		); err != nil {
@@ -258,6 +259,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 	var metadata metadataMap
 	var hostNICs duckdb.Composite[[]models.HostPhysicalNIC]
 	var annotation string
+	var nestedHVEnabled bool
 	var networkPolicies duckdb.Composite[[]hostNetworkPolicyRow]
 	var (
 		uMoid                                               sql.NullString
@@ -275,7 +277,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 	err = rows.Scan(
 		&pvm.ID, &pvm.Name, &annotation, &pvm.Folder, &pvm.Host, &pvm.UUID,
 		&pvm.Firmware, &pvm.PowerState, &pvm.ConnectionState,
-		&pvm.FaultToleranceEnabled, &pvm.CpuCount, &pvm.MemoryMB,
+		&pvm.FaultToleranceEnabled, &nestedHVEnabled, &pvm.CpuCount, &pvm.MemoryMB,
 		&pvm.GuestName, &pvm.GuestNameFromVmwareTools, &pvm.HostName,
 		&pvm.IpAddress, &pvm.StorageUsed, &pvm.IsTemplate,
 		&pvm.ChangeTrackingEnabled, &pvm.DiskEnableUuid, &pvm.Datacenter,
@@ -301,6 +303,7 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 	}
 
 	result := fromDB(pvm, vmDisks)
+	result.NestedHVEnabled = nestedHVEnabled
 	result.HostPhysicalNICs = hostNICs.Get()
 
 	for _, row := range networkPolicies.Get() {
