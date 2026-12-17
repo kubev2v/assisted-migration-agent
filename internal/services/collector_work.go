@@ -434,7 +434,8 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 					return r, nil
 				}
 
-				if err := st.ApplianceResults().InsertResults(ctx, results); err != nil {
+				err = applianceSrv.SaveDetectionResults(ctx, collectionDb, results)
+				if err != nil {
 					r.Err = fmt.Errorf("failed to persist appliance detection results: %w", err)
 					return r, r.Err
 				}

@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/duckdb/duckdb-go/v2"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 )
@@ -62,24 +64,6 @@ const (
 	applianceColVMCount        = "vm_count"
 )
 
-// applianceRuleResultRow is one (vm, rule) verdict prepared for insertion.
-type applianceRuleResultRow struct {
-	VMID               string
-	VMName             string
-	RuleID             int64
-	RuleName           string
-	RuleVendor         string
-	RuleCategory       string
-	RuleKind           int
-	RuleMinMatched     int
-	RuleConfidence     int
-	RuleOsvVerdict     int
-	Status             int
-	ComputedConfidence int
-	MatchedConditions  int
-	TotalConditions    int
-}
-
 // applianceConditionResultRow is one (vm, rule, condition) evidence row prepared
 // for insertion.
 type applianceConditionResultRow struct {
@@ -101,6 +85,22 @@ type ApplianceResultsStore struct {
 
 func NewApplianceResultsStore(db QueryInterceptor) *ApplianceResultsStore {
 	return &ApplianceResultsStore{db: db}
+}
+
+// NewApplianceResultAppenders opens the rule and condition appenders in that
+// order. The caller closes both handles.
+func (s *ApplianceResultsStore) NewResultAppenders(conn *duckdb.Conn) (*duckdb.Appender, *duckdb.Appender, error) {
+	rules, err := duckdb.NewAppenderFromConn(conn, "main", applianceRuleResultsTable)
+	if err != nil {
+		return nil, nil, fmt.Errorf("opening appliance rule appender: %w", err)
+	}
+
+	conditions, err := duckdb.NewAppenderFromConn(conn, "main", applianceConditionResultsTable)
+	if err != nil {
+		return nil, nil, errors.Join(fmt.Errorf("opening appliance condition appender: %w", err), rules.Close())
+	}
+
+	return rules, conditions, nil
 }
 
 // ListResults returns one entry per (vm, rule) pair with the conditions the rule
@@ -567,35 +567,64 @@ func (s *ApplianceResultsStore) CountRuleEvaluationSummaries(ctx context.Context
 // existing one keeps the rows already stored, while callers that want a fresh
 // snapshot call ClearResults first and run both in one transaction.
 func (s *ApplianceResultsStore) InsertResults(ctx context.Context, results []models.DetectionResult) error {
-	ruleRows := make([]applianceRuleResultRow, 0, len(results))
-	conditionRows := make([]applianceConditionResultRow, 0, len(results))
+	if len(results) == 0 {
+		return nil
+	}
 
-	for _, result := range results {
-		matchedConditions := 0
-		for _, condition := range result.Conditions {
-			if condition.Status == models.MatchedStatus {
-				matchedConditions++
-			}
+	// Sorting indices keeps each VM together for zonemap pruning without
+	// reordering the caller's results.
+	resultOrder := make([]int, len(results))
+	for i := range resultOrder {
+		resultOrder[i] = i
+	}
+
+	slices.SortFunc(resultOrder, func(a, b int) int {
+		byVM := strings.Compare(results[a].VirtualMachineID, results[b].VirtualMachineID)
+		if byVM != 0 {
+			return byVM
 		}
 
-		ruleRows = append(ruleRows, applianceRuleResultRow{
-			VMID:               result.VirtualMachineID,
-			VMName:             result.VirtualMachineName,
-			RuleID:             result.RuleID,
-			RuleName:           result.RuleName,
-			RuleVendor:         result.RuleVendor,
-			RuleCategory:       result.RuleCategory,
-			RuleKind:           int(result.RuleKind),
-			RuleMinMatched:     result.RuleMinMatches,
-			RuleConfidence:     int(result.RuleConfidence),
-			RuleOsvVerdict:     int(result.RuleOsvVerdict),
-			Status:             int(result.Status),
-			ComputedConfidence: int(result.Confidence),
-			MatchedConditions:  matchedConditions,
-			TotalConditions:    len(result.Conditions),
-		})
+		return cmp.Compare(results[a].RuleID, results[b].RuleID)
+	})
+
+	ruleVMIDs := make([]string, len(results))
+	ruleVMNames := make([]string, len(results))
+	ruleIDs := make([]int64, len(results))
+	ruleNames := make([]string, len(results))
+	ruleVendors := make([]string, len(results))
+	ruleCategories := make([]string, len(results))
+	ruleKinds := make([]int32, len(results))
+	ruleMinMatched := make([]int64, len(results))
+	ruleConfidences := make([]int32, len(results))
+	ruleOsvVerdicts := make([]int32, len(results))
+	ruleStatuses := make([]int32, len(results))
+	computedConfidences := make([]int32, len(results))
+	matchedConditions := make([]int64, len(results))
+	totalConditions := make([]int64, len(results))
+	conditionRows := make([]applianceConditionResultRow, 0, len(results))
+
+	for i, index := range resultOrder {
+		result := &results[index]
+
+		ruleVMIDs[i] = result.VirtualMachineID
+		ruleVMNames[i] = result.VirtualMachineName
+		ruleIDs[i] = result.RuleID
+		ruleNames[i] = result.RuleName
+		ruleVendors[i] = result.RuleVendor
+		ruleCategories[i] = result.RuleCategory
+		ruleKinds[i] = int32(uint8(result.RuleKind))
+		ruleMinMatched[i] = int64(result.RuleMinMatches)
+		ruleConfidences[i] = int32(uint8(result.RuleConfidence))
+		ruleOsvVerdicts[i] = int32(uint8(result.RuleOsvVerdict))
+		ruleStatuses[i] = int32(uint8(result.Status))
+		computedConfidences[i] = int32(uint8(result.Confidence))
+		totalConditions[i] = int64(len(result.Conditions))
 
 		for _, condition := range result.Conditions {
+			if condition.Status == models.MatchedStatus {
+				matchedConditions[i]++
+			}
+
 			vmValue, err := json.Marshal(condition.VMValue)
 			if err != nil {
 				return fmt.Errorf("marshaling vm value for vm %s rule %d condition %s: %w", result.VirtualMachineID, result.RuleID, condition.Name, err)
@@ -613,19 +642,6 @@ func (s *ApplianceResultsStore) InsertResults(ctx context.Context, results []mod
 		}
 	}
 
-	if len(ruleRows) == 0 {
-		return nil
-	}
-
-	// Writing sorted by vm_id lets the zonemaps prune vm-scoped reads.
-	slices.SortFunc(ruleRows, func(a, b applianceRuleResultRow) int {
-		if byVM := strings.Compare(a.VMID, b.VMID); byVM != 0 {
-			return byVM
-		}
-
-		return cmp.Compare(a.RuleID, b.RuleID)
-	})
-
 	slices.SortFunc(conditionRows, func(a, b applianceConditionResultRow) int {
 		if byVM := strings.Compare(a.VMID, b.VMID); byVM != 0 {
 			return byVM
@@ -637,6 +653,24 @@ func (s *ApplianceResultsStore) InsertResults(ctx context.Context, results []mod
 
 		return strings.Compare(a.ConditionName, b.ConditionName)
 	})
+
+	// Bind one list per column so the statement DuckDB parses stays the same
+	// size regardless of the number of rows. The driver binds []uint8 as BLOB.
+	ruleValues := sq.Select().
+		Column("unnest(?::VARCHAR[])", ruleVMIDs).
+		Column("unnest(?::VARCHAR[])", ruleVMNames).
+		Column("unnest(?::BIGINT[])", ruleIDs).
+		Column("unnest(?::VARCHAR[])", ruleNames).
+		Column("unnest(?::VARCHAR[])", ruleVendors).
+		Column("unnest(?::VARCHAR[])", ruleCategories).
+		Column("unnest(?::INTEGER[])", ruleKinds).
+		Column("unnest(?::BIGINT[])", ruleMinMatched).
+		Column("unnest(?::INTEGER[])", ruleConfidences).
+		Column("unnest(?::INTEGER[])", ruleOsvVerdicts).
+		Column("unnest(?::INTEGER[])", ruleStatuses).
+		Column("unnest(?::INTEGER[])", computedConfidences).
+		Column("unnest(?::BIGINT[])", matchedConditions).
+		Column("unnest(?::BIGINT[])", totalConditions)
 
 	ruleBuilder := sq.Insert(applianceRuleResultsTable).Columns(
 		resultsColVMID,
@@ -653,39 +687,48 @@ func (s *ApplianceResultsStore) InsertResults(ctx context.Context, results []mod
 		resultsColComputedConfidence,
 		resultsColMatchedConditions,
 		resultsColTotalConditions,
-	)
-
-	for _, row := range ruleRows {
-		ruleBuilder = ruleBuilder.Values(
-			row.VMID,
-			row.VMName,
-			row.RuleID,
-			row.RuleName,
-			row.RuleVendor,
-			row.RuleCategory,
-			uint8(row.RuleKind),
-			row.RuleMinMatched,
-			uint8(row.RuleConfidence),
-			uint8(row.RuleOsvVerdict),
-			uint8(row.Status),
-			uint8(row.ComputedConfidence),
-			row.MatchedConditions,
-			row.TotalConditions,
-		)
-	}
+	).Select(ruleValues)
 
 	query, args, err := ruleBuilder.Suffix("ON CONFLICT DO NOTHING").ToSql()
 	if err != nil {
 		return fmt.Errorf("building appliance rule results insert: %w", err)
 	}
 
-	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+	_, err = s.db.ExecContext(ctx, query, args...)
+	if err != nil {
 		return fmt.Errorf("inserting appliance rule results: %w", err)
 	}
 
 	if len(conditionRows) == 0 {
 		return nil
 	}
+
+	conditionVMIDs := make([]string, len(conditionRows))
+	conditionRuleIDs := make([]int64, len(conditionRows))
+	conditionNames := make([]string, len(conditionRows))
+	conditionDescriptions := make([]string, len(conditionRows))
+	conditionTiers := make([]int32, len(conditionRows))
+	conditionStatuses := make([]int32, len(conditionRows))
+	vmValues := make([]string, len(conditionRows))
+
+	for i, row := range conditionRows {
+		conditionVMIDs[i] = row.VMID
+		conditionRuleIDs[i] = row.RuleID
+		conditionNames[i] = row.ConditionName
+		conditionDescriptions[i] = row.ConditionDescription
+		conditionTiers[i] = int32(uint8(row.ConditionTier))
+		conditionStatuses[i] = int32(uint8(row.ConditionStatus))
+		vmValues[i] = row.VMValue
+	}
+
+	conditionValues := sq.Select().
+		Column("unnest(?::VARCHAR[])", conditionVMIDs).
+		Column("unnest(?::BIGINT[])", conditionRuleIDs).
+		Column("unnest(?::VARCHAR[])", conditionNames).
+		Column("unnest(?::VARCHAR[])", conditionDescriptions).
+		Column("unnest(?::INTEGER[])", conditionTiers).
+		Column("unnest(?::INTEGER[])", conditionStatuses).
+		Column("unnest(?::VARCHAR[])", vmValues)
 
 	conditionBuilder := sq.Insert(applianceConditionResultsTable).Columns(
 		resultsColVMID,
@@ -695,27 +738,68 @@ func (s *ApplianceResultsStore) InsertResults(ctx context.Context, results []mod
 		resultsColConditionTier,
 		resultsColConditionResult,
 		resultsColVMValue,
-	)
-
-	for _, row := range conditionRows {
-		conditionBuilder = conditionBuilder.Values(
-			row.VMID,
-			row.RuleID,
-			row.ConditionName,
-			row.ConditionDescription,
-			uint8(row.ConditionTier),
-			uint8(row.ConditionStatus),
-			row.VMValue,
-		)
-	}
+	).Select(conditionValues)
 
 	query, args, err = conditionBuilder.Suffix("ON CONFLICT DO NOTHING").ToSql()
 	if err != nil {
 		return fmt.Errorf("building appliance condition results insert: %w", err)
 	}
 
-	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+	_, err = s.db.ExecContext(ctx, query, args...)
+	if err != nil {
 		return fmt.Errorf("inserting appliance condition results: %w", err)
+	}
+
+	return nil
+}
+
+// InsertResultsWithAppender writes a collector batch to the caller's appenders.
+func (s *ApplianceResultsStore) InsertResultsWithAppender(rules, conditions *duckdb.Appender, results []models.DetectionResult) error {
+	for _, result := range results {
+		matchedConditions := 0
+		for _, condition := range result.Conditions {
+			if condition.Status == models.MatchedStatus {
+				matchedConditions++
+			}
+
+			vmValue, err := json.Marshal(condition.VMValue)
+			if err != nil {
+				return fmt.Errorf("marshaling vm value for vm %s rule %d condition %s: %w", result.VirtualMachineID, result.RuleID, condition.Name, err)
+			}
+
+			err = conditions.AppendRow(
+				result.VirtualMachineID,
+				result.RuleID,
+				condition.Name,
+				condition.Description,
+				uint8(condition.Tier),
+				uint8(condition.Status),
+				string(vmValue),
+			)
+			if err != nil {
+				return fmt.Errorf("appending appliance condition result: %w", err)
+			}
+		}
+
+		err := rules.AppendRow(
+			result.VirtualMachineID,
+			result.VirtualMachineName,
+			result.RuleID,
+			result.RuleName,
+			result.RuleVendor,
+			result.RuleCategory,
+			uint8(result.RuleKind),
+			result.RuleMinMatches,
+			uint8(result.RuleConfidence),
+			uint8(result.RuleOsvVerdict),
+			uint8(result.Status),
+			uint8(result.Confidence),
+			matchedConditions,
+			len(result.Conditions),
+		)
+		if err != nil {
+			return fmt.Errorf("appending appliance rule result: %w", err)
+		}
 	}
 
 	return nil
