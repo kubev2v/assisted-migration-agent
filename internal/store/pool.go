@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	stderrors "errors"
 	"fmt"
 	"iter"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/duckdb/duckdb-go/v2"
 	"github.com/google/uuid"
 	pkgstore "github.com/kubev2v/migration-planner/pkg/store"
 	"go.uber.org/zap"
@@ -143,6 +145,7 @@ type Database struct {
 	store      *Store
 	accessMode DatabaseAccessMode
 	connection *sql.DB
+	connector  *duckdb.Connector
 }
 
 func (d *Database) Store() (*Store, error) {
@@ -154,16 +157,46 @@ func (d *Database) Store() (*Store, error) {
 	}
 
 	if d.connection == nil {
-		conn, err := newDatabase(NewDefaultExtentionLoader(), d.Path, d.accessMode)
+		dbConn, connector, err := newDatabase(NewDefaultExtentionLoader(), d.Path, d.accessMode)
 		if err != nil {
 			return nil, err
 		}
-		d.connection = conn
+		d.connection = dbConn
+		d.connector = connector
 	}
 
 	d.store = newStore(filepath.Base(d.Path), pkgstore.NewQueryInterceptor(d.connection), pkgstore.NewTransactor(d.connection))
 
 	return d.store, nil
+}
+
+// NewAppender creates a new appender for "table".
+// It's caller responsibility to close it.
+func (d *Database) NewAppender(ctx context.Context, table string) (*duckdb.Appender, driver.Conn, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.connection == nil {
+		dbConn, connector, err := newDatabase(NewDefaultExtentionLoader(), d.Path, d.accessMode)
+		if err != nil {
+			return nil, nil, err
+		}
+		d.connection = dbConn
+		d.connector = connector
+	}
+
+	conn, err := d.connector.Connect(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	appender, err := duckdb.NewAppenderFromConn(conn.(*duckdb.Conn), "main", table)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, fmt.Errorf("opening appliance rule appender: %w", err)
+	}
+
+	return appender, conn, nil
 }
 
 func (d *Database) Close() error {
@@ -177,7 +210,9 @@ func (d *Database) Close() error {
 	}
 
 	err := d.connection.Close()
+
 	d.connection = nil
+	d.connector = nil
 
 	return err
 }
@@ -362,12 +397,13 @@ func (d *Database) Append(ctx context.Context, source *Database) error {
 func (d *Database) Clone(ctx context.Context) (*Database, error) {
 	d.mu.Lock()
 	if d.connection == nil {
-		conn, err := newDatabase(NewDefaultExtentionLoader(), d.Path, d.accessMode)
+		conn, connector, err := newDatabase(NewDefaultExtentionLoader(), d.Path, d.accessMode)
 		if err != nil {
 			d.mu.Unlock()
 			return nil, err
 		}
 		d.connection = conn
+		d.connector = connector
 	}
 	conn := d.connection
 	d.mu.Unlock()
@@ -388,7 +424,7 @@ func (d *Database) Clone(ctx context.Context) (*Database, error) {
 
 	cloneID := string(uuid.NewString()[:6])
 	clonePath := filepath.Join(filepath.Dir(d.Path), fmt.Sprintf("%s-%s.duckdb", filepath.Base(d.Path), cloneID))
-	dstConn, err := newDatabase(NewDefaultExtentionLoader(), clonePath, ReadWriteDatabase)
+	dstConn, connector, err := newDatabase(NewDefaultExtentionLoader(), clonePath, ReadWriteDatabase)
 	if err != nil {
 		return nil, fmt.Errorf("opening destination database: %w", err)
 	}
@@ -402,6 +438,7 @@ func (d *Database) Clone(ctx context.Context) (*Database, error) {
 		Path:       clonePath,
 		CreatedAt:  time.Now(),
 		connection: dstConn,
+		connector:  connector,
 		accessMode: ReadWriteDatabase,
 	}
 
@@ -413,12 +450,13 @@ func (d *Database) Clone(ctx context.Context) (*Database, error) {
 func (d *Database) Migrate(ctx context.Context, fn func(ctx context.Context, db *sql.DB) error) error {
 	d.mu.Lock()
 	if d.connection == nil {
-		conn, err := newDatabase(NewDefaultExtentionLoader(), d.Path, d.accessMode)
+		conn, connector, err := newDatabase(NewDefaultExtentionLoader(), d.Path, d.accessMode)
 		if err != nil {
 			d.mu.Unlock()
 			return err
 		}
 		d.connection = conn
+		d.connector = connector
 	}
 	d.mu.Unlock()
 
@@ -451,11 +489,12 @@ func (p *Pool) NewDatabase(id string, dbPath string, createdAt time.Time, initTy
 	}
 
 	if initType == EagerConnectionInitilization {
-		conn, err := newDatabase(NewDefaultExtentionLoader(), dbPath, accessMode)
+		conn, connector, err := newDatabase(NewDefaultExtentionLoader(), dbPath, accessMode)
 		if err != nil {
 			return nil, err
 		}
 		db.connection = conn
+		db.connector = connector
 		db.store = newStore(filepath.Base(dbPath), pkgstore.NewQueryInterceptor(conn), pkgstore.NewTransactor(conn))
 	}
 

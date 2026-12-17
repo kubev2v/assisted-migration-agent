@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -224,9 +225,66 @@ func (s *ApplianceService) Detect(ctx context.Context, vmFilter, ruleFilter stri
 
 			results = append(results, result)
 		}
+
+		select {
+		case <-ctx.Done():
+			return []models.DetectionResult{}, ctx.Err()
+		default:
+		}
 	}
 
 	return results, nil
+}
+
+// SaveDetectionResults appends results in chunks to a fresh collection.
+func (s *ApplianceService) SaveDetectionResults(ctx context.Context, database *store.Database, results []models.DetectionResult) error {
+	if len(results) == 0 {
+		return nil
+	}
+
+	applianceRuleResultsTable := "appliance_rule_results"
+	applianceConditionResultsTable := "appliance_condition_results"
+
+	rulesAppender, conn, err := database.NewAppender(ctx, applianceRuleResultsTable)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = rulesAppender.CloseWithCancel(ctx)
+		_ = conn.Close()
+	}()
+
+	conditionsAppender, condConn, err := database.NewAppender(ctx, applianceConditionResultsTable)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = conditionsAppender.CloseWithCancel(ctx)
+		_ = condConn.Close()
+	}()
+
+	// We could increase the chunk size but the idea is to  test the context for cancelation
+	// not to hang the collector when it is canceled
+	const applianceResultChunkSize = 20_000
+	for chunk := range slices.Chunk(results, applianceResultChunkSize) {
+		err := s.store.ApplianceResults().InsertResultsWithAppender(rulesAppender, conditionsAppender, chunk)
+		if err != nil {
+			return err
+		}
+
+		err = stderrors.Join(rulesAppender.FlushWithCancel(ctx), conditionsAppender.FlushWithCancel(ctx))
+		if err != nil {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+	}
+
+	return nil
 }
 
 // NextRuleToDetect pops the next rule waiting for detection. The second return

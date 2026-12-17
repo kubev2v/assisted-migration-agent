@@ -89,13 +89,15 @@ func (b *booleanExpression) Type() string { return "boolean" }
 // regexExpression is a regex literal like /pattern/.
 type regexExpression struct {
 	Pattern string
+	Re      *regexp.Regexp
 }
 
 func newRegexExpression(pos int, pattern string) *regexExpression {
-	if _, err := regexp.Compile(pattern); err != nil {
+	r, err := regexp.Compile(pattern)
+	if err != nil {
 		panic(ParseError{pos, fmt.Sprintf("invalid regex: %s", err)})
 	}
-	return &regexExpression{Pattern: pattern}
+	return &regexExpression{Pattern: pattern, Re: r}
 }
 
 func (r *regexExpression) String() string {

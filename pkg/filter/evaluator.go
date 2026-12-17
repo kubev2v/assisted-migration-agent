@@ -125,7 +125,7 @@ func eval(e Expression, model any, diagFn func(name string, val any)) (any, erro
 	case *quantityExpression:
 		return e.Value * unitFactor(e.Unit), nil
 	case *regexExpression:
-		return regexp.Compile(e.Pattern)
+		return e.Re, nil
 	case *inExpression:
 		left, err := eval(e.Left, model, diagFn)
 		if err != nil {

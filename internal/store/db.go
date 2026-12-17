@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	_ "github.com/duckdb/duckdb-go/v2"
+	"github.com/duckdb/duckdb-go/v2"
 	"go.uber.org/zap"
 )
 
@@ -74,20 +74,23 @@ func (l *ExtensionLoader) loadExtension(conn *sql.DB, extDir string, ext Extensi
 
 // NewConnection opens a DuckDB database at the given path.
 func NewConnection(loader *ExtensionLoader, path string) (*sql.DB, error) {
-	return newDatabase(loader, path, ReadWriteDatabase)
+	c, _, err := newDatabase(loader, path, ReadWriteDatabase)
+	return c, err
 }
 
 // NewDB opens a DuckDB database at the given path.
-func newDatabase(loader *ExtensionLoader, path string, accessMode DatabaseAccessMode) (*sql.DB, error) {
+func newDatabase(loader *ExtensionLoader, path string, accessMode DatabaseAccessMode) (*sql.DB, *duckdb.Connector, error) {
 	dbName := fmt.Sprintf("%s?access_mode=READ_WRITE", path)
 	if accessMode == ReadOnlyDatabase {
 		dbName = fmt.Sprintf("%s?access_mode=READ_ONLY", path)
 	}
 
-	conn, err := sql.Open("duckdb", dbName)
+	connector, err := duckdb.NewConnector(dbName, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+
+	conn := sql.OpenDB(connector)
 
 	// DuckDB is single-writer; a single connection prevents idle pool
 	// connections from blocking WAL checkpointing.
@@ -96,7 +99,7 @@ func newDatabase(loader *ExtensionLoader, path string, accessMode DatabaseAccess
 	// Verify connection works
 	if err := conn.Ping(); err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Configure extension directory to the same folder as the database
@@ -104,17 +107,17 @@ func newDatabase(loader *ExtensionLoader, path string, accessMode DatabaseAccess
 	extDir := filepath.Dir(path)
 	if _, err := conn.Exec(fmt.Sprintf("SET extension_directory = '%s'", extDir)); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("setting extension directory: %w", err)
+		return nil, nil, fmt.Errorf("setting extension directory: %w", err)
 	}
 
 	if loader != nil {
 		if err := loader.Load(conn, extDir); err != nil {
 			_ = conn.Close()
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
 	zap.S().Infow("connection created to database", "path", path, "access_mode", accessMode)
 
-	return conn, nil
+	return conn, connector, nil
 }
