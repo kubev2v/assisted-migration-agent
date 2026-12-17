@@ -34,8 +34,8 @@ github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAw
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/Masterminds/squirrel v1.5.4 h1:uUcX/aBc8O7Fg9kaISIUsHXdKuqehiXAMQTYX8afzqM=
 github.com/Masterminds/squirrel v1.5.4/go.mod h1:NNaOrjSoIDfDA40n7sr2tPNZRfjzjA400rg+riTZj10=
-github.com/MicahParks/jwkset v0.12.0 h1:d/S70TKDneLrBhn9XvyKaKDp/UnDkU1kacVLHytECA4=
-github.com/MicahParks/jwkset v0.12.0/go.mod h1:U2oRhRaLgDCLjtpGL2GseNKGmZtLs/3O7p+OZaL5vo0=
+github.com/MicahParks/jwkset v0.13.0 h1:ovSl9YHp2c1A9NQChgm5D0YgAk94WE7EU+2+YgDU8zs=
+github.com/MicahParks/jwkset v0.13.0/go.mod h1:a9fJoa8mPy5YdnWN3X9SppgRMBKbgG9EaGKSaSRkteE=
 github.com/MicahParks/keyfunc/v3 v3.9.2 h1:yWvqmCIWMnyp8tJFR3VmNQRBGmNRJ3cMvN9bcG9Bfbc=
 github.com/MicahParks/keyfunc/v3 v3.9.2/go.mod h1:h8DMhdulFa3yjG1q74FqaehNDekB18HrVCXPl9Raa4I=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
@@ -500,8 +500,8 @@ github.com/kubev2v/forklift v0.0.0-20261209080758-f277a611b8df h1:tMPmfJU3ZF+9my
 github.com/kubev2v/forklift v0.0.0-20261209080758-f277a611b8df/go.mod h1:GQ1s+ovtH7Ijxf95UQAXdotMjMcaHJ/CdPvph8ARJAs=
 github.com/kubev2v/migration-event-streamer v0.0.0-20261201130052-3f033b81cf58 h1:vSsWtdk0U6cOV7fju8sjzehmzRhjX8EtUT+Sc37bWaQ=
 github.com/kubev2v/migration-event-streamer v0.0.0-20261201130052-3f033b81cf58/go.mod h1:9EbdSw0/jDEC/9D/RyPDolH3KeFaBnL7HX4ETCROlSU=
-github.com/kubev2v/migration-planner v0.33.1-0.20261213173035-d7e04406d78a h1:uaXWGYHdBWek1OuZhoAgHT9jFK7h4TWYLvwjKu+sW5s=
-github.com/kubev2v/migration-planner v0.33.1-0.20261213173035-d7e04406d78a/go.mod h1:yNh5cdA3xwr7p0lymKIy+O12rvFKDQ8kd4WduhYswaM=
+github.com/kubev2v/migration-planner v0.33.1-0.20261217105032-88802f88918b h1:wOlLj86EEKEoCaT7fkoBZSKMwJ7tt3f6pb8MS8lp23A=
+github.com/kubev2v/migration-planner v0.33.1-0.20261217105032-88802f88918b/go.mod h1:IuCc5V4+Ee4bmBk9sL4Ow7vwShQj3mXJrJ1aBrwcqtU=
 github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346 h1:yMQwB1P9XzJQYbhUDi4Ku2RFXZg14c5vDXOdL4/3EUs=
 github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346/go.mod h1:61ut7Ah7mEo5PUGFQ+OluucCko1L9tWek172ZofSjCg=
 github.com/kubev2v/vm-migration-detective v0.0.0-20261201110305-d4f20e705c3d h1:Jin5rmNqs/UvVjAi/AhIJRsfA9P92pMPBXgbdfe6vqA=
@@ -607,8 +607,8 @@ github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8m
 github.com/mxk/go-flowrate v0.0.0-20140419014527-cca7078d478f/go.mod h1:ZdcZmHo+o7JKHSa8/e818NopupXU1YMK5fe1lsApnBw=
 github.com/ncruces/go-strftime v1.0.0 h1:HMFp8mLCTPp341M/ZnA4qaf7ZlsbTc+miZjCLOFAw7w=
 github.com/ncruces/go-strftime v1.0.0/go.mod h1:Fwc5htZGVVkseilnfgOVb9mKy6w1naJmn9CehxcKcls=
-github.com/ngrok/sqlmw v0.0.0-20261203224425-7b5f11a41094 h1:qJyQt1nIZ1/g/FK5Hy8D4OwdFfHGFB31goGvqMtyS0E=
-github.com/ngrok/sqlmw v0.0.0-20261203224425-7b5f11a41094/go.mod h1:E26fwEtRNigBfFfHDWsklmo0T7Ixbg0XXgck+Hq4O9k=
+github.com/ngrok/sqlmw v0.0.0-20261207193949-5f8ca90b7d7e h1:FpF1KafH7QfX/ylH/bR/fDZnwZ67xxRROS8a/yrJvdw=
+github.com/ngrok/sqlmw v0.0.0-20261207193949-5f8ca90b7d7e/go.mod h1:E26fwEtRNigBfFfHDWsklmo0T7Ixbg0XXgck+Hq4O9k=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
 github.com/nxadm/tail v1.4.4/go.mod h1:kenIhsEOeOJmVchQTgglprH7qJGnHDVpk1VPCcaMI8A=
 github.com/nxadm/tail v1.4.8/go.mod h1:+ncqLTQzXmGhMZNUePPaPqPvBxHAIsmXswZKocGu+AU=
@@ -639,8 +639,8 @@ github.com/onsi/gomega v1.17.0/go.mod h1:HnhC7FXeEQY45zxNK3PPoIUhzk/80Xly9PcubAl
 github.com/onsi/gomega v1.18.1/go.mod h1:0q+aL8jAiMXy9hbwj2mr5GziHiwhAIQpFmmtT5hitRs=
 github.com/onsi/gomega v1.45.0 h1:xpeWdsohlUzRxFUutPre5uxBMq/Nf/P4WjkD652KCsc=
 github.com/onsi/gomega v1.45.0/go.mod h1:vBqSWf+GIMFRzr/kB1YAXm/6xEIPEBSUaxo2FuZUFRo=
-github.com/open-policy-agent/opa v1.23.0 h1:tLgjdI44+3PXRBSIuEv7ZUDuOp91tfC0jhvAbAvj0b8=
-github.com/open-policy-agent/opa v1.23.0/go.mod h1:rW/8rICONu/Pwr5OK44PVpRvnOoU4majpfSFYB0v1wA=
+github.com/open-policy-agent/opa v1.23.2 h1:hvCPmbcpWyAt7+Np+UR6gskHx4oVF3D2ldf9ibTPR/w=
+github.com/open-policy-agent/opa v1.23.2/go.mod h1:lADRORxyzBBUzp1zdt0osf2YT8JUlwzYJY5UZrOUOsQ=
 github.com/opencontainers/cgroups v0.1.0 h1:6W05KiDvgj1yi/6D13SJCvYx8TAESz67szvHPxhfcrs=
 github.com/opencontainers/cgroups v0.1.0/go.mod h1:hPBRvnBhLZueEN0eJyozMeM3HeFGYlZW9KnO//px6G4=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
@@ -653,8 +653,8 @@ github.com/opencontainers/runtime-tools v0.9.1-0.20261017090856-bd3b0bd00f44 h1:
 github.com/opencontainers/runtime-tools v0.9.1-0.20261017090856-bd3b0bd00f44/go.mod h1:DKDEfzxvRkoQ6n9TGhxQgg2IM1lY4aM0eaQP4e3oElw=
 github.com/opencontainers/selinux v1.15.1 h1:ERxeh5caJvCzNAKdI8WQbJmB1LDTn4BuaAg8wihLBpA=
 github.com/opencontainers/selinux v1.15.1/go.mod h1:LenyElirjUHszfxrjuFqC85HIeXZKumHcKMQtnaDlQQ=
-github.com/openshift/api v0.0.0-20261209220216-4ba1742dd493 h1:zZAiEnOsITdPFdgkodmO0zP+KbrX+Z7Y0BAzbsuEoP4=
-github.com/openshift/api v0.0.0-20261209220216-4ba1742dd493/go.mod h1:2oI3aXQFDjjl7l4xA9ZPSkB+l+lyfWLg7P2sWg9yEvM=
+github.com/openshift/api v0.0.0-20261215204011-22fdc63c3a3e h1:KvO1O/2tkiDuU+vKSQcXCUZa/CzeFZxyCN3obEHuzyw=
+github.com/openshift/api v0.0.0-20261215204011-22fdc63c3a3e/go.mod h1:2oI3aXQFDjjl7l4xA9ZPSkB+l+lyfWLg7P2sWg9yEvM=
 github.com/openshift/assisted-image-service v0.0.0-20261125122807-482fd1b758ac h1:fGxndGVVPlqxNSt2BGYcJcsB/d3Z5vua5yJ6iE73reI=
 github.com/openshift/assisted-image-service v0.0.0-20261125122807-482fd1b758ac/go.mod h1:a4Fm8EZ0GiF6PbAz7Wmy8rFNnZstpUyKnbcajEO5uGo=
 github.com/openshift/client-go v0.0.0-20261109191322-505de3dc15d7 h1:vCHmeOhlE9nXBMSsOmH2/mxrAGBmyJ0IOlywALQGzrw=
@@ -1107,8 +1107,8 @@ k8s.io/apiextensions-apiserver v0.37.2/go.mod h1:BFl1aPC89HsgFgYI+3xpFtckvkAeenD
 k8s.io/apimachinery v0.23.3/go.mod h1:BEuFMMBaIbcOqVIJqNZJXGFTP4W6AycEpb5+m/97hrM=
 k8s.io/apimachinery v0.37.4 h1:3Rljh1RoRMWTDya7/vk7vK/7zlpatNpppTJxqktk6gs=
 k8s.io/apimachinery v0.37.4/go.mod h1:ochKhHwssTiiYVKb6zq5Y2QgPEob2IwB1J/TvEzgfwo=
-k8s.io/client-go v0.37.3 h1:lWCiKUqAZ4KRcRyvT0tc4+Z0oZM9mzEjdjvIuw0F+RE=
-k8s.io/client-go v0.37.3/go.mod h1:4AMX9QbbAtkVjM+Uq+D6wxcEBKLoDFvoAyXuV5IyWtE=
+k8s.io/client-go v0.37.4 h1:7fEnnYp25zR/fRg352GxRaXC5j6UDtSGTVyfJCwax6Q=
+k8s.io/client-go v0.37.4/go.mod h1:auVTglYR+2XxepIHqEFue8WSmUQhqwMfTb2gtFEaf+M=
 k8s.io/code-generator v0.23.3/go.mod h1:S0Q1JVA+kSzTI1oUvbKAxZY/DYbA/ZUb4Uknog12ETk=
 k8s.io/gengo v0.0.0-20210813121822-485abfe95c7c/go.mod h1:FiNAH4ZV3gBg2Kwh89tzAEV2be7d5xI0vBa/VySYy3E=
 k8s.io/gengo v0.0.0-20211129171323-c02415ce4185/go.mod h1:FiNAH4ZV3gBg2Kwh89tzAEV2be7d5xI0vBa/VySYy3E=
