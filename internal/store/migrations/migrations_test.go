@@ -603,6 +603,31 @@ var _ = Describe("Nested virtualization collection migration", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(enabled.Valid).To(BeFalse())
 	})
+
+	It("preserves collected nested virtualization during downgrade", func() {
+		ctx := context.Background()
+		db, err := sql.Open("duckdb", "")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(db.Close)
+
+		Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
+		Expect(migrations.RunCollection(ctx, db, "memory")).To(Succeed())
+		_, err = db.ExecContext(ctx, `
+			INSERT INTO vinfo ("VM ID", "VM", nested_hv) VALUES ('vm-1', 'test-vm', true);
+			INSERT INTO vm_inspection_concerns ("VM ID", inspection_id) VALUES ('vm-1', 1);
+		`)
+		Expect(err).NotTo(HaveOccurred())
+
+		downSQL, err := os.ReadFile(collectionMigrationDownPath("nested_hv"))
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, string(downSQL))
+		Expect(err).NotTo(HaveOccurred())
+
+		var enabled bool
+		err = db.QueryRowContext(ctx, `SELECT nested_hv FROM vinfo WHERE "VM ID" = 'vm-1'`).Scan(&enabled)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(enabled).To(BeTrue())
+	})
 })
 
 var _ = Describe("Network topology upgrade before vport existed", func() {
