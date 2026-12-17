@@ -8,6 +8,8 @@ APPLIANCE_VERSION ?= DEV
 OPA_POLICIES_FOLDER ?= $(CURDIR)/policies
 FORKLIFT_POLICIES_TMP_DIR ?= /tmp/forklift-policies
 
+AGENT_APPLIANCE_RULES ?= $(CURDIR)/agent/appliance-rules.json
+
 BINARY_NAME=agent
 BINARY_PATH=bin/$(BINARY_NAME)
 MAIN_PATH=./agent/main.go
@@ -192,7 +194,8 @@ clean:
 	@echo "✅ Clean complete."
 
 run:
-	$(BINARY_PATH) run --opa-policies-folder $(OPA_POLICIES_FOLDER) --agent-id $(AGENT_ID) --source-id $(SOURCE_ID) --data-folder $(CURDIR)
+	AGENT_APPLIANCE_RULES="$(AGENT_APPLIANCE_RULES)" $(BINARY_PATH) run \
+		--opa-policies-folder $(OPA_POLICIES_FOLDER) --agent-id $(AGENT_ID) --source-id $(SOURCE_ID) --data-folder $(CURDIR)
 
 run.analyzer: build.analyzer
 	@mkdir -p "$(ANALYZER_DATA_FOLDER)"
@@ -209,7 +212,7 @@ build-local:
 
 run-local: build-local
 	@mkdir -p "$(AGENT_LOCAL_DATA_DIR)"
-	$(BINARY_PATH) run --opa-policies-folder "$(OPA_POLICIES_FOLDER)" \
+	AGENT_APPLIANCE_RULES="$(AGENT_APPLIANCE_RULES)" $(BINARY_PATH) run --opa-policies-folder "$(OPA_POLICIES_FOLDER)" \
 		--agent-id "$(AGENT_ID)" --source-id "$(SOURCE_ID)" \
 		--data-folder "$(AGENT_LOCAL_DATA_DIR)" --console-url http://localhost:7443
 
