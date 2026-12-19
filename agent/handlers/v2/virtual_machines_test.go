@@ -3,6 +3,7 @@ package v2_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 
 var _ = Describe("Agent VM details", func() {
 	var router *gin.Engine
+	var st *store.Store
 
 	BeforeEach(func() {
 		ctx := context.Background()
@@ -33,7 +35,7 @@ var _ = Describe("Agent VM details", func() {
 		db, err := pool.NewDatabase("collection", filepath.Join(dir, "collection.duckdb"), time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
 		Expect(err).NotTo(HaveOccurred())
 		pool.Add(db)
-		st, err := db.Store()
+		st, err = db.Store()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(duckdb_parser.New(st.Querier(), nil).Init()).To(Succeed())
 		Expect(db.Migrate(ctx, func(ctx context.Context, db *sql.DB) error {
@@ -55,4 +57,21 @@ var _ = Describe("Agent VM details", func() {
 		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
 		test.ExpectVMDetailDatastoreArrayIdentity(response.Body.Bytes())
 	})
+
+	DescribeTable("reports nested virtualization as a boolean", func(saved any, expected bool) {
+		_, err := st.Querier().ExecContext(context.Background(), `UPDATE vinfo SET nested_hv = ? WHERE "VM ID" = 'vm-1'`, saved)
+		Expect(err).NotTo(HaveOccurred())
+
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v2/virtualmachines/vm-1", nil))
+		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+
+		var detail map[string]any
+		Expect(json.Unmarshal(response.Body.Bytes(), &detail)).To(Succeed())
+		Expect(detail).To(HaveKeyWithValue("nestedHVEnabled", expected))
+	},
+		Entry("enabled", true, true),
+		Entry("disabled", false, false),
+		Entry("defaults to false in a saved collection", nil, false),
+	)
 })

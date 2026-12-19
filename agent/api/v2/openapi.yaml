@@ -2263,7 +2263,7 @@ components:
         - inventory
       properties:
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d7e04406d78a242bcec0d1a00d5f2426ae154df6/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/88802f88918b7a3ad1081580c1d7eadd7098c572/api/v1alpha1/openapi.yaml#/components/schemas/UpdateInventory'
 
     # ── VCenter Credentials ──────────────────────────────────────────────
     VcenterCredentials:
@@ -2855,7 +2855,7 @@ components:
           type: array
           description: Source-reported VASA arrays associated with this datastore, when available
           items:
-            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d7e04406d78a242bcec0d1a00d5f2426ae154df6/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
+            $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/88802f88918b7a3ad1081580c1d7eadd7098c572/api/v1alpha1/openapi.yaml#/components/schemas/StorageArray'
         storageContainerId:
           type: string
           description: Source-reported storage container identifier, when available
@@ -3217,7 +3217,7 @@ components:
         group:
           $ref: '#/components/schemas/Group'
         inventory:
-          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/d7e04406d78a242bcec0d1a00d5f2426ae154df6/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
+          $ref: 'https://raw.githubusercontent.com/kubev2v/migration-planner/88802f88918b7a3ad1081580c1d7eadd7098c572/api/v1alpha1/openapi.yaml#/components/schemas/Inventory'
         vms:
           type: array
           items:
