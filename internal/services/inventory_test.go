@@ -211,8 +211,8 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 		vcenterTwo := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 
 		BeforeEach(func() {
-			Expect(st.Inventory().SaveSubset(ctx, []byte(fmt.Sprintf(`{"vcenter_id":%q}`, vcenterOne)))).To(Succeed())
-			Expect(st.Inventory().SaveSubset(ctx, []byte(fmt.Sprintf(`{"vcenter_id":%q}`, vcenterTwo)))).To(Succeed())
+			Expect(st.Inventory().SaveSubset(ctx, []byte(fmt.Sprintf(`{"vcenter_id":%q}`, vcenterOne)), "")).To(Succeed())
+			Expect(st.Inventory().SaveSubset(ctx, []byte(fmt.Sprintf(`{"vcenter_id":%q}`, vcenterTwo)), "")).To(Succeed())
 
 			_, err := st.Querier().ExecContext(ctx, fmt.Sprintf(`
 				INSERT INTO vinfo ("VM ID", "VM", "VI SDK UUID") VALUES
@@ -282,7 +282,7 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 
 			stored, err := srv.GetAggregatedInventory(ctx)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(stored.VcenterIDs).To(ConsistOf(vcenterTwo.String()))
+			Expect(stored.Vcenters).To(ConsistOf(models.Inventory{VCenterID: vcenterTwo.String()}))
 
 			var rebuilt api.Inventory
 			Expect(json.Unmarshal(stored.Data, &rebuilt)).To(Succeed())

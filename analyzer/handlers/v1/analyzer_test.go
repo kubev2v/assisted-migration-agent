@@ -43,13 +43,13 @@ func TestAnalyzerHandlers(t *testing.T) {
 
 type testServices struct {
 	analyzer.ServiceProvider
-	files    []string
+	files    map[string]string
 	updateOp bool
 	startErr error
 	status   models.CollectorStatus
 }
 
-func (s *testServices) StartRVToolsCollecting(files []string, isUpdateOp bool) (models.CollectorStatus, error) {
+func (s *testServices) StartRVToolsCollecting(files map[string]string, isUpdateOp bool) (models.CollectorStatus, error) {
 	s.files = files
 	s.updateOp = isUpdateOp
 	return models.CollectorStatus{State: models.CollectorStateConnecting}, s.startErr
@@ -232,11 +232,14 @@ var _ = Describe("Analyzer API", func() {
 
 		Expect(response.Code).To(Equal(http.StatusAccepted))
 		Expect(svc.files).To(HaveLen(1))
-		Expect(filepath.Dir(svc.files[0])).To(Equal(dataDir))
+		for path, filename := range svc.files {
+			Expect(filepath.Dir(path)).To(Equal(dataDir))
+			Expect(filename).To(Equal("sample.xlsx"))
 
-		content, err := os.ReadFile(svc.files[0])
-		Expect(err).NotTo(HaveOccurred())
-		Expect(string(content)).To(Equal("PK\x03\x04fixture data"))
+			content, err := os.ReadFile(path)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(content)).To(Equal("PK\x03\x04fixture data"))
+		}
 	})
 
 	DescribeTable("does not expose agent-only routes",

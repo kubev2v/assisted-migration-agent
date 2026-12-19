@@ -662,7 +662,9 @@ type SizingResourceLimits struct {
 
 // SubResource defines model for SubResource.
 type SubResource struct {
-	Id string `json:"id"`
+	// Filename RVTools workbook filename for this vCenter inventory. Omitted when no filename was recorded.
+	Filename *string `json:"filename,omitempty"`
+	Id       string  `json:"id"`
 }
 
 // UpdateGroupRequest defines model for UpdateGroupRequest.
