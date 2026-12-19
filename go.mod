@@ -19,7 +19,7 @@ require (
 	github.com/jzelinskie/cobrautil/v2 v2.0.0-20260922163232-4fb24ed00480
 	github.com/klauspost/compress v1.21.0
 	github.com/kubev2v/forklift v0.0.0-20261209080758-f277a611b8df
-	github.com/kubev2v/migration-planner v0.33.1-0.20261213173035-d7e04406d78a
+	github.com/kubev2v/migration-planner v0.35.0
 	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346
 	github.com/kubev2v/vm-migration-detective v0.0.0-20261201110305-d4f20e705c3d
 	github.com/oapi-codegen/gin-middleware v1.2.1
