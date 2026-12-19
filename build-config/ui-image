@@ -1,5 +1,5 @@
 # UI image commit used by the Appliance container build.
-AGENT_UI_IMAGE_TAG=5e5276fedef1ddff5137346d43f6a666fc122db9
+AGENT_UI_IMAGE_TAG=7e5e176d126209b48215fab3f61ee7c322ac1e98
 
 # UI image commit used by the Rvtool Offline Analyzer container build.
 OFFLINE_ANALYZER_UI_IMAGE_TAG=5e5276fedef1ddff5137346d43f6a666fc122db9
