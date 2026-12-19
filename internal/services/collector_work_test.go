@@ -233,7 +233,8 @@ func setupCollectorWork(ctx context.Context, pool *store.Pool, dataDir string) (
 			PowerState VARCHAR, ConnectionState VARCHAR, FaultToleranceEnabled INTEGER,
 			CpuCount INTEGER, MemoryMB INTEGER, GuestName VARCHAR, GuestNameFromVmwareTools VARCHAR,
 			HostName VARCHAR, IpAddress VARCHAR, StorageUsed BIGINT, IsTemplate INTEGER,
-			ChangeTrackingEnabled INTEGER, DiskEnableUuid INTEGER, Disks VARCHAR, NICs VARCHAR,
+			ChangeTrackingEnabled INTEGER, DiskEnableUuid INTEGER, NestedHVEnabled INTEGER DEFAULT 0,
+			Disks VARCHAR, NICs VARCHAR,
 			CpuHotAddEnabled INTEGER, CpuHotRemoveEnabled INTEGER, CoresPerSocket INTEGER,
 			MemoryHotAddEnabled INTEGER, BalloonedMemory INTEGER, GuestApps VARCHAR, GuestNetworks VARCHAR,
 			GuestDisks VARCHAR

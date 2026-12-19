@@ -3,23 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
-)
-
-const (
-	hostStorageOwnerSource = `LOWER(TRIM("VI SDK UUID"))`
-	hostMultipathTable     = "vhostmultipath"
-	hostPathTable          = "vhostpath"
-	hostNVMeTable          = "vhostnvme"
 )
 
 type InventoryStore struct {
@@ -135,21 +127,40 @@ func (s *InventoryStore) Delete(ctx context.Context, filter sq.Sqlizer) error {
 	return nil
 }
 
-// DeleteHostStorage removes multipath and NVMe observations for a vCenter.
-func (s *InventoryStore) DeleteHostStorage(ctx context.Context, vcenterID string) error {
-	source := strings.ToLower(strings.TrimSpace(vcenterID))
-	for _, table := range []string{hostPathTable, hostMultipathTable, hostNVMeTable} {
-		scope := sq.Eq{hostStorageOwnerSource: source}
-		query, args, err := sq.Delete(table).Where(scope).ToSql()
+func (s *InventoryStore) DeleteVCenterInfra(ctx context.Context, vcenterID string) error {
+	owner := sq.Eq{`"VI SDK UUID"`: vcenterID}
+	hostIDs := sq.Select(`"Object ID"`).From("vhost").Where(owner)
+
+	tables := []struct {
+		name   string
+		filter sq.Sqlizer
+	}{
+		{name: "vnic", filter: sq.Expr(`"Host ID" IN (?)`, hostIDs)},
+		{name: "vhba", filter: sq.Expr(`"Host ID" IN (?)`, hostIDs)},
+		{name: "vhostscsi", filter: sq.Expr(`"Host ID" IN (?)`, hostIDs)},
+		{name: "vport", filter: owner},
+		{name: "dvport", filter: owner},
+		{name: "vhostmultipath", filter: owner},
+		{name: "vhostpath", filter: owner},
+		{name: "vhostnvme", filter: owner},
+		{name: "vhost", filter: owner},
+		{name: "dvswitch", filter: owner},
+		{name: "vdatastore", filter: owner},
+		{name: "vcluster", filter: owner},
+		{name: "about", filter: sq.Eq{`"InstanceUuid"`: vcenterID}},
+	}
+
+	for _, table := range tables {
+		query, args, err := sq.Delete(table.name).Where(table.filter).ToSql()
 		if err != nil {
-			return err
+			return fmt.Errorf("building delete query for %s: %w", table.name, err)
 		}
 
-		_, err = s.db.ExecContext(ctx, query, args...)
-		if err != nil {
-			return fmt.Errorf("deleting inventory rows from %s: %w", table, err)
+		if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("deleting from %s: %w", table.name, err)
 		}
 	}
+
 	return nil
 }
 
