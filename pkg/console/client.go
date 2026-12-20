@@ -259,6 +259,7 @@ func toSaaSStatus(state models.CollectorStateType) string {
 	case models.CollectorStateConnecting,
 		models.CollectorStateCollecting,
 		models.CollectorStateParsing,
+		models.CollectorStateApplianceDetection,
 		models.CollectorStateMetricsCollecting:
 		return "gathering-initial-inventory"
 	case models.CollectorStateCollected:
