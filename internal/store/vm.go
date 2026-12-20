@@ -208,16 +208,18 @@ func (s *VMStore) ListForApplianceDetection(ctx context.Context, filter sq.Sqliz
 			diskSizes IntArray
 		)
 
-		if err := rows.Scan(
+		err := rows.Scan(
 			&vm.ID,
 			&vm.Name,
 			&vm.Annotation,
 			&vm.ProductName,
 			&vm.GuestID,
+			&vm.OSTools,
 			&vm.NestedHVEnabled,
 			&vm.NICCount,
 			&diskSizes,
-		); err != nil {
+		)
+		if err != nil {
 			return nil, err
 		}
 
