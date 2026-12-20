@@ -38,6 +38,7 @@ type ApplianceVirtualMachine struct {
 	ProductName     string `expression_field:"vapp_product"`
 	Annotation      string `expression_field:"annotation"`
 	GuestID         string `expression_field:"guest_id"`
+	OSTools         string `expression_field:"os_tools"`
 	NestedHVEnabled bool   `expression_field:"nested_hv"`
 	NICCount        int32  `expression_field:"nic_count"`
 	Disks           []ApplianceDisk

@@ -4603,15 +4603,16 @@ components:
           type: string
           description: >
             Condition name, unique within the rule. The name decides how much a
-            match contributes: vapp_product and annotation weigh high, guest_id
-            and mount_preffix medium, nic_count, disk_geometry and nested_hv
-            low, and name weighs so little that matching it alone is not a
-            detection. Any other name is rejected.
+            match contributes: vapp_product and annotation weigh high,
+            guest_id, os_tools, and mount_preffix weigh medium, and nic_count,
+            disk_geometry, and nested_hv weigh low. Matching name alone gives
+            no detection. Any other name is rejected.
         expression:
           type: string
           description: >
             Filter DSL expression over the VM attributes appliance rules can
-            match on, e.g. Name ~ /^ORA-/ or NICCount > 3.
+            match on, e.g. Name ~ /^ORA-/ or NICCount > 3. Use
+            os_tools ~ /(?i)photon/ to match the guest OS reported by VMware Tools.
           x-oapi-codegen-extra-tags:
             binding: "required_without=Function,excluded_with=Function"
         function:
