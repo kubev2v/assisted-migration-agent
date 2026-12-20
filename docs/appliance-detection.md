@@ -46,7 +46,7 @@ The condition name sets the strength of a match. The expression sets which VM va
 | Condition names | Confidence they can provide |
 | --- | --- |
 | `vapp_product`, `annotation` | High |
-| `guest_id`, `mount_preffix` | Medium |
+| `guest_id`, `os_tools`, `mount_preffix` | Medium |
 | `nic_count`, `disk_geometry`, `nested_hv` | Low |
 | `name` | Counts toward `minMatched`. A VM name match alone gives no detection. |
 
@@ -63,6 +63,7 @@ Conditions run against the [`ApplianceVirtualMachine` model](../internal/models/
 | `annotation` | Text | The VM’s annotation. | **Exact** `annotation = 'vm-series'`<br>**Contains** `annotation ~ /vm-series/`<br>**Regex** `annotation ~ /(?i)vm-series/` |
 | `name` | Text | The VM’s display name. | **Exact** `name = 'pa-vm'`<br>**Contains** `name ~ /pa-vm/`<br>**Regex** `name ~ /(?i)\bpa-vm\b/` |
 | `guest_id` | Text | The guest OS value from the VM configuration. | `guest_id in ['otherLinux64Guest']` |
+| `os_tools` | Text | The guest OS reported by VMware Tools. | `os_tools ~ /(?i)photon/` |
 | `nic_count` | Integer | The number of virtual network adapters. | `nic_count = 2` |
 | `nested_hv` | Boolean | The inventory query currently leaves this field at `false`. | `nested_hv = true` |
 

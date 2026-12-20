@@ -511,6 +511,7 @@ var vmApplianceDetectionQuery = sq.Select(
 	`COALESCE(v."Annotation", '') AS annotation`,
 	`COALESCE(p.product_name, '') AS product_name`,
 	`COALESCE(v."OS according to the configuration file", '') AS guest_id`,
+	`COALESCE(v."OS according to the VMware Tools", '') AS os_tools`,
 	`COALESCE(v.nested_hv, false) AS nested_hv`,
 	`COALESCE(v."NICs", 0) AS nic_count`,
 	`COALESCE((SELECT list("Capacity MiB" ORDER BY "Disk Key") FROM vdisk vd WHERE vd."VM ID" = v."VM ID"), []) AS disk_sizes`,

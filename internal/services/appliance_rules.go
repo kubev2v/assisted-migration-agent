@@ -29,6 +29,7 @@ var ruleConditionTiers = map[string]int{
 	"vapp_product":  1,
 	"annotation":    2,
 	"guest_id":      3,
+	"os_tools":      3,
 	"mount_preffix": 4,
 	"nic_count":     5,
 	"disk_geometry": 5,

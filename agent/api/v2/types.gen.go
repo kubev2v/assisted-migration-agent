@@ -372,13 +372,13 @@ type ApplianceRuleOsvVerdict string
 
 // ApplianceRuleCondition One condition. Either a filter expression over VM attributes or a call to a registered predicate function carrying its own payload. Exactly one of expression or function must be set. Condition names must be unique within a rule, and minMatched may not exceed the number of conditions.
 type ApplianceRuleCondition struct {
-	// Expression Filter DSL expression over the VM attributes appliance rules can match on, e.g. Name ~ /^ORA-/ or NICCount > 3.
+	// Expression Filter DSL expression over the VM attributes appliance rules can match on, e.g. Name ~ /^ORA-/ or NICCount > 3. Use os_tools ~ /(?i)photon/ to match the guest OS reported by VMware Tools.
 	Expression *string `binding:"required_without=Function,excluded_with=Function" json:"expression,omitempty"`
 
 	// Function A registered predicate selected by name. Exactly one payload field, the one matching name, must be set; the payload is validated server-side against the predicate the name resolves to.
 	Function *ApplianceRuleFunction `json:"function,omitempty"`
 
-	// Name Condition name, unique within the rule. The name decides how much a match contributes: vapp_product and annotation weigh high, guest_id and mount_preffix medium, nic_count, disk_geometry and nested_hv low, and name weighs so little that matching it alone is not a detection. Any other name is rejected.
+	// Name Condition name, unique within the rule. The name decides how much a match contributes: vapp_product and annotation weigh high, guest_id, os_tools, and mount_preffix weigh medium, and nic_count, disk_geometry, and nested_hv weigh low. Matching name alone gives no detection. Any other name is rejected.
 	Name string `json:"name"`
 }
 

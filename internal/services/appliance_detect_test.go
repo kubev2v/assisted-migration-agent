@@ -499,6 +499,77 @@ var _ = Describe("ApplianceServiceDetect", Ordered, func() {
 			})
 		})
 
+		Context("When a rule checks the guest operating system", func() {
+			const (
+				genericOS        = "Other Linux (64-bit)"
+				photonExpression = `os_tools ~ /(?i)photon/`
+			)
+
+			photonOS := "VMware Photon OS (64-bit)"
+
+			DescribeTable("evaluates the selected operating system field",
+				func(
+					configOS string,
+					toolsOS *string,
+					condition models.ConditionInput,
+					wantValue string,
+					wantStatus models.StatusType,
+					wantConfidence models.ConfidenceLevel,
+				) {
+					_, err := sqlDB.ExecContext(ctx, `
+						UPDATE vinfo
+						SET "OS according to the configuration file" = ?,
+						    "OS according to the VMware Tools" = ?
+						WHERE "VM ID" = ?
+					`, configOS, toolsOS, vmID)
+					Expect(err).NotTo(HaveOccurred())
+
+					created := createRule(models.Rule{
+						Active:     true,
+						Name:       ruleName,
+						Vendor:     "Test",
+						Category:   "Test",
+						OsvVerdict: models.OsvUnknown,
+						Confidence: models.ConfidenceHighLevel,
+						MinMatches: 1,
+						Conditions: []any{condition},
+					})
+
+					results, err := srv.Detect(ctx, "", "")
+					Expect(err).NotTo(HaveOccurred())
+					Expect(results).To(HaveLen(1))
+					Expect(results[0].VirtualMachineID).To(Equal(vmID))
+					Expect(results[0].RuleID).To(Equal(created.ID))
+					Expect(results[0].Status).To(Equal(wantStatus))
+					Expect(results[0].Confidence).To(Equal(wantConfidence))
+					Expect(results[0].Conditions).To(ConsistOf(models.ConditionResult{
+						Name:        condition.Name,
+						Description: condition.Expression,
+						Tier:        3,
+						Status:      wantStatus,
+						VMValue:     models.VMEvaluatedAttributes{condition.Name: wantValue},
+					}))
+				},
+				Entry("matches Photon reported by VMware Tools",
+					genericOS, &photonOS,
+					models.ConditionInput{Name: "os_tools", Expression: photonExpression},
+					photonOS, models.MatchedStatus, models.ConfidenceMediumLevel,
+				),
+
+				Entry("matches the configured operating system through guest_id",
+					genericOS, &photonOS,
+					models.ConditionInput{Name: "guest_id", Expression: `guest_id = 'Other Linux (64-bit)'`},
+					genericOS, models.MatchedStatus, models.ConfidenceMediumLevel,
+				),
+
+				Entry("does not match the configured Photon value when the Tools value is missing",
+					photonOS, (*string)(nil),
+					models.ConditionInput{Name: "os_tools", Expression: photonExpression},
+					"", models.NoMatchStatus, models.NoConfidence,
+				),
+			)
+		})
+
 		Context("When the rule has a function condition", func() {
 			// Given a rule whose disk geometry equals the VM disks in exact mode
 			// When detection runs
