@@ -1660,6 +1660,9 @@ type VirtualMachine struct {
 	// Memory Memory size in MB
 	Memory int64 `json:"memory"`
 
+	// Metadata Tags and custom attributes collected from vCenter or RVTools, grouped by tag category name, custom attribute name, or RVTools column header. Empty object when absent. vCenter tags with unresolved category names are omitted.
+	Metadata *map[string][]string `json:"metadata,omitempty"`
+
 	// Migratable True if the VirtualMachine is migratable for MTV
 	Migratable *bool `json:"migratable,omitempty"`
 

@@ -454,6 +454,10 @@ var vmOutputQuery = sq.Select(
 		GROUP BY u.vm_id
 	) g ON v."VM ID" = g.vm_id`)
 
+var vmPageMetadataQuery = sq.Select("vm_id", "key", "value").
+	From("vm_metadata").
+	OrderBy("value")
+
 // vmFilterSubquery is the base flat JOIN query for filtering.
 // Filters should be applied via Where clauses, then use the result to get DISTINCT VM IDs.
 var vmFilterSubquery = sq.Select(`DISTINCT v."VM ID"`).
