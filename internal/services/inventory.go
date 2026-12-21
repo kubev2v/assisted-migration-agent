@@ -38,16 +38,16 @@ func (c *InventoryService) GetAggregatedInventory(ctx context.Context) (models.V
 		return models.VCenterInventory{}, err
 	}
 
-	ids, err := c.store.Inspection().GetVCenterIDs(ctx)
+	inventories, err := c.store.Inventory().ListSubsets(ctx)
 	if err != nil {
 		return models.VCenterInventory{}, err
 	}
 
 	m := models.VCenterInventory{
-		Data:       inv.Data,
-		CreatedAt:  inv.CreatedAt,
-		UpdatedAt:  inv.UpdatedAt,
-		VcenterIDs: ids,
+		Data:      inv.Data,
+		CreatedAt: inv.CreatedAt,
+		UpdatedAt: inv.UpdatedAt,
+		Vcenters:  inventories,
 	}
 
 	return m, nil

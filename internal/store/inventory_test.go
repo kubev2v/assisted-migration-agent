@@ -61,8 +61,8 @@ var _ = Describe("InventoryStore", func() {
 
 	Context("Delete", func() {
 		BeforeEach(func() {
-			Expect(s.Inventory().SaveSubset(ctx, []byte(`{"vcenter_id":"vc-one"}`))).To(Succeed())
-			Expect(s.Inventory().SaveSubset(ctx, []byte(`{"vcenter_id":"vc-two"}`))).To(Succeed())
+			Expect(s.Inventory().SaveSubset(ctx, []byte(`{"vcenter_id":"vc-one"}`), "")).To(Succeed())
+			Expect(s.Inventory().SaveSubset(ctx, []byte(`{"vcenter_id":"vc-two"}`), "")).To(Succeed())
 		})
 
 		It("deletes only the matching inventory", func() {
@@ -157,7 +157,7 @@ var _ = Describe("InventoryStore", func() {
 		// Given inventory data with a vCenter ID
 		// When we save a subset inventory
 		// Then its database ID should be the vCenter ID
-		It("should store the vCenter ID as the subset inventory ID", func() {
+		It("stores the subset filename and vCenter ID", func() {
 			// Arrange
 			data := []byte(`{
 				"vcenter_id": "vc-subset",
@@ -170,14 +170,15 @@ var _ = Describe("InventoryStore", func() {
 			}`)
 
 			// Act
-			err := s.Inventory().SaveSubset(ctx, data)
+			err := s.Inventory().SaveSubset(ctx, data, "inventory.xlsx")
 			Expect(err).NotTo(HaveOccurred())
 
 			// Assert
-			var id string
-			err = s.Querier().QueryRowContext(ctx, `SELECT id FROM inventory WHERE is_subset = true`).Scan(&id)
+			var id, filename string
+			err = s.Querier().QueryRowContext(ctx, `SELECT id, filename FROM inventory WHERE is_subset = true`).Scan(&id, &filename)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(id).To(Equal("vc-subset"))
+			Expect(filename).To(Equal("inventory.xlsx"))
 		})
 	})
 

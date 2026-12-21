@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -30,11 +32,11 @@ type rvtoolsWorkFactory struct {
 	pool         *store.Pool
 	dataDir      string
 	validator    *opa.Validator
-	rvToolsFiles []string
+	rvToolsFiles map[string]string
 	updateOp     bool
 }
 
-func newRvtoolWorkFactory(pool *store.Pool, rvToolsFiles []string, isUpdateOp bool, dataDir string, validator *opa.Validator) (*rvtoolsWorkFactory, error) {
+func newRvtoolWorkFactory(pool *store.Pool, rvToolsFiles map[string]string, isUpdateOp bool, dataDir string, validator *opa.Validator) (*rvtoolsWorkFactory, error) {
 	return &rvtoolsWorkFactory{
 		pool:         pool,
 		dataDir:      dataDir,
@@ -206,7 +208,8 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 
 	// 2. Ingest: parse each RVTools Excel file in the temporary DB, then append
 	// its tables to the collection DB before cleaning up for the next file.
-	for _, file := range f.rvToolsFiles {
+	// Saved upload paths sort by timestamp, preserving which filename wins for a repeated vCenter.
+	for _, file := range slices.Sorted(maps.Keys(f.rvToolsFiles)) {
 		units = append(units, work.WorkUnit[models.CollectorStatus, models.CollectorResult]{
 			Status: func() models.CollectorStatus {
 				return models.CollectorStatus{State: models.CollectorStateCollecting}
@@ -295,7 +298,7 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 					return r, r.Err
 				}
 
-				if err := tempStore.Inventory().SaveSubset(ctx, invBytes); err != nil {
+				if err := tempStore.Inventory().SaveSubset(ctx, invBytes, f.rvToolsFiles[file]); err != nil {
 					r.Err = fmt.Errorf("saving inventory subset for %s: %w", file, err)
 					return r, r.Err
 				}
@@ -434,7 +437,7 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 	})
 
 	finalize := func(ctx context.Context, result models.CollectorResult) error {
-		for _, file := range f.rvToolsFiles {
+		for file := range f.rvToolsFiles {
 			if _, err := os.Stat(file); err != nil {
 				continue // it could ErrNotExist or any other err so continue
 			}

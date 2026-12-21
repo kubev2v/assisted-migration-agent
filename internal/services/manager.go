@@ -257,7 +257,7 @@ func (m *ServiceManager) ScheduleRulesDetection(ctx context.Context, rules ...in
 	return nil
 }
 
-func (m *ServiceManager) StartRVToolsCollecting(rvtoolFiles []string, isUpdateOp bool) (models.CollectorStatus, error) {
+func (m *ServiceManager) StartRVToolsCollecting(rvtoolFiles map[string]string, isUpdateOp bool) (models.CollectorStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
