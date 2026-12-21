@@ -101,23 +101,23 @@ func (h *Handler) startRvtoolsCollector(c *gin.Context, isUpdateOp bool) {
 		return
 	}
 
-	var savedPaths []string
+	savedFiles := make(map[string]string, len(files))
 	for _, fh := range files {
 		destPath := filepath.Join(h.cfg.Agent.DataFolder, fmt.Sprintf("rvtools_%d_%s", time.Now().UnixNano(), filepath.Base(fh.Filename)))
 		if err := c.SaveUploadedFile(fh, destPath); err != nil {
-			for _, p := range savedPaths {
+			for p := range savedFiles {
 				_ = os.Remove(p)
 			}
 			zap.S().Errorw("failed to save RVTools upload", "file", destPath, "error", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save file"})
 			return
 		}
-		savedPaths = append(savedPaths, destPath)
+		savedFiles[destPath] = fh.Filename
 	}
 
-	status, err := h.svc.StartRVToolsCollecting(savedPaths, isUpdateOp)
+	status, err := h.svc.StartRVToolsCollecting(savedFiles, isUpdateOp)
 	if err != nil {
-		for _, path := range savedPaths {
+		for path := range savedFiles {
 			_ = os.Remove(path)
 		}
 		zap.S().Errorw("failed to start RVTools collection", "error", err)
