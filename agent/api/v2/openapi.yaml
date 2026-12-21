@@ -2368,7 +2368,16 @@ components:
         - diskSize
         - memory
         - issueCount
+        - metadata
       properties:
+        metadata:
+          type: object
+          readOnly: true
+          description: Tags and custom attributes collected from vCenter or RVTools, grouped by tag category name, custom attribute name, or RVTools column header. Empty object when absent. vCenter tags with unresolved category names are omitted.
+          additionalProperties:
+            type: array
+            items:
+              type: string
         name:
           type: string
           description: VirtualMachine name

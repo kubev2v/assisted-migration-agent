@@ -1277,22 +1277,69 @@ var _ = Describe("VMStore", func() {
 				Expect(groups).To(ContainElement(group.ID))
 			})
 
-			It("paginates matching VMs without counting metadata rows", func() {
+			It("returns all metadata for each VM on a filtered page", func() {
 				insertVM("vm-metadata-2", "metadata-vm-2", "poweredOn", "cluster-a", 4096)
-				_, err := db.Exec(`INSERT INTO vm_metadata VALUES ('vm-metadata', 'Owner', 'Alice'), ('vm-metadata', 'Owner', 'Bob'), ('vm-metadata-2', 'Owner', 'Alice')`)
+				_, err := db.Exec(`
+					INSERT INTO vm_metadata VALUES
+						('vm-metadata', 'Owner', 'Bob'),
+						('vm-metadata', 'Owner', 'Alice'),
+						('vm-metadata', 'Environment', 'Production'),
+						('vm-metadata-2', 'Owner', 'Alice')
+				`)
 				Expect(err).NotTo(HaveOccurred())
-				filter := store.ByFilter("metadata.key = 'Owner'")
+
+				filter := store.ByFilter("metadata.key = 'Owner' and metadata.value = 'Alice'")
 				first, err := s.VM().List(ctx, filter, store.WithDefaultSort(), store.WithLimit(1))
 				Expect(err).NotTo(HaveOccurred())
 				Expect(first).To(HaveLen(1))
+				Expect(first[0].ID).To(Equal("vm-metadata"))
+				Expect(first[0].Metadata).To(Equal(map[string][]string{
+					"Environment": {"Production"},
+					"Owner":       {"Alice", "Bob"},
+				}))
+
 				second, err := s.VM().List(ctx, filter, store.WithDefaultSort(), store.WithLimit(1), store.WithOffset(1))
 				Expect(err).NotTo(HaveOccurred())
 				Expect(second).To(HaveLen(1))
-				Expect(first[0].ID).NotTo(Equal(second[0].ID))
+				Expect(second[0].ID).To(Equal("vm-metadata-2"))
+				Expect(second[0].Metadata).To(Equal(map[string][]string{"Owner": {"Alice"}}))
+
 				count, err := s.VM().Count(ctx, filter)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(count).To(Equal(2))
 			})
+
+			DescribeTable("serializes VM summary metadata in both APIs", func(id, expected string) {
+				_, err := db.Exec(`
+					INSERT INTO vm_metadata VALUES
+						('vm-metadata', 'Environment', 'Production'),
+						('vm-metadata', 'Environment', 'QA'),
+						('vm-metadata', 'Owner', 'Finance')
+				`)
+				Expect(err).NotTo(HaveOccurred())
+
+				vms, err := s.VM().List(ctx, nil, store.WithVMIDs([]string{id}))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(vms).To(HaveLen(1))
+
+				responses := []any{
+					v2.NewVirtualMachineFromSummary(vms[0]),
+					analyzerapi.NewVirtualMachineFromSummary(vms[0]),
+				}
+
+				for _, response := range responses {
+					raw, err := json.Marshal(response)
+					Expect(err).NotTo(HaveOccurred())
+
+					var fields map[string]json.RawMessage
+					Expect(json.Unmarshal(raw, &fields)).To(Succeed())
+					Expect(fields).To(HaveKey("metadata"))
+					Expect(fields["metadata"]).To(MatchJSON(expected))
+				}
+			},
+				Entry("tagged VM", "vm-metadata", `{"Environment":["Production","QA"],"Owner":["Finance"]}`),
+				Entry("untagged VM", "vm-003", `{}`),
+			)
 
 			It("returns metadata separately from labels", func() {
 				_, err := db.Exec(`UPDATE vinfo SET labels = '["editable"]' WHERE "VM ID" = 'vm-metadata'; INSERT INTO vm_metadata VALUES ('vm-metadata', 'Environment', 'Production'), ('vm-metadata', 'Environment', 'Finance')`)

@@ -26,6 +26,7 @@ type VirtualMachineSummary struct {
 	MigrationExcluded        bool
 	Labels                   []string
 	Tags                     []string
+	Metadata                 map[string][]string
 	GuestName                string
 	GuestNameFromVmwareTools string
 }

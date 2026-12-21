@@ -127,7 +127,47 @@ func (s *VMStore) List(ctx context.Context, filter sq.Sqlizer, opts ...ListOptio
 		vms = append(vms, vm)
 	}
 
-	return vms, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, err
+	}
+	if len(vms) == 0 {
+		return vms, nil
+	}
+
+	vmIDs := make([]string, 0, len(vms))
+	metadataByVMID := make(map[string]map[string][]string, len(vms))
+
+	for i := range vms {
+		vm := &vms[i]
+		vmIDs = append(vmIDs, vm.ID)
+		vm.Metadata = make(map[string][]string)
+		metadataByVMID[vm.ID] = vm.Metadata
+	}
+
+	query, args, err = vmPageMetadataQuery.Where("vm_id IN (SELECT unnest(?))", vmIDs).ToSql()
+	if err != nil {
+		return nil, err
+	}
+
+	metadataRows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = metadataRows.Close() }()
+
+	for metadataRows.Next() {
+		var vmID, key, value string
+		err = metadataRows.Scan(&vmID, &key, &value)
+		if err != nil {
+			return nil, err
+		}
+
+		metadata := metadataByVMID[vmID]
+		metadata[key] = append(metadata[key], value)
+	}
+
+	return vms, metadataRows.Err()
 }
 
 // ListForApplianceDetection returns the VM attributes appliance rules are

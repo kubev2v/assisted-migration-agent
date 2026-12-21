@@ -89,6 +89,11 @@ func (a *AgentStatus) FromModel(m models.AgentStatus) {
 
 // NewVirtualMachineFromSummary converts a models.VirtualMachineSummary to a v2 VirtualMachine.
 func NewVirtualMachineFromSummary(vm models.VirtualMachineSummary) VirtualMachine {
+	metadata := vm.Metadata
+	if metadata == nil {
+		metadata = make(map[string][]string)
+	}
+
 	result := VirtualMachine{
 		Id:                vm.ID,
 		Name:              vm.Name,
@@ -99,6 +104,7 @@ func NewVirtualMachineFromSummary(vm models.VirtualMachineSummary) VirtualMachin
 		DiskSize:          vm.DiskSize,
 		Memory:            int64(vm.Memory),
 		IssueCount:        vm.IssueCount,
+		Metadata:          &metadata,
 		Migratable:        &vm.IsMigratable,
 		Template:          &vm.IsTemplate,
 		MigrationExcluded: &vm.MigrationExcluded,
