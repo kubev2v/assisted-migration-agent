@@ -5,7 +5,6 @@ import (
 	"time"
 
 	defaults "github.com/creasty/defaults"
-	helpers "github.com/ecordell/optgen/helpers"
 )
 
 type ConfigurationOption func(c *Configuration)
@@ -13,8 +12,8 @@ type ConfigurationOption func(c *Configuration)
 // NewConfigurationWithOptions creates a new Configuration with the passed in options set
 func NewConfigurationWithOptions(opts ...ConfigurationOption) *Configuration {
 	c := &Configuration{}
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
@@ -23,8 +22,8 @@ func NewConfigurationWithOptions(opts ...ConfigurationOption) *Configuration {
 func NewConfigurationWithOptionsAndDefaults(opts ...ConfigurationOption) *Configuration {
 	c := &Configuration{}
 	defaults.MustSet(c)
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
@@ -44,27 +43,80 @@ func (c *Configuration) ToOption() ConfigurationOption {
 // DebugMap returns a map form of Configuration for debugging
 func (c *Configuration) DebugMap() map[string]any {
 	debugMap := map[string]any{}
-	debugMap["Server"] = helpers.DebugValue(c.Server, false)
-	debugMap["Agent"] = helpers.DebugValue(c.Agent, false)
-	debugMap["Auth"] = helpers.DebugValue(c.Auth, false)
-	debugMap["Console"] = helpers.DebugValue(c.Console, false)
-	debugMap["LogFormat"] = helpers.DebugValue(c.LogFormat, false)
-	debugMap["LogLevel"] = helpers.DebugValue(c.LogLevel, false)
+	if dm, ok := any(&c.Server).(interface {
+		DebugMap() map[string]any
+	}); ok {
+		debugMap["Server"] = dm.DebugMap()
+	} else {
+		debugMap["Server"] = c.Server
+	}
+	if dm, ok := any(&c.Agent).(interface {
+		DebugMap() map[string]any
+	}); ok {
+		debugMap["Agent"] = dm.DebugMap()
+	} else {
+		debugMap["Agent"] = c.Agent
+	}
+	if dm, ok := any(&c.Auth).(interface {
+		DebugMap() map[string]any
+	}); ok {
+		debugMap["Auth"] = dm.DebugMap()
+	} else {
+		debugMap["Auth"] = c.Auth
+	}
+	if dm, ok := any(&c.Console).(interface {
+		DebugMap() map[string]any
+	}); ok {
+		debugMap["Console"] = dm.DebugMap()
+	} else {
+		debugMap["Console"] = c.Console
+	}
+	if c.LogFormat == "" {
+		debugMap["LogFormat"] = "(empty)"
+	} else {
+		debugMap["LogFormat"] = c.LogFormat
+	}
+	if c.LogLevel == "" {
+		debugMap["LogLevel"] = "(empty)"
+	} else {
+		debugMap["LogLevel"] = c.LogLevel
+	}
 	return debugMap
+}
+
+// FlatDebugMap returns a flattened map form of Configuration for debugging
+// Nested maps are flattened using dot notation (e.g., "parent.child.field")
+func (c *Configuration) FlatDebugMap() map[string]any {
+	var flatten func(m map[string]any) map[string]any
+	flatten = func(m map[string]any) map[string]any {
+		result := make(map[string]any, len(m))
+		for key, value := range m {
+			childMap, ok := value.(map[string]any)
+			if ok {
+				for childKey, childValue := range flatten(childMap) {
+					result[key+"."+childKey] = childValue
+				}
+				continue
+			}
+			result[key] = value
+		}
+		return result
+	}
+	return flatten(c.DebugMap())
 }
 
 // ConfigurationWithOptions configures an existing Configuration with the passed in options set
 func ConfigurationWithOptions(c *Configuration, opts ...ConfigurationOption) *Configuration {
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
 
 // WithOptions configures the receiver Configuration with the passed in options set
 func (c *Configuration) WithOptions(opts ...ConfigurationOption) *Configuration {
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
@@ -116,8 +168,8 @@ type ServerOption func(s *Server)
 // NewServerWithOptions creates a new Server with the passed in options set
 func NewServerWithOptions(opts ...ServerOption) *Server {
 	s := &Server{}
-	for _, o := range opts {
-		o(s)
+	for _, opt := range opts {
+		opt(s)
 	}
 	return s
 }
@@ -126,8 +178,8 @@ func NewServerWithOptions(opts ...ServerOption) *Server {
 func NewServerWithOptionsAndDefaults(opts ...ServerOption) *Server {
 	s := &Server{}
 	defaults.MustSet(s)
-	for _, o := range opts {
-		o(s)
+	for _, opt := range opts {
+		opt(s)
 	}
 	return s
 }
@@ -144,24 +196,53 @@ func (s *Server) ToOption() ServerOption {
 // DebugMap returns a map form of Server for debugging
 func (s *Server) DebugMap() map[string]any {
 	debugMap := map[string]any{}
-	debugMap["ServerMode"] = helpers.DebugValue(s.ServerMode, false)
-	debugMap["HTTPPort"] = helpers.DebugValue(s.HTTPPort, false)
-	debugMap["StaticsFolder"] = helpers.DebugValue(s.StaticsFolder, false)
+	if s.ServerMode == "" {
+		debugMap["ServerMode"] = "(empty)"
+	} else {
+		debugMap["ServerMode"] = s.ServerMode
+	}
+	debugMap["HTTPPort"] = s.HTTPPort
+	if s.StaticsFolder == "" {
+		debugMap["StaticsFolder"] = "(empty)"
+	} else {
+		debugMap["StaticsFolder"] = s.StaticsFolder
+	}
 	return debugMap
+}
+
+// FlatDebugMap returns a flattened map form of Server for debugging
+// Nested maps are flattened using dot notation (e.g., "parent.child.field")
+func (s *Server) FlatDebugMap() map[string]any {
+	var flatten func(m map[string]any) map[string]any
+	flatten = func(m map[string]any) map[string]any {
+		result := make(map[string]any, len(m))
+		for key, value := range m {
+			childMap, ok := value.(map[string]any)
+			if ok {
+				for childKey, childValue := range flatten(childMap) {
+					result[key+"."+childKey] = childValue
+				}
+				continue
+			}
+			result[key] = value
+		}
+		return result
+	}
+	return flatten(s.DebugMap())
 }
 
 // ServerWithOptions configures an existing Server with the passed in options set
 func ServerWithOptions(s *Server, opts ...ServerOption) *Server {
-	for _, o := range opts {
-		o(s)
+	for _, opt := range opts {
+		opt(s)
 	}
 	return s
 }
 
 // WithOptions configures the receiver Server with the passed in options set
 func (s *Server) WithOptions(opts ...ServerOption) *Server {
-	for _, o := range opts {
-		o(s)
+	for _, opt := range opts {
+		opt(s)
 	}
 	return s
 }
@@ -192,8 +273,8 @@ type AgentOption func(a *Agent)
 // NewAgentWithOptions creates a new Agent with the passed in options set
 func NewAgentWithOptions(opts ...AgentOption) *Agent {
 	a := &Agent{}
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }
@@ -202,8 +283,8 @@ func NewAgentWithOptions(opts ...AgentOption) *Agent {
 func NewAgentWithOptionsAndDefaults(opts ...AgentOption) *Agent {
 	a := &Agent{}
 	defaults.MustSet(a)
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }
@@ -230,34 +311,97 @@ func (a *Agent) ToOption() AgentOption {
 // DebugMap returns a map form of Agent for debugging
 func (a *Agent) DebugMap() map[string]any {
 	debugMap := map[string]any{}
-	debugMap["Mode"] = helpers.DebugValue(a.Mode, false)
-	debugMap["ID"] = helpers.DebugValue(a.ID, false)
-	debugMap["SourceID"] = helpers.DebugValue(a.SourceID, false)
-	debugMap["Version"] = helpers.DebugValue(a.Version, false)
-	debugMap["GitCommit"] = helpers.DebugValue(a.GitCommit, false)
-	debugMap["UIGitCommit"] = helpers.DebugValue(a.UIGitCommit, false)
-	debugMap["DataFolder"] = helpers.DebugValue(a.DataFolder, false)
-	debugMap["AutoMigrate"] = helpers.DebugValue(a.AutoMigrate, false)
-	debugMap["OpaPoliciesFolder"] = helpers.DebugValue(a.OpaPoliciesFolder, false)
-	debugMap["ApplianceRulesFile"] = helpers.DebugValue(a.ApplianceRulesFile, false)
-	debugMap["UpdateInterval"] = helpers.DebugValue(a.UpdateInterval, false)
-	debugMap["LegacyStatusEnabled"] = helpers.DebugValue(a.LegacyStatusEnabled, false)
-	debugMap["RetainCollections"] = helpers.DebugValue(a.RetainCollections, false)
+	if a.Mode == "" {
+		debugMap["Mode"] = "(empty)"
+	} else {
+		debugMap["Mode"] = a.Mode
+	}
+	if a.ID == "" {
+		debugMap["ID"] = "(empty)"
+	} else {
+		debugMap["ID"] = a.ID
+	}
+	if a.SourceID == "" {
+		debugMap["SourceID"] = "(empty)"
+	} else {
+		debugMap["SourceID"] = a.SourceID
+	}
+	if a.Version == "" {
+		debugMap["Version"] = "(empty)"
+	} else {
+		debugMap["Version"] = a.Version
+	}
+	if a.GitCommit == "" {
+		debugMap["GitCommit"] = "(empty)"
+	} else {
+		debugMap["GitCommit"] = a.GitCommit
+	}
+	if a.UIGitCommit == "" {
+		debugMap["UIGitCommit"] = "(empty)"
+	} else {
+		debugMap["UIGitCommit"] = a.UIGitCommit
+	}
+	if a.DataFolder == "" {
+		debugMap["DataFolder"] = "(empty)"
+	} else {
+		debugMap["DataFolder"] = a.DataFolder
+	}
+	debugMap["AutoMigrate"] = a.AutoMigrate
+	if a.OpaPoliciesFolder == "" {
+		debugMap["OpaPoliciesFolder"] = "(empty)"
+	} else {
+		debugMap["OpaPoliciesFolder"] = a.OpaPoliciesFolder
+	}
+	if a.ApplianceRulesFile == "" {
+		debugMap["ApplianceRulesFile"] = "(empty)"
+	} else {
+		debugMap["ApplianceRulesFile"] = a.ApplianceRulesFile
+	}
+	if dm, ok := any(&a.UpdateInterval).(interface {
+		DebugMap() map[string]any
+	}); ok {
+		debugMap["UpdateInterval"] = dm.DebugMap()
+	} else {
+		debugMap["UpdateInterval"] = a.UpdateInterval
+	}
+	debugMap["LegacyStatusEnabled"] = a.LegacyStatusEnabled
+	debugMap["RetainCollections"] = a.RetainCollections
 	return debugMap
+}
+
+// FlatDebugMap returns a flattened map form of Agent for debugging
+// Nested maps are flattened using dot notation (e.g., "parent.child.field")
+func (a *Agent) FlatDebugMap() map[string]any {
+	var flatten func(m map[string]any) map[string]any
+	flatten = func(m map[string]any) map[string]any {
+		result := make(map[string]any, len(m))
+		for key, value := range m {
+			childMap, ok := value.(map[string]any)
+			if ok {
+				for childKey, childValue := range flatten(childMap) {
+					result[key+"."+childKey] = childValue
+				}
+				continue
+			}
+			result[key] = value
+		}
+		return result
+	}
+	return flatten(a.DebugMap())
 }
 
 // AgentWithOptions configures an existing Agent with the passed in options set
 func AgentWithOptions(a *Agent, opts ...AgentOption) *Agent {
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }
 
 // WithOptions configures the receiver Agent with the passed in options set
 func (a *Agent) WithOptions(opts ...AgentOption) *Agent {
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }
@@ -358,8 +502,8 @@ type ConsoleOption func(c *Console)
 // NewConsoleWithOptions creates a new Console with the passed in options set
 func NewConsoleWithOptions(opts ...ConsoleOption) *Console {
 	c := &Console{}
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
@@ -368,8 +512,8 @@ func NewConsoleWithOptions(opts ...ConsoleOption) *Console {
 func NewConsoleWithOptionsAndDefaults(opts ...ConsoleOption) *Console {
 	c := &Console{}
 	defaults.MustSet(c)
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
@@ -384,22 +528,47 @@ func (c *Console) ToOption() ConsoleOption {
 // DebugMap returns a map form of Console for debugging
 func (c *Console) DebugMap() map[string]any {
 	debugMap := map[string]any{}
-	debugMap["URL"] = helpers.DebugValue(c.URL, false)
+	if c.URL == "" {
+		debugMap["URL"] = "(empty)"
+	} else {
+		debugMap["URL"] = c.URL
+	}
 	return debugMap
+}
+
+// FlatDebugMap returns a flattened map form of Console for debugging
+// Nested maps are flattened using dot notation (e.g., "parent.child.field")
+func (c *Console) FlatDebugMap() map[string]any {
+	var flatten func(m map[string]any) map[string]any
+	flatten = func(m map[string]any) map[string]any {
+		result := make(map[string]any, len(m))
+		for key, value := range m {
+			childMap, ok := value.(map[string]any)
+			if ok {
+				for childKey, childValue := range flatten(childMap) {
+					result[key+"."+childKey] = childValue
+				}
+				continue
+			}
+			result[key] = value
+		}
+		return result
+	}
+	return flatten(c.DebugMap())
 }
 
 // ConsoleWithOptions configures an existing Console with the passed in options set
 func ConsoleWithOptions(c *Console, opts ...ConsoleOption) *Console {
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
 
 // WithOptions configures the receiver Console with the passed in options set
 func (c *Console) WithOptions(opts ...ConsoleOption) *Console {
-	for _, o := range opts {
-		o(c)
+	for _, opt := range opts {
+		opt(c)
 	}
 	return c
 }
@@ -416,8 +585,8 @@ type AuthenticationOption func(a *Authentication)
 // NewAuthenticationWithOptions creates a new Authentication with the passed in options set
 func NewAuthenticationWithOptions(opts ...AuthenticationOption) *Authentication {
 	a := &Authentication{}
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }
@@ -426,8 +595,8 @@ func NewAuthenticationWithOptions(opts ...AuthenticationOption) *Authentication 
 func NewAuthenticationWithOptionsAndDefaults(opts ...AuthenticationOption) *Authentication {
 	a := &Authentication{}
 	defaults.MustSet(a)
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }
@@ -443,23 +612,48 @@ func (a *Authentication) ToOption() AuthenticationOption {
 // DebugMap returns a map form of Authentication for debugging
 func (a *Authentication) DebugMap() map[string]any {
 	debugMap := map[string]any{}
-	debugMap["Enabled"] = helpers.DebugValue(a.Enabled, false)
-	debugMap["JWTFilePath"] = helpers.DebugValue(a.JWTFilePath, false)
+	debugMap["Enabled"] = a.Enabled
+	if a.JWTFilePath == "" {
+		debugMap["JWTFilePath"] = "(empty)"
+	} else {
+		debugMap["JWTFilePath"] = a.JWTFilePath
+	}
 	return debugMap
+}
+
+// FlatDebugMap returns a flattened map form of Authentication for debugging
+// Nested maps are flattened using dot notation (e.g., "parent.child.field")
+func (a *Authentication) FlatDebugMap() map[string]any {
+	var flatten func(m map[string]any) map[string]any
+	flatten = func(m map[string]any) map[string]any {
+		result := make(map[string]any, len(m))
+		for key, value := range m {
+			childMap, ok := value.(map[string]any)
+			if ok {
+				for childKey, childValue := range flatten(childMap) {
+					result[key+"."+childKey] = childValue
+				}
+				continue
+			}
+			result[key] = value
+		}
+		return result
+	}
+	return flatten(a.DebugMap())
 }
 
 // AuthenticationWithOptions configures an existing Authentication with the passed in options set
 func AuthenticationWithOptions(a *Authentication, opts ...AuthenticationOption) *Authentication {
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }
 
 // WithOptions configures the receiver Authentication with the passed in options set
 func (a *Authentication) WithOptions(opts ...AuthenticationOption) *Authentication {
-	for _, o := range opts {
-		o(a)
+	for _, opt := range opts {
+		opt(a)
 	}
 	return a
 }

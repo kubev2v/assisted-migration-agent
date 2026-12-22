@@ -22,18 +22,18 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check out code
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Determine version
         id: version
-        uses: kubev2v/migration-planner-workflows/.github/actions/determine-version@main
+        uses: kubev2v/migration-planner-workflows/.github/actions/determine-version@5aaee1ef6b9d154c24963d5a6f8e8720485be110 # main
 
   generate-client:
     name: Generate and publish API client
     needs: version
-    uses: kubev2v/migration-planner-workflows/.github/workflows/generate-and-publish.yml@main
+    uses: kubev2v/migration-planner-workflows/.github/workflows/generate-and-publish.yml@5aaee1ef6b9d154c24963d5a6f8e8720485be110 # main
     with:
       openapi-spec-url: "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/agent/api/v2/openapi.yaml"
       package-name: "@openshift-migration-advisor/agent-sdk"
