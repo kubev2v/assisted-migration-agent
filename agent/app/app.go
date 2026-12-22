@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ecordell/optgen/helpers"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
@@ -39,10 +38,10 @@ const (
 
 func Run(cfg *config.Configuration) error {
 	zap.S().Infow("using configuration",
-		"agent", helpers.Flatten(cfg.Agent.DebugMap()),
-		"server", helpers.Flatten(cfg.Server.DebugMap()),
-		"console", helpers.Flatten(cfg.Console.DebugMap()),
-		"auth", helpers.Flatten(cfg.Auth.DebugMap()),
+		"agent", cfg.Agent.FlatDebugMap(),
+		"server", cfg.Server.FlatDebugMap(),
+		"console", cfg.Console.FlatDebugMap(),
+		"auth", cfg.Auth.FlatDebugMap(),
 	)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT)

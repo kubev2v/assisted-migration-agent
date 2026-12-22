@@ -104,8 +104,8 @@ RUN microdnf install -y wget gzip && \
 WORKDIR /extensions
 
 # Download sqlite_scanner for the DuckDB version linked by the Go driver.
-ARG DUCKDB_VERSION=v2.0.0
-ARG DUCKDB_SQLITE_SCANNER_SHA256=59b8a0ba6d7599d4aa584bd24e8b4cc3247076bb174157f43e110e56e6c72e86
+ARG DUCKDB_VERSION=v2.0.1
+ARG DUCKDB_SQLITE_SCANNER_SHA256=20f413e16c630fc20c3317877babcd43affaf0c80d6808f96919f29dcd924a3c
 RUN wget -q "https://extensions.duckdb.org/${DUCKDB_VERSION}/linux_amd64/sqlite_scanner.duckdb_extension.gz" && \
     echo "${DUCKDB_SQLITE_SCANNER_SHA256}  sqlite_scanner.duckdb_extension.gz" | sha256sum -c - && \
     gunzip sqlite_scanner.duckdb_extension.gz

@@ -66,9 +66,9 @@ RUN microdnf install -y wget gzip ca-certificates && \
 WORKDIR /extensions
 
 # Download sqlite_scanner for the DuckDB version linked by the Go driver.
-ARG DUCKDB_VERSION=v2.0.0
-ARG DUCKDB_SQLITE_SCANNER_SHA256_AMD64=59b8a0ba6d7599d4aa584bd24e8b4cc3247076bb174157f43e110e56e6c72e86
-ARG DUCKDB_SQLITE_SCANNER_SHA256_ARM64=49b2ff354ea10f797fde7609d2be58e3b141130371e500bb4a94aeee9ef4f3a1
+ARG DUCKDB_VERSION=v2.0.1
+ARG DUCKDB_SQLITE_SCANNER_SHA256_AMD64=20f413e16c630fc20c3317877babcd43affaf0c80d6808f96919f29dcd924a3c
+ARG DUCKDB_SQLITE_SCANNER_SHA256_ARM64=2f9dfc6bdb5d444c0dddd79a069e37eb9b3f3007119af07d84d74f9f33b905ce
 RUN case "$(uname -m)" in \
         x86_64) platform=linux_amd64; checksum=${DUCKDB_SQLITE_SCANNER_SHA256_AMD64} ;; \
         aarch64) platform=linux_arm64; checksum=${DUCKDB_SQLITE_SCANNER_SHA256_ARM64} ;; \
