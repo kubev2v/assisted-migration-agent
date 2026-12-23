@@ -288,6 +288,38 @@ type DeleteLabelGloballyResponse struct {
 	Label string `json:"label"`
 }
 
+// DiskInventoryEntry A shared virtual disk and its known VM attachments. Disks without a confirmed identity are returned per observed attachment.
+type DiskInventoryEntry struct {
+	// Capacity Largest capacity reported for the disk in bytes, or 0 when unavailable
+	Capacity int64 `json:"capacity"`
+
+	// DatastoreId Datastore identifier when a single backing datastore is known
+	DatastoreId *string `json:"datastoreId,omitempty"`
+
+	// DatastoreName Datastore name when a single backing datastore is known
+	DatastoreName *string `json:"datastoreName,omitempty"`
+
+	// File A reported file path for the disk. Individual attachment paths are listed on members.
+	File    string             `json:"file"`
+	Members []SharedDiskMember `json:"members"`
+
+	// Name Filename extracted from the disk path when available
+	Name *string `json:"name,omitempty"`
+
+	// Rdm Whether the disk is a Raw Device Mapping
+	Rdm bool `json:"rdm"`
+}
+
+// DiskInventoryResponse defines model for DiskInventoryResponse.
+type DiskInventoryResponse struct {
+	Disks     []DiskInventoryEntry `json:"disks"`
+	Page      int                  `json:"page"`
+	PageCount int                  `json:"pageCount"`
+
+	// Total Total number of shared disks
+	Total int `json:"total"`
+}
+
 // EstimationContext defines model for EstimationContext.
 type EstimationContext struct {
 	Params  *map[string]float32 `json:"params,omitempty"`
@@ -627,6 +659,22 @@ type SchemaEstimationResult struct {
 	MinTotalDuration string `json:"minTotalDuration"`
 }
 
+// SharedDiskAttachment defines model for SharedDiskAttachment.
+type SharedDiskAttachment struct {
+	Bus  string `json:"bus"`
+	File string `json:"file"`
+	Mode string `json:"mode"`
+}
+
+// SharedDiskMember defines model for SharedDiskMember.
+type SharedDiskMember struct {
+	Attachment SharedDiskAttachment `json:"attachment"`
+	Cluster    string               `json:"cluster"`
+	Name       string               `json:"name"`
+	PowerState string               `json:"powerState"`
+	VmId       string               `json:"vmId"`
+}
+
 // SizingOverCommitRatio Over-commit ratios
 type SizingOverCommitRatio struct {
 	// Cpu CPU over-commit ratio
@@ -788,6 +836,9 @@ type VirtualMachine struct {
 
 	// Name VirtualMachine name
 	Name string `json:"name"`
+
+	// SharedDisks Paths of disks marked as shared on this VM.
+	SharedDisks *[]string `json:"sharedDisks,omitempty"`
 
 	// Template True if the VirtualMachine is a template
 	Template *bool `json:"template,omitempty"`
@@ -1002,8 +1053,14 @@ type VirtualMachineDisk struct {
 	// Key Unique disk key within the VirtualMachine
 	Key *int32 `json:"key,omitempty"`
 
+	// Members VMs with confirmed attachments to this disk, including the current VM. Omitted when fewer than two VMs can be confirmed.
+	Members *[]SharedDiskMember `json:"members,omitempty"`
+
 	// Mode Disk mode (persistent, independent_persistent, independent_nonpersistent)
 	Mode *string `json:"mode,omitempty"`
+
+	// Name Filename extracted from the disk path when available
+	Name *string `json:"name,omitempty"`
 
 	// Rdm Whether this is a Raw Device Mapping
 	Rdm *bool `json:"rdm,omitempty"`
@@ -1226,6 +1283,14 @@ type GetLatestInventoryParams struct {
 
 // GetLatestInventoryParamsScope defines parameters for GetLatestInventory.
 type GetLatestInventoryParamsScope string
+
+// ListLatestSharedDisksParams defines parameters for ListLatestSharedDisks.
+type ListLatestSharedDisksParams struct {
+	// VcenterId vCenter ID. Omit to include all vCenters in the latest collection.
+	VcenterId *string `form:"vcenterId,omitempty" json:"vcenterId,omitempty"`
+	Page      *int    `form:"page,omitempty" json:"page,omitempty"`
+	PageSize  *int    `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
 
 // ListLatestVirtualMachinesParams defines parameters for ListLatestVirtualMachines.
 type ListLatestVirtualMachinesParams struct {

@@ -764,3 +764,104 @@ func newRVToolsUploadRequest(uploads ...rvtoolsUpload) *http.Request {
 
 	return request
 }
+
+var _ = Describe("Analyzer shared disks", func() {
+	It("lists confirmed shared disk members within their vCenter", func() {
+		ctx := context.Background()
+		pool := store.NewPool(time.Minute)
+		DeferCleanup(pool.Close)
+		dbPath := filepath.Join(GinkgoT().TempDir(), "collection.duckdb")
+		db, err := pool.NewDatabase("collection", dbPath, time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
+		Expect(err).NotTo(HaveOccurred())
+		pool.Add(db)
+
+		st, err := db.Store()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(duckdb_parser.New(st.Querier(), nil).Init()).To(Succeed())
+		Expect(db.Migrate(ctx, func(ctx context.Context, db *sql.DB) error {
+			return migrations.RunCollection(ctx, db, "collection")
+		})).To(Succeed())
+
+		_, err = st.Querier().ExecContext(ctx, `
+INSERT INTO vinfo ("VM ID", "VM", "Template", "VI SDK UUID", "Memory", "Powerstate") VALUES
+    ('vm-1', 'one', false, 'vc-1', 1024, 'poweredOn'), ('vm-2', 'two', false, 'vc-1', 1024, 'poweredOn'),
+    ('vm-3', 'three', false, 'vc-2', 1024, 'poweredOn'), ('vm-4', 'four', false, 'vc-2', 1024, 'poweredOn');
+INSERT INTO vdatastore ("Object ID", "Name", "VI SDK UUID") VALUES
+    ('datastore-1', 'shared', 'vc-1'), ('datastore-1', 'shared', 'vc-2');
+INSERT INTO vdisk ("VM ID", "Disk Key", "Path", "Sharing mode", "Raw", "Capacity MiB", "VI SDK UUID") VALUES
+    ('vm-1', '2000', '[shared] disk.vmdk', true, false, 100, 'vc-1'),
+    ('vm-2', '2000', '[shared] disk.vmdk', true, false, 100, 'vc-1'),
+    ('vm-3', '2000', '[shared] disk.vmdk', true, false, 100, 'vc-2'),
+    ('vm-4', '2000', '[shared] disk.vmdk', true, false, 100, 'vc-2'),
+    ('vm-3', '2001', '[shared] rdm.vmdk', true, true, 100, 'vc-2'),
+    ('vm-4', '2001', '[shared] rdm.vmdk', false, true, 100, 'vc-2'),
+    ('vm-1', '2002', '[shared] legacy.vmdk', true, false, 100, NULL);
+UPDATE vdisk SET "RDM LUN UUID" = 'raw-lun', "RDM LUN UUID Source" = 'rvtools-raw-lun-id'
+WHERE "Raw" IS TRUE;`)
+		Expect(err).NotTo(HaveOccurred())
+
+		gin.SetMode(gin.TestMode)
+		router := gin.New()
+		svc := vmServices{vm: services.NewVMService(st)}
+		v1.RegisterHandlers(router.Group("/api/v1"), analyzer.NewHandler(config.Configuration{}, svc))
+
+		for _, vmID := range []string{"vm-1", "vm-2"} {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/virtualmachines/"+vmID, nil))
+			Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+
+			var detail v1.VirtualMachineDetail
+			Expect(json.Unmarshal(response.Body.Bytes(), &detail)).To(Succeed())
+			Expect(detail.Disks).To(ContainElement(And(
+				HaveField("Name", HaveValue(Equal("disk.vmdk"))),
+				HaveField("Datastore", HaveValue(HaveField("Id", HaveValue(Equal("datastore-1"))))),
+				HaveField("Shared", HaveValue(BeTrue())),
+				HaveField("Members", HaveValue(ConsistOf(HaveField("VmId", "vm-1"), HaveField("VmId", "vm-2")))),
+			)))
+		}
+
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/storage/shared-disks?vcenterId=vc-2&pageSize=1", nil))
+		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+
+		var page v1.DiskInventoryResponse
+		Expect(json.Unmarshal(response.Body.Bytes(), &page)).To(Succeed())
+		Expect(page.Total).To(Equal(2))
+		Expect(page.PageCount).To(Equal(2))
+		Expect(page.Disks).To(ConsistOf(And(
+			HaveField("File", "[shared] disk.vmdk"),
+			HaveField("Members", ConsistOf(HaveField("VmId", "vm-3"), HaveField("VmId", "vm-4"))),
+		)))
+
+		response = httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/storage/shared-disks?vcenterId=vc-2&pageSize=1&page=2", nil))
+		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+		Expect(json.Unmarshal(response.Body.Bytes(), &page)).To(Succeed())
+		Expect(page.Disks).To(ConsistOf(And(
+			HaveField("Rdm", true),
+			HaveField("Members", ConsistOf(HaveField("VmId", "vm-3"))),
+		)))
+
+		response = httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/virtualmachines", nil))
+		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+
+		var list v1.VirtualMachineListResponse
+		Expect(json.Unmarshal(response.Body.Bytes(), &list)).To(Succeed())
+		Expect(list.VirtualMachines).To(ContainElement(And(
+			HaveField("Id", "vm-1"),
+			HaveField("SharedDisks", HaveValue(ConsistOf("[shared] disk.vmdk"))),
+		)))
+
+		response = httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/storage/shared-disks", nil))
+		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+		Expect(json.Unmarshal(response.Body.Bytes(), &page)).To(Succeed())
+		Expect(page.Total).To(Equal(3))
+		Expect(page.Disks).To(ConsistOf(
+			HaveField("Members", ConsistOf(HaveField("VmId", "vm-1"), HaveField("VmId", "vm-2"))),
+			HaveField("Members", ConsistOf(HaveField("VmId", "vm-3"), HaveField("VmId", "vm-4"))),
+			HaveField("Members", ConsistOf(HaveField("VmId", "vm-3"))),
+		))
+	})
+})

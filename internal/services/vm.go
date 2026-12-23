@@ -75,6 +75,10 @@ func (s *VMService) List(ctx context.Context, params VMListParams) ([]models.Vir
 	return vms, total, nil
 }
 
+func (s *VMService) ListSharedDisks(ctx context.Context, vcenterID string, limit, offset int) ([]models.DiskInventoryEntry, int, error) {
+	return s.store.VM().ListSharedDisks(ctx, vcenterID, limit, offset)
+}
+
 // ListForApplianceDetection returns the VMs appliance rules are evaluated
 // against, optionally narrowed by a filter expression.
 func (s *VMService) ListForApplianceDetection(ctx context.Context, byExpression string) ([]models.ApplianceVirtualMachine, error) {

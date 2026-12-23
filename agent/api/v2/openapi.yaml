@@ -13,6 +13,8 @@ tags:
     description: Inventory collection operations
   - name: Inventories
     description: Collected inventory resources
+  - name: Storage
+    description: Collected storage resources
   - name: VirtualMachines
     description: Virtual machine queries across all vCenters
   - name: Groups
@@ -689,6 +691,42 @@ paths:
                 $ref: '#/components/schemas/CollectedInventory'
         '404':
           description: Collection or inventory not found
+        '500':
+          description: Internal server error
+
+  # ── Storage ─────────────────────────────────────────────────────────────
+  /storage/shared-disks:
+    get:
+      tags: [Storage]
+      summary: List shared disks from the latest collection
+      operationId: listLatestSharedDisks
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Shared virtual disks and their VM attachments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiskInventoryResponse'
+        '400':
+          description: Invalid page or pageSize
+        '404':
+          description: Collection not found
         '500':
           description: Internal server error
 
@@ -2400,6 +2438,11 @@ components:
           type: integer
           format: int64
           description: Total disk size in MB
+        sharedDisks:
+          type: array
+          description: Paths of disks marked as shared on this VM.
+          items:
+            type: string
         memory:
           type: integer
           format: int64
@@ -2755,6 +2798,9 @@ components:
           type: integer
           format: int32
           description: Unique disk key within the VirtualMachine
+        name:
+          type: string
+          description: Filename extracted from the disk path when available
         file:
           type: string
           description: VMDK file path in the datastore
@@ -2765,6 +2811,11 @@ components:
         shared:
           type: boolean
           description: Whether the disk is shared between multiple VirtualMachines
+        members:
+          type: array
+          description: VMs with confirmed attachments to this disk, including the current VM. Omitted when fewer than two VMs can be confirmed.
+          items:
+            $ref: '#/components/schemas/SharedDiskMember'
         rdm:
           type: boolean
           description: Whether this is a Raw Device Mapping
@@ -2784,6 +2835,78 @@ components:
           description: Disk mode (persistent, independent_persistent, independent_nonpersistent)
         datastore:
           $ref: '#/components/schemas/VirtualMachineDatastore'
+
+    DiskInventoryResponse:
+      type: object
+      required: [disks, total, page, pageCount]
+      properties:
+        disks:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiskInventoryEntry'
+
+        total:
+          type: integer
+          description: Total number of shared disks
+        page:
+          type: integer
+        pageCount:
+          type: integer
+
+    DiskInventoryEntry:
+      type: object
+      description: A shared virtual disk and its known VM attachments. Disks without a confirmed identity are returned per observed attachment.
+      required: [file, capacity, rdm, members]
+      properties:
+        name:
+          type: string
+          description: Filename extracted from the disk path when available
+        file:
+          type: string
+          description: A reported file path for the disk. Individual attachment paths are listed on members.
+        datastoreId:
+          type: string
+          description: Datastore identifier when a single backing datastore is known
+        datastoreName:
+          type: string
+          description: Datastore name when a single backing datastore is known
+        capacity:
+          type: integer
+          format: int64
+          description: Largest capacity reported for the disk in bytes, or 0 when unavailable
+        rdm:
+          type: boolean
+          description: Whether the disk is a Raw Device Mapping
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedDiskMember'
+
+    SharedDiskMember:
+      type: object
+      required: [vmId, name, cluster, powerState, attachment]
+      properties:
+        vmId:
+          type: string
+        name:
+          type: string
+        cluster:
+          type: string
+        powerState:
+          type: string
+        attachment:
+          $ref: '#/components/schemas/SharedDiskAttachment'
+
+    SharedDiskAttachment:
+      type: object
+      required: [file, bus, mode]
+      properties:
+        file:
+          type: string
+        bus:
+          type: string
+        mode:
+          type: string
 
     RDMBacking:
       type: object

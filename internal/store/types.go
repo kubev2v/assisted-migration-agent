@@ -21,6 +21,7 @@ type vmDetailDisk struct {
 	duckdbmodels.Disk
 	storageArrays      duckdbmodels.StorageArrays
 	storageContainerID string
+	members            sharedDiskMembers
 }
 
 type vmDetailDisks []vmDetailDisk
@@ -57,9 +58,50 @@ func (d *vmDetailDisks) Scan(src any) error {
 		if err != nil {
 			return fmt.Errorf("scanning disk datastore storage arrays: %w", err)
 		}
+
+		err = disk.members.Scan(fields["Members"])
+		if err != nil {
+			return err
+		}
+
 		result = append(result, disk)
 	}
 	*d = result
+	return nil
+}
+
+type sharedDiskMembers []models.SharedDiskMember
+
+func (m *sharedDiskMembers) Scan(src any) error {
+	if src == nil {
+		*m = nil
+		return nil
+	}
+
+	rows, ok := src.([]any)
+	if !ok {
+		return fmt.Errorf("scanning shared disk members: expected list, got %T", src)
+	}
+
+	members := make(sharedDiskMembers, 0, len(rows))
+	for _, row := range rows {
+		fields, ok := row.(map[string]any)
+		if !ok {
+			return fmt.Errorf("scanning shared disk member: expected struct, got %T", row)
+		}
+
+		members = append(members, models.SharedDiskMember{
+			VMID:       toString(fields["VMID"]),
+			Name:       toString(fields["Name"]),
+			Cluster:    toString(fields["Cluster"]),
+			PowerState: toString(fields["PowerState"]),
+			File:       toString(fields["File"]),
+			Bus:        toString(fields["Bus"]),
+			Mode:       toString(fields["Mode"]),
+		})
+	}
+
+	*m = members
 	return nil
 }
 
