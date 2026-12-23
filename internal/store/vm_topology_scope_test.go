@@ -53,27 +53,27 @@ INSERT INTO vdisk ("VM ID", "Disk Key", "Path", "Disk Path", "Capacity MiB") VAL
 ('vm-1', '2005', NULL, NULL, 100),
 ('vm-2', '2000', '[unrelated-1] vm/other.vmdk', NULL, 100);`)
 		Expect(err).NotTo(HaveOccurred())
-		topology, err = duckdb_parser.VMStorageTopologyQuery(ctx, db)
+		topology, err = duckdb_parser.StorageTopologyQuery(ctx, db)
 		Expect(err).NotTo(HaveOccurred())
 		network, err := duckdb_parser.NewBuilder().NetworkTopologyQuery()
 		Expect(err).NotTo(HaveOccurred())
 
-		topology += ", " + network
+		topology = normalizedDisksQuery + "," + vmDiskCandidatesQuery + topology + ", " + network + ", " + diskIdentitiesQuery
 		// Inspect the production CTE results before the final VM join can hide
 		// unnecessary topology aggregation for unrelated datastores.
 		var ok bool
 		ctes, _, ok = strings.Cut(vmGetQuery, "\nSELECT\n")
 		Expect(ok).To(BeTrue())
-		query = "WITH " + topology + ", " + ctes + `
+		query = "WITH " + topology + ctes + `
 SELECT count(*), CAST(COALESCE(to_json(list(ds."Object ID" ORDER BY ds."Object ID")), '[]') AS VARCHAR),
-       (SELECT count(*) FROM storage_disk_datastores)
+       (SELECT count(*) FROM resolved_disk_datastores)
 FROM backing_info JOIN storage_datastores ds USING (datastore_row_id)`
 	})
 
 	DescribeTable("aggregates only the requested VM's datastore topology", func(vmID, datastoreIDs string, expectedGroups, expectedResolvedDisks int) {
 		var got string
 		var groups, resolvedDisks int
-		Expect(db.QueryRowContext(ctx, query, vmID, vmID).Scan(&groups, &got, &resolvedDisks)).NotTo(HaveOccurred())
+		Expect(db.QueryRowContext(ctx, query, vmID).Scan(&groups, &got, &resolvedDisks)).NotTo(HaveOccurred())
 		Expect(groups).To(Equal(expectedGroups))
 		Expect(got).To(MatchJSON(datastoreIDs))
 		Expect(resolvedDisks).To(Equal(expectedResolvedDisks), "datastore resolution must exclude other VMs' disks")
@@ -86,7 +86,7 @@ FROM backing_info JOIN storage_datastores ds USING (datastore_row_id)`
 
 	It("does not multiply backing paths for disks sharing a datastore", func() {
 		var paths int
-		Expect(db.QueryRowContext(ctx, "WITH "+topology+", "+ctes+` SELECT count(*) FROM backing_paths`, "vm-1", "vm-1").Scan(&paths)).NotTo(HaveOccurred())
+		Expect(db.QueryRowContext(ctx, "WITH "+topology+ctes+` SELECT count(*) FROM backing_paths`, "vm-1").Scan(&paths)).NotTo(HaveOccurred())
 		Expect(paths).To(Equal(3), "two disks on one datastore must not multiply its backing paths")
 	})
 

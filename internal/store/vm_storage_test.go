@@ -17,6 +17,7 @@ import (
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 
 	v2 "github.com/kubev2v/assisted-migration-agent/agent/api/v2"
+	"github.com/kubev2v/assisted-migration-agent/internal/filter"
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
@@ -53,6 +54,92 @@ var _ = Describe("VMStore storage metadata", func() {
 			})).To(Succeed())
 			st, err = database.Store()
 			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("lists shared disks and matches attachments on the same datastore", func() {
+			_, err := st.Querier().ExecContext(ctx, `
+INSERT INTO vinfo ("VM ID", "VM", "Host", "Memory", "Template", "Powerstate") VALUES
+    ('vm-a', 'VM A', 'host-a', 1024, false, 'poweredOn'),
+    ('vm-b', 'VM B', 'host-a', 1024, false, 'poweredOff'),
+    ('vm-c', 'VM C', 'host-b', 1024, false, 'poweredOn'),
+    ('vm-d', 'VM D', 'host-a', 1024, false, 'poweredOn');
+INSERT INTO vhost ("Object ID", "Host") VALUES ('host-a', 'host-a'), ('host-b', 'host-b');
+INSERT INTO vdatastore ("Object ID", "Name", "Hosts") VALUES
+    ('ds-a', 'shared', 'host-a'), ('ds-b', 'shared', 'host-b');
+INSERT INTO vdisk ("VM ID", "Disk Key", "Path", "Capacity MiB", "Sharing mode", "Raw", "Shared Bus", "Disk Mode") VALUES
+    ('vm-a', '2000', '[shared] vm/disk.vmdk', 100, true, false, 'scsi', 'persistent'),
+    ('vm-a', '2001', '[missing] vm/disk.vmdk', 100, true, false, 'scsi', 'persistent'),
+    ('vm-b', '2000', '[shared] vm/disk.vmdk', 100, true, false, 'scsi', 'persistent'),
+    ('vm-b', '2000', '[shared] vm/disk.vmdk', 100, true, false, 'scsi', 'persistent'),
+    ('vm-c', '2000', '[shared] vm/disk.vmdk', 100, true, false, 'scsi', 'persistent'),
+    ('vm-d', '2000', '[shared] vm/other.vmdk', 100, false, false, 'scsi', 'persistent');
+UPDATE vinfo SET "VI SDK UUID" = 'vc-1';
+UPDATE vdisk SET "VI SDK UUID" = 'vc-1';`)
+			Expect(err).NotTo(HaveOccurred())
+
+			predicate, err := filter.ParseWithDefaultMap([]byte("disk.sharing = 'true'"))
+			Expect(err).NotTo(HaveOccurred())
+			vms, err := st.VM().List(ctx, predicate)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vms).To(HaveLen(3))
+			disksByVM := make(map[string][]string, len(vms))
+			for _, vm := range vms {
+				summary := v2.NewVirtualMachineFromSummary(vm)
+				Expect(summary.SharedDisks).NotTo(BeNil())
+				disksByVM[vm.ID] = *summary.SharedDisks
+			}
+			Expect(disksByVM).To(Equal(map[string][]string{
+				"vm-a": {"[missing] vm/disk.vmdk", "[shared] vm/disk.vmdk"},
+				"vm-b": {"[shared] vm/disk.vmdk"},
+				"vm-c": {"[shared] vm/disk.vmdk"},
+			}))
+
+			vm, err := st.VM().Get(ctx, "vm-a")
+			Expect(err).NotTo(HaveOccurred())
+			detail := v2.NewVirtualMachineDetailFromModel(*vm)
+			Expect(detail.Disks).To(HaveLen(2))
+			for _, disk := range detail.Disks {
+				Expect(*disk.Shared).To(BeTrue())
+				if *disk.File == "[missing] vm/disk.vmdk" {
+					Expect(disk.Members).To(BeNil())
+					continue
+				}
+				Expect(disk.Members).NotTo(BeNil())
+				Expect(*disk.Members).To(Equal([]v2.SharedDiskMember{
+					{VmId: "vm-a", Name: "VM A", PowerState: "poweredOn", Attachment: v2.SharedDiskAttachment{
+						File: "[shared] vm/disk.vmdk", Bus: "scsi", Mode: "persistent",
+					}},
+					{VmId: "vm-b", Name: "VM B", PowerState: "poweredOff", Attachment: v2.SharedDiskAttachment{
+						File: "[shared] vm/disk.vmdk", Bus: "scsi", Mode: "persistent",
+					}},
+				}))
+			}
+		})
+
+		It("filters by the datastore shown in VM details when vCenters reuse a datastore name", func() {
+			_, err := st.Querier().ExecContext(ctx, `
+INSERT INTO vinfo ("VM ID", "VM", "VI SDK UUID", "Memory", "Template", "Powerstate") VALUES
+    ('vm-a', 'VM A', 'vc-a', 1024, false, 'poweredOn'),
+    ('vm-b', 'VM B', 'vc-b', 1024, false, 'poweredOn');
+INSERT INTO vdatastore ("Object ID", "Name", "VI SDK UUID") VALUES
+    ('ds-a', 'shared', 'vc-a'), ('ds-b', 'shared', 'vc-b');
+INSERT INTO vdisk ("VM ID", "Path", "VI SDK UUID") VALUES
+    ('vm-a', '[shared] data.vmdk', 'vc-a'), ('vm-b', '[shared] data.vmdk', 'vc-b');`)
+			Expect(err).NotTo(HaveOccurred())
+
+			vm, err := st.VM().Get(ctx, "vm-a")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vm.Disks).To(HaveLen(1))
+			Expect(vm.Disks[0].Datastore).NotTo(BeNil())
+			Expect(vm.Disks[0].Datastore.ID).To(Equal("ds-a"))
+
+			vms, err := st.VM().List(ctx, store.ByFilter("datastore.object_id = 'ds-a'"))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vms).To(ConsistOf(HaveField("ID", "vm-a")))
+
+			count, err := st.VM().Count(ctx, store.ByFilter("datastore.name = 'shared'"))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(count).To(Equal(2))
 		})
 
 		It("exposes source array and container identity on the matching VM disk datastore", func() {
@@ -140,6 +227,74 @@ INSERT INTO vdisk ("VM ID", "Disk Key", "Path", "Raw", "Capacity MiB", "RDM LUN 
  ('vm-1','3004','[shared-ds] vm/e.vmdk',true,500,'lun-uuid-other','forklift-rdm',NULL,NULL,'unknown',NULL,NULL);`)
 				Expect(err).NotTo(HaveOccurred())
 			})
+			It("matches shared RDMs with different paths and whitespace in the host LUN UUID", func() {
+				_, err := st.Querier().ExecContext(ctx, `
+INSERT INTO vhostscsi ("Host ID", "SCSI Disk Key", "Canonical Name", "LUN UUID")
+VALUES ('host-2', 'key-3', 'naa.001', ' lun-uuid-A ');
+INSERT INTO vinfo ("VM ID", "VM", "Template", "Host", "Host ID", "VI SDK UUID") VALUES
+    ('vm-2', 'peer', false, 'esxi-2', 'host-2', 'vc-1'),
+    ('vm-3', 'unverified', false, 'esxi-2', 'host-2', 'vc-1');
+UPDATE vdisk SET "Sharing mode" = true WHERE "VM ID" = 'vm-1' AND "Disk Key" = '3000';
+INSERT INTO vdisk ("VM ID", "Disk Key", "Path", "Raw", "Capacity MiB", "RDM LUN UUID", "RDM LUN UUID Source") VALUES
+    ('vm-2', '3000', '[shared-ds] vm/peer.vmdk', true, 100, 'lun-uuid-A', 'forklift-rdm'),
+    ('vm-3', '3000', '[shared-ds] vm/unverified.vmdk', true, 100, 'lun-uuid-A', NULL);
+UPDATE vdisk SET "VI SDK UUID" = 'vc-1';`)
+				Expect(err).NotTo(HaveOccurred())
+
+				members := ConsistOf(
+					And(HaveField("VMID", "vm-1"), HaveField("File", "[shared-ds] vm/a.vmdk")),
+					And(HaveField("VMID", "vm-2"), HaveField("File", "[shared-ds] vm/peer.vmdk")),
+				)
+
+				vm, err := st.VM().Get(ctx, "vm-1")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(vm.Disks).To(ContainElement(And(
+					HaveField("File", "[shared-ds] vm/a.vmdk"),
+					HaveField("Shared", true),
+					HaveField("Members", members),
+				)))
+
+				peer, err := st.VM().Get(ctx, "vm-2")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(peer.Disks).To(ConsistOf(And(
+					HaveField("File", "[shared-ds] vm/peer.vmdk"),
+					HaveField("Shared", true),
+					HaveField("Members", members),
+				)))
+
+				disks, total, err := st.VM().ListSharedDisks(ctx, "")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(total).To(Equal(1))
+				Expect(disks).To(ConsistOf(And(
+					HaveField("File", "[shared-ds] vm/a.vmdk"),
+					HaveField("RDM", true),
+					HaveField("CapacityMiB", int64(100)),
+					HaveField("Members", members),
+				)))
+			})
+
+			It("omits datastore details when a shared RDM spans two datastores with the same object ID", func() {
+				_, err := st.Querier().ExecContext(ctx, `
+INSERT INTO vdatastore ("Object ID", "Name", "Type") VALUES ('ds-1', 'peer-ds', 'VMFS');
+INSERT INTO vinfo ("VM ID", "VM", "Host", "Host ID", "VI SDK UUID")
+VALUES ('vm-2', 'peer', 'esxi-1', 'host-1', 'vc-1');
+UPDATE vdisk SET "Sharing mode" = true, "VI SDK UUID" = 'vc-1'
+WHERE "VM ID" = 'vm-1' AND "Disk Key" = '3000';
+INSERT INTO vdisk ("VM ID", "Disk Key", "Path", "Raw", "Sharing mode", "RDM LUN UUID", "RDM LUN UUID Source", "VI SDK UUID")
+VALUES ('vm-2', '3000', '[peer-ds] vm/peer.vmdk', true, true, 'lun-uuid-A', 'forklift-rdm', 'vc-1');`)
+				Expect(err).NotTo(HaveOccurred())
+
+				disks, total, err := st.VM().ListSharedDisks(ctx, "")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(total).To(Equal(1))
+				Expect(disks).To(HaveLen(1))
+
+				disk := v2.NewDiskInventoryEntry(disks[0])
+				Expect(disk.Members).To(ConsistOf(HaveField("VmId", "vm-1"), HaveField("VmId", "vm-2")))
+				Expect(disk.DatastoreId).To(BeNil())
+				Expect(disk.DatastoreName).To(BeNil())
+			})
+
 			It("exposes collected backing details, nullable flags, and the matched host LUN", func() {
 				vm, err := st.VM().Get(ctx, "vm-1")
 				Expect(err).NotTo(HaveOccurred())
