@@ -134,7 +134,7 @@ var _ = DescribeTable("VM disk storage metadata", func(disk models.Disk, want st
 			Vendor:           "NETAPP", Model: "LUN C-Mode",
 		},
 	}, `{
-		"key":2000,"file":"[shared] vm/rdm.vmdk","capacity":1048576,
+		"key":2000,"name":"rdm.vmdk","file":"[shared] vm/rdm.vmdk","capacity":1048576,
 		"shared":true,"rdm":true,"bus":"scsi","mode":"independent_persistent",
 		"rdmBacking":{"lunUuid":"rdm-lun-uuid","compatibilityMode":"unknown"},
 		"datastore":{

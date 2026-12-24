@@ -474,6 +474,15 @@ var _ = Describe("RVTools guest disks", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(book.SetSheetRow("vPartition", "A1", &[]string{"VM ID", "Disk", "Capacity MiB", "Free MiB"})).To(Succeed())
 			Expect(book.SetSheetRow("vPartition", "A2", &source.disk)).To(Succeed())
+
+			_, err = book.NewSheet("vDisk")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(book.SetSheetRow("vDisk", "A1", &[]string{"VM ID", "Disk Key", "Unit #", "Path", "Disk Path", "Capacity MiB", "Sharing mode", "Raw", "Shared Bus", "Disk Mode", "Thin", "Controller", "Label", "SCSI Unit #"})).To(Succeed())
+			Expect(book.SetSheetRow("vDisk", "A2", &[]string{source.vm[0], "2000", "0", "[shared] disk.vmdk", "", "100", "true", "false", "scsi", "persistent", "false", "0", "Hard disk 1", "0"})).To(Succeed())
+			if source.vcenter == "vc-2" {
+				Expect(book.SetSheetRow("vInfo", "A3", &[]string{"vm-1", "duplicate", "cluster2", "vc-2"})).To(Succeed())
+				Expect(book.SetSheetRow("vDisk", "A3", &[]string{"vm-1", "2001", "1", "[shared] other.vmdk", "[shared] other.vmdk", "100", "true", "false", "scsi", "persistent", "false", "0", "Hard disk 2", "1"})).To(Succeed())
+			}
 			path := filepath.Join(dir, source.vcenter+".xlsx")
 			Expect(book.SaveAs(path)).To(Succeed())
 			files[path] = filepath.Base(path)
@@ -512,6 +521,37 @@ var _ = Describe("RVTools guest disks", func() {
 		Expect(second.GuestDisks[0].DiskPath).To(Equal("/second"))
 		Expect(second.GuestDisks[0].FreeSpace).To(HaveValue(BeZero()))
 	})
+
+	It("keeps imported disks but only shows disks owned by the retained VM", func() {
+		var count int
+		err := st.Querier().QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM vdisk
+			WHERE "VM ID" = 'vm-1' AND "VI SDK UUID" = 'vc-2' AND "Path" = '[shared] other.vmdk'
+		`).Scan(&count)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(count).To(Equal(1))
+
+		disks, total, err := st.VM().ListSharedDisks(ctx, "vc-1", 20, 0)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(total).To(Equal(1))
+		Expect(disks).To(ConsistOf(HaveField("File", "[shared] disk.vmdk")))
+
+		disks, total, err = st.VM().ListSharedDisks(ctx, "vc-2", 20, 0)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(total).To(Equal(1))
+		Expect(disks).To(ConsistOf(HaveField("Members", ConsistOf(HaveField("VMID", "vm-2")))))
+
+		vm, err := st.VM().Get(ctx, "vm-1")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(vm.Disks).To(ConsistOf(HaveField("File", "[shared] disk.vmdk")))
+
+		for _, expression := range []string{"disk.path ~ /other/", "total_disk_capacity > 100"} {
+			matches, err := st.VM().Count(ctx, store.ByFilter(expression))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(matches).To(BeZero(), expression)
+		}
+	})
+
 	It("exports guest disks from both RVTools Excel files", func() {
 		path := filepath.Join(dir, "guest_disks.csv")
 		Expect(st.Export().CopyScope(ctx, "guest_disks", path)).To(Succeed())

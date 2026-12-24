@@ -110,6 +110,10 @@ func NewVirtualMachineFromSummary(vm models.VirtualMachineSummary) VirtualMachin
 		MigrationExcluded: &vm.MigrationExcluded,
 	}
 
+	if len(vm.SharedDisks) > 0 {
+		result.SharedDisks = &vm.SharedDisks
+	}
+
 	if len(vm.Groups) > 0 {
 		result.Groups = &vm.Groups
 	}
@@ -140,6 +144,39 @@ func NewVirtualMachineFromSummary(vm models.VirtualMachineSummary) VirtualMachin
 	}
 
 	return result
+}
+
+func NewDiskInventoryEntry(disk models.DiskInventoryEntry) DiskInventoryEntry {
+	entry := DiskInventoryEntry{
+		Capacity: disk.CapacityMiB * 1024 * 1024,
+		Rdm:      disk.RDM,
+		File:     disk.File,
+		Name:     converters.DiskFileName(disk.File),
+		Members:  sharedDiskMembersFromModel(disk.Members),
+	}
+	if disk.DatastoreID != "" {
+		entry.DatastoreId = &disk.DatastoreID
+	}
+	if disk.DatastoreName != "" {
+		entry.DatastoreName = &disk.DatastoreName
+	}
+
+	return entry
+}
+
+func sharedDiskMembersFromModel(source []models.SharedDiskMember) []SharedDiskMember {
+	members := make([]SharedDiskMember, 0, len(source))
+	for _, member := range source {
+		members = append(members, SharedDiskMember{
+			VmId:       member.VMID,
+			Name:       member.Name,
+			Cluster:    member.Cluster,
+			PowerState: member.PowerState,
+			Attachment: SharedDiskAttachment{File: member.File, Bus: member.Bus, Mode: member.Mode},
+		})
+	}
+
+	return members
 }
 
 // NewVirtualMachineDetailFromModel converts a models.VM to a v2 VirtualMachineDetail.
@@ -342,6 +379,7 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 		capacityBytes := d.Capacity * 1024 * 1024
 		disk := VirtualMachineDisk{
 			File:            &d.File,
+			Name:            converters.DiskFileName(d.File),
 			Capacity:        &capacityBytes,
 			Shared:          &d.Shared,
 			Rdm:             &d.RDM,
@@ -350,6 +388,12 @@ func NewVirtualMachineDetailFromModel(vm models.VM) VirtualMachineDetail {
 			ThinProvisioned: d.ThinProvisioned,
 			EagerlyScrubbed: d.EagerlyScrubbed,
 		}
+
+		if len(d.Members) > 0 {
+			members := sharedDiskMembersFromModel(d.Members)
+			disk.Members = &members
+		}
+
 		if d.RDM && d.RDMBacking != nil {
 			backing := RDMBacking{}
 

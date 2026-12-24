@@ -10,6 +10,7 @@ type VirtualMachineSummary struct {
 	Datacenter               string
 	CpuCount                 int32
 	Memory                   int32 // MB
+	SharedDisks              []string
 	DiskSize                 int64 // MB (stored as MiB in DB, treated as MB)
 	IssueCount               int
 	IsMigratable             bool
@@ -130,6 +131,7 @@ type Disk struct {
 	File            string
 	Capacity        int64
 	Shared          bool
+	Members         []SharedDiskMember
 	RDM             bool
 	RDMBacking      *RDMBacking
 	Bus             string
@@ -137,6 +139,25 @@ type Disk struct {
 	Datastore       *DiskDatastore
 	ThinProvisioned *bool
 	EagerlyScrubbed *bool
+}
+
+type DiskInventoryEntry struct {
+	CapacityMiB   int64
+	RDM           bool
+	File          string
+	DatastoreID   string
+	DatastoreName string
+	Members       []SharedDiskMember
+}
+
+type SharedDiskMember struct {
+	VMID       string
+	Name       string
+	Cluster    string
+	PowerState string
+	File       string
+	Bus        string
+	Mode       string
 }
 
 type RDMBacking struct {

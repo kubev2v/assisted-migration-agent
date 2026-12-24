@@ -112,14 +112,183 @@ backing_scsi AS (SELECT * FROM storage_scsi),
 backing_hbas AS (SELECT * FROM storage_hbas),
 ` + datastoreBackingInfoQuery
 
-// vmGetQuery fetches a single VM by ID with full details (disks, NICs, concerns)
-// plus utilization data from the latest rightsizing report.
-// filtered_vm is resolved first to scope all subsequent CTEs to one VM,
-// preventing full-table aggregations.
-const vmGetQuery = `
+// A VM ID can be reused across vCenters.
+const normalizedDisksQuery = `
+normalized_disks AS NOT MATERIALIZED (
+    SELECT disk.rowid AS rowid, disk.* REPLACE (NULLIF(disk."Path", '') AS "Path"),
+        COALESCE(NULLIF(disk."VI SDK UUID", ''), inv.id) AS disk_vcenter_id,
+        disk_vcenter_id IS NOT DISTINCT FROM NULLIF(vm."VI SDK UUID", '') AS owner_matches
+    FROM main.vdisk disk
+    LEFT JOIN vinfo vm ON vm."VM ID" = disk."VM ID"
+    -- Older appliance collections keep the source in the inventory row.
+    LEFT JOIN inventory inv ON inv.id = vm."VI SDK UUID" AND inv.is_subset IS FALSE
+    WHERE disk_vcenter_id IS NULL OR owner_matches
+)
+`
+
+// VMDKs must share a path to match. RDMs can refer to the same LUN through different paths.
+const sharedDiskCandidatePredicate = `
+    (disk."Raw" IS TRUE AND EXISTS (
+        SELECT 1 FROM shared_disks WHERE "Raw" IS TRUE
+    ))
+    OR (disk."Raw" IS NOT TRUE AND COALESCE(disk."Path", disk."Disk Path") IN (
+        SELECT file FROM shared_disks WHERE "Raw" IS NOT TRUE
+    ))
+`
+
+const inventoryDiskCandidatesQuery = `
+disks_in_scope AS (
+    SELECT *
+    FROM normalized_disks
+    WHERE owner_matches
+        AND disk_vcenter_id IS NOT DISTINCT FROM COALESCE(NULLIF(?, ''), disk_vcenter_id)
+),
+shared_disks AS (
+    SELECT "Raw", COALESCE("Path", "Disk Path") AS file
+    FROM disks_in_scope
+    WHERE "Sharing mode" IS TRUE
+),
+vdisk AS (
+    SELECT disk.*
+    FROM disks_in_scope disk
+    WHERE disk."Sharing mode" IS TRUE OR ` + sharedDiskCandidatePredicate + `
+),
+`
+
+const vmDiskCandidatesQuery = `
 filtered_vm AS (
     SELECT * FROM vinfo WHERE "VM ID" = ?
 ),
+vm_disks AS (
+    SELECT disk.*
+    FROM normalized_disks disk
+    WHERE disk."VM ID" IN (SELECT "VM ID" FROM filtered_vm)
+),
+shared_disk_candidates AS (
+    SELECT CASE
+        WHEN "Raw" IS TRUE THEN 'rdm:'
+        ELSE 'vmdk:' || COALESCE("Path", "Disk Path")
+    END AS candidate, disk_vcenter_id
+    FROM vm_disks
+    WHERE owner_matches AND "Sharing mode" IS TRUE
+),
+vdisk AS (
+    SELECT * FROM vm_disks
+    UNION ALL
+    SELECT disk.*
+    FROM normalized_disks disk
+    SEMI JOIN shared_disk_candidates shared ON shared.candidate = CASE
+        WHEN disk."Raw" IS TRUE THEN 'rdm:'
+        ELSE 'vmdk:' || COALESCE(disk."Path", disk."Disk Path")
+    END AND shared.disk_vcenter_id IS NOT DISTINCT FROM disk.disk_vcenter_id
+    WHERE disk.owner_matches AND disk."VM ID" NOT IN (SELECT "VM ID" FROM filtered_vm)
+),
+`
+
+const diskIdentitiesQuery = `
+resolved_disk_datastores AS (
+    SELECT candidate.disk_row_id, candidate.datastore_row_id
+    FROM storage_disk_candidates candidate
+    JOIN vdisk disk ON disk.rowid = candidate.disk_row_id
+    JOIN storage_datastores ds ON ds.datastore_row_id = candidate.datastore_row_id
+    WHERE disk.disk_vcenter_id IS NULL
+        OR NULLIF(ds."VI SDK UUID", '') IS NULL
+        OR ds."VI SDK UUID" = disk.disk_vcenter_id
+    QUALIFY COUNT(*) OVER (PARTITION BY candidate.disk_row_id) = 1
+        OR (candidate.host_match AND COUNT(*) FILTER (WHERE candidate.host_match)
+            OVER (PARTITION BY candidate.disk_row_id) = 1)
+),
+-- Different datastores can report the same disk path.
+disk_identities AS (
+    SELECT
+        dk.rowid AS disk_row_id,
+        dk."VM ID" AS vm_id,
+        dk."Sharing mode" AS shared,
+        dk."Capacity MiB" AS capacity_mib,
+        dk."Raw" IS TRUE AS rdm,
+        resolved.datastore_row_id,
+        COALESCE(dk."Path", dk."Disk Path") AS file,
+        dk."Shared Bus" AS bus,
+        dk."Disk Mode" AS mode,
+        CASE
+            WHEN dk."Raw" IS TRUE THEN 'rdm:' || COALESCE(dk.disk_vcenter_id, '') || ':' || TRIM(rdm.lun_uuid)
+            WHEN file LIKE '[%] _%' THEN 'vmdk:' || resolved.datastore_row_id::VARCHAR
+                || ':' || COALESCE(dk.disk_vcenter_id, '') || ':' || file
+        END AS disk_identity
+    FROM vdisk dk
+    LEFT JOIN resolved_disk_datastores resolved ON resolved.disk_row_id = dk.rowid
+    LEFT JOIN storage_rdm_lun_matches rdm ON rdm.disk_row_id = dk.rowid
+    WHERE dk.owner_matches
+),
+`
+
+const sharedDiskMemberList = `LIST({
+        'VMID': vm_id, 'Name': name, 'Cluster': cluster, 'PowerState': power_state,
+        'File': file, 'Bus': bus, 'Mode': mode
+    } ORDER BY vm_id, file, bus, mode)`
+
+const sharedDiskInventoryQuery = `
+inventory_attachments AS (
+    SELECT
+        COALESCE(member.disk_identity, 'attachment:' || member.disk_row_id::VARCHAR) AS identity,
+        member.vm_id,
+        vm."VM" AS name,
+        vm."Cluster" AS cluster,
+        vm."Powerstate" AS power_state,
+        MAX(member.capacity_mib) AS capacity_mib,
+        BOOL_OR(member.rdm) AS rdm,
+        member.file,
+        member.bus,
+        member.mode,
+        ds."Object ID" AS datastore_id,
+        ds."Name" AS datastore_name
+    FROM disk_identities member
+    JOIN vinfo vm ON vm."VM ID" = member.vm_id
+    LEFT JOIN storage_datastores ds ON ds.datastore_row_id = member.datastore_row_id
+    WHERE member.shared IS TRUE OR member.disk_identity IN (
+        SELECT disk_identity FROM disk_identities WHERE shared IS TRUE
+    )
+    GROUP BY ALL
+),
+inventory_disks AS (
+    SELECT
+        identity,
+        COALESCE(MIN(file), '') AS file,
+        CASE WHEN COUNT(DISTINCT datastore_id) = 1 THEN COALESCE(MIN(datastore_id), '') ELSE '' END AS datastore_id,
+        CASE WHEN COUNT(DISTINCT datastore_id) = 1 THEN COALESCE(MIN(datastore_name), '') ELSE '' END AS datastore_name,
+        MAX(capacity_mib) AS capacity_mib,
+        BOOL_OR(rdm) AS rdm
+    FROM inventory_attachments
+    GROUP BY identity
+),
+inventory_page AS (
+    SELECT * FROM inventory_disks
+    ORDER BY file, datastore_id, identity
+    LIMIT ? OFFSET ?
+),
+inventory_page_members AS (
+    SELECT identity, ` + sharedDiskMemberList + ` AS members
+    FROM inventory_attachments
+    WHERE identity IN (SELECT identity FROM inventory_page)
+    GROUP BY identity
+)
+SELECT
+    totals.total,
+    page.identity IS NOT NULL AS has_disk,
+    COALESCE(page.file, ''),
+    COALESCE(page.datastore_id, ''),
+    COALESCE(page.datastore_name, ''),
+    COALESCE(page.capacity_mib, 0),
+    COALESCE(page.rdm, false),
+    sharing.members
+FROM (SELECT COUNT(*) AS total FROM inventory_disks) totals
+LEFT JOIN inventory_page page ON TRUE
+LEFT JOIN inventory_page_members sharing ON sharing.identity = page.identity
+ORDER BY page.file, page.datastore_id, page.identity
+`
+
+// vmGetQuery loads the selected VM and confirmed members of its shared disks.
+const vmGetQuery = `
 metadata_values AS (
     SELECT metadata.key, list(metadata.value ORDER BY metadata.value) AS values
     FROM vm_metadata metadata
@@ -136,8 +305,8 @@ vm_datastores AS (
     FROM storage_datastores ds
     WHERE EXISTS (
         SELECT 1
-        FROM storage_disk_datastores resolved
-        JOIN filtered_vm fv ON resolved."VM ID" = fv."VM ID"
+        FROM resolved_disk_datastores resolved
+        JOIN vm_disks disk ON disk.rowid = resolved.disk_row_id
         WHERE resolved.datastore_row_id = ds.datastore_row_id
     )
 ),
@@ -154,6 +323,28 @@ guest_disks AS (
     WHERE NULLIF(TRIM(p."Disk Path"), '') IS NOT NULL
     GROUP BY p."VM ID"
 ),
+shared_disk_attachments AS (
+    SELECT DISTINCT
+        selected.disk_row_id,
+        member.vm_id,
+        vm."VM" AS name,
+        vm."Cluster" AS cluster,
+        vm."Powerstate" AS power_state,
+        member.file,
+        member.bus,
+        member.mode
+    FROM disk_identities selected
+    JOIN filtered_vm fv ON fv."VM ID" = selected.vm_id
+    JOIN disk_identities member ON member.disk_identity = selected.disk_identity
+    JOIN vinfo vm ON vm."VM ID" = member.vm_id
+    WHERE selected.shared IS TRUE
+),
+shared_disk_members AS (
+    SELECT disk_row_id, ` + sharedDiskMemberList + ` AS members
+    FROM shared_disk_attachments
+    GROUP BY disk_row_id
+    HAVING COUNT(DISTINCT vm_id) > 1
+),
 disks AS (
     SELECT
         dk."VM ID",
@@ -163,6 +354,7 @@ disks AS (
             'File': COALESCE(dk."Path", dk."Disk Path"),
             'Capacity': COALESCE(dk."Capacity MiB", 0),
             'Shared': dk."Sharing mode",
+            'Members': sharing.members,
             'RDM': dk."Raw",
             'RDMLunUUID': dk."RDM LUN UUID",
             'RDMDeviceName': dk."RDM Device Name",
@@ -205,8 +397,8 @@ disks AS (
         }) AS disks
     FROM vdisk dk
     JOIN filtered_vm fv ON dk."VM ID" = fv."VM ID"
-    LEFT JOIN storage_disk_datastores resolved
-        ON resolved.disk_row_id = dk.rowid AND resolved."VM ID" = dk."VM ID"
+    LEFT JOIN resolved_disk_datastores resolved ON resolved.disk_row_id = dk.rowid
+    LEFT JOIN shared_disk_members sharing ON sharing.disk_row_id = dk.rowid
     LEFT JOIN storage_rdm_lun_matches rdm_match ON rdm_match.disk_row_id = dk.rowid
     LEFT JOIN storage_datastores ds ON ds.datastore_row_id = resolved.datastore_row_id
     LEFT JOIN backing_info ON backing_info.datastore_row_id = ds.datastore_row_id
@@ -418,8 +610,6 @@ SELECT
      FROM metadata_values) AS metadata
 `
 
-// vmOutputQuery is the base aggregated output query that produces one row per VM.
-// Filters should be applied via Where clauses on the VM ID.
 var vmOutputQuery = sq.Select(
 	`v."VM ID" AS id`,
 	`v."VM" AS name`,
@@ -429,6 +619,7 @@ var vmOutputQuery = sq.Select(
 	`COALESCE(v."CPUs", 0) AS cpu_count`,
 	`v."Memory" AS memory`,
 	`COALESCE(d.total_disk, 0) AS disk_size`,
+	`d.shared_disks`,
 	`COALESCE(c.issues_count, 0) AS issue_count`,
 	`COALESCE(i.status, 'not_started') AS status`,
 	`COALESCE(i.details, '') AS details`,
@@ -445,7 +636,19 @@ var vmOutputQuery = sq.Select(
 ).From("vinfo v").
 	LeftJoin(`(SELECT "VM_ID", COUNT(*) AS issues_count FROM concerns GROUP BY "VM_ID") c ON v."VM ID" = c."VM_ID"`).
 	LeftJoin(`(SELECT "VM_ID", COUNT(*) AS critical_count FROM concerns WHERE "Category" = 'Critical' GROUP BY "VM_ID") crit ON v."VM ID" = crit."VM_ID"`).
-	LeftJoin(`(SELECT "VM ID", SUM("Capacity MiB") AS total_disk FROM vdisk GROUP BY "VM ID") d ON v."VM ID" = d."VM ID"`).
+	LeftJoin(`(
+        SELECT
+            "VM ID",
+            SUM("Capacity MiB")::BIGINT AS total_disk,
+            LIST(DISTINCT file ORDER BY file)
+                FILTER (WHERE owner_matches AND "Sharing mode" IS TRUE AND file IS NOT NULL) AS shared_disks
+        FROM (
+            SELECT "VM ID", "Capacity MiB", "Sharing mode", owner_matches,
+                COALESCE("Path", NULLIF("Disk Path", '')) AS file
+            FROM normalized_disks
+        ) disks
+        GROUP BY "VM ID"
+    ) d ON v."VM ID" = d."VM ID"`).
 	LeftJoin(`vm_inspection_status i ON v."VM ID" = i."VM ID"`).
 	LeftJoin(`(
 		SELECT u.vm_id, ARRAY_AGG(DISTINCT grp.name) AS groups
@@ -453,7 +656,8 @@ var vmOutputQuery = sq.Select(
 		JOIN groups grp ON gm.group_id = grp.id
 		, UNNEST(gm.vm_ids) AS u(vm_id)
 		GROUP BY u.vm_id
-	) g ON v."VM ID" = g.vm_id`)
+	) g ON v."VM ID" = g.vm_id`).
+	Prefix("WITH " + normalizedDisksQuery)
 
 var vmPageMetadataQuery = sq.Select("vm_id", "key", "value").
 	From("vm_metadata").
@@ -462,10 +666,11 @@ var vmPageMetadataQuery = sq.Select("vm_id", "key", "value").
 // vmFilterSubquery is the base flat JOIN query for filtering.
 // Filters should be applied via Where clauses, then use the result to get DISTINCT VM IDs.
 var vmFilterSubquery = sq.Select(`DISTINCT v."VM ID"`).
+	Prefix("WITH " + normalizedDisksQuery).
 	From("vinfo v").
 	LeftJoin(`vm_metadata metadata ON metadata.vm_id = v."VM ID"`).
 	LeftJoin(`vcluster vc ON vc."Name" = v."Cluster"`).
-	LeftJoin(`vdisk dk ON v."VM ID" = dk."VM ID"`).
+	LeftJoin(`normalized_disks dk ON v."VM ID" = dk."VM ID"`).
 	LeftJoin(`concerns c ON v."VM ID" = c."VM_ID"`).
 	LeftJoin(`vm_inspection_status i ON v."VM ID" = i."VM ID"`).
 	LeftJoin(`vcpu cpu ON v."VM ID" = cpu."VM ID"`).
@@ -473,7 +678,7 @@ var vmFilterSubquery = sq.Select(`DISTINCT v."VM ID"`).
 	LeftJoin(`vnetwork net ON v."VM ID" = net."VM ID"`).
 	LeftJoin(`(SELECT "VM_ID", COUNT(*) AS issues_count FROM concerns GROUP BY "VM_ID") cc ON v."VM ID" = cc."VM_ID"`).
 	LeftJoin(`(SELECT "VM_ID", COUNT(*) AS critical_count FROM concerns WHERE "Category" = 'Critical' GROUP BY "VM_ID") crit ON v."VM ID" = crit."VM_ID"`).
-	LeftJoin(`(SELECT "VM ID", SUM("Capacity MiB") AS total_disk FROM vdisk GROUP BY "VM ID") d ON v."VM ID" = d."VM ID"`).
+	LeftJoin(`(SELECT "VM ID", SUM("Capacity MiB") AS total_disk FROM normalized_disks GROUP BY "VM ID") d ON v."VM ID" = d."VM ID"`).
 	LeftJoin(`(WITH ` + duckdb_parser.DatastoreResolutionQuery() + `
 		SELECT ds.*, resolved.disk_row_id, resolved."VM ID" AS resolved_vm_id
 		FROM storage_disk_datastores resolved

@@ -81,6 +81,7 @@ func (s *VMStore) List(ctx context.Context, filter sq.Sqlizer, opts ...ListOptio
 		var vm models.VirtualMachineSummary
 		var sqlErr string
 		var inspectionConcernCount int
+		var sharedDisks StringArray
 		var groups StringArray
 		var migrationExcluded bool
 		var labels StringArray
@@ -94,6 +95,7 @@ func (s *VMStore) List(ctx context.Context, filter sq.Sqlizer, opts ...ListOptio
 			&vm.CpuCount,
 			&vm.Memory,
 			&vm.DiskSize,
+			&sharedDisks,
 			&vm.IssueCount,
 			&vm.InspectionStatus.State,
 			&vm.InspectionStatus.Details,
@@ -121,6 +123,7 @@ func (s *VMStore) List(ctx context.Context, filter sq.Sqlizer, opts ...ListOptio
 			vm.InspectionStatus.Error = errors.New(sqlErr)
 		}
 		vm.InspectionConcernCount = inspectionConcernCount
+		vm.SharedDisks = sharedDisks
 		vm.Groups = groups
 		vm.MigrationExcluded = migrationExcluded
 		vm.Labels = labels
@@ -256,9 +259,45 @@ func (s *VMStore) Count(ctx context.Context, filter sq.Sqlizer) (int, error) {
 	return count, err
 }
 
+func (s *VMStore) ListSharedDisks(ctx context.Context, vcenterID string, limit, offset int) ([]models.DiskInventoryEntry, int, error) {
+	topology, err := duckdb_parser.StorageTopologyQuery(ctx, s.db)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	query := "WITH " + normalizedDisksQuery + "," + inventoryDiskCandidatesQuery + topology + ", " + diskIdentitiesQuery + sharedDiskInventoryQuery
+	rows, err := s.db.QueryContext(ctx, query, vcenterID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("querying disk inventory: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	disks := []models.DiskInventoryEntry{}
+	var total int
+	for rows.Next() {
+		var disk models.DiskInventoryEntry
+		var members sharedDiskMembers
+		var hasDisk bool
+		err = rows.Scan(
+			&total, &hasDisk, &disk.File, &disk.DatastoreID, &disk.DatastoreName,
+			&disk.CapacityMiB, &disk.RDM, &members,
+		)
+		if err != nil {
+			return nil, 0, fmt.Errorf("scanning disk inventory: %w", err)
+		}
+
+		if hasDisk {
+			disk.Members = members
+			disks = append(disks, disk)
+		}
+	}
+
+	return disks, total, rows.Err()
+}
+
 // Get returns full VM details by ID, including utilization data from the latest rightsizing report.
 func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
-	topology, err := duckdb_parser.VMStorageTopologyQuery(ctx, s.db)
+	topology, err := duckdb_parser.StorageTopologyQuery(ctx, s.db)
 	if err != nil {
 		return nil, err
 	}
@@ -268,9 +307,8 @@ func (s *VMStore) Get(ctx context.Context, id string) (*models.VM, error) {
 		return nil, fmt.Errorf("building network topology query: %w", err)
 	}
 
-	// Both positional parameters bind to the same VM ID:
-	// the first is used by the topology CTE, the second by filtered_vm.
-	rows, err := s.db.QueryContext(ctx, "WITH "+topology+", "+network+", "+vmGetQuery, id, id)
+	query := "WITH " + normalizedDisksQuery + "," + vmDiskCandidatesQuery + topology + ", " + network + ", " + diskIdentitiesQuery + vmGetQuery
+	rows, err := s.db.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, fmt.Errorf("querying VM %s: %w", id, err)
 	}
@@ -731,6 +769,7 @@ func fromDB(pvm duckdb_models.VM, vmDisks vmDetailDisks) models.VM {
 			File:            d.File,
 			Capacity:        d.Capacity,
 			Shared:          d.Shared,
+			Members:         d.members,
 			RDM:             d.RDM,
 			RDMBacking:      rdmBacking,
 			Bus:             d.Bus,
