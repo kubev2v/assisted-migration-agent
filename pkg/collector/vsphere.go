@@ -11,6 +11,7 @@ import (
 	api "github.com/kubev2v/forklift/pkg/apis/forklift/v1beta1"
 	"github.com/kubev2v/forklift/pkg/controller/provider/container/vsphere"
 	"github.com/kubev2v/forklift/pkg/controller/provider/model"
+	vspheremodel "github.com/kubev2v/forklift/pkg/controller/provider/model/vsphere"
 	webprovider "github.com/kubev2v/forklift/pkg/controller/provider/web"
 	"github.com/kubev2v/forklift/pkg/controller/provider/web/base"
 	web "github.com/kubev2v/forklift/pkg/controller/provider/web/vsphere"
@@ -22,6 +23,16 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
+)
+
+const (
+	parityPollInterval = 10 * time.Second
+	// noDataTimeout bounds the wait when the collector produced nothing at all
+	// (vCenter unreachable / auth failed — the vendored Start() retries forever).
+	noDataTimeout = 5 * time.Minute
+	// stallTimeout bounds the wait once data flows. Must exceed the
+	// worst-case time to receive+commit a single 10k-update chunk.
+	stallTimeout = 20 * time.Minute
 )
 
 type Collector interface {
@@ -62,11 +73,13 @@ func (c *VSphereCollector) Collect(ctx context.Context, creds *models.Credential
 
 	zap.S().Info("starting forklift vSphere collector")
 
-	container, err := startWebContainer(c.collector)
+	container, err := startWebContainer(ctx, c.collector, db)
+	// Keep the container even on error: on a parity timeout it is already
+	// running, and Close relies on c.container to shut the collector down.
+	c.container = container
 	if err != nil {
 		return err
 	}
-	c.container = container
 
 	zap.S().Info("forklift vSphere collection completed (parity reached)")
 	return nil
@@ -140,7 +153,7 @@ func createDB(provider *api.Provider, path string) (libmodel.DB, error) {
 
 // startWebContainer starts the forklift web container which triggers collection.
 // It blocks until the collector reaches parity (fully synchronized with vCenter).
-func startWebContainer(collector *vsphere.Collector) (*libcontainer.Container, error) {
+func startWebContainer(ctx context.Context, collector *vsphere.Collector, db libmodel.DB) (*libcontainer.Container, error) {
 	container := libcontainer.New()
 	if err := container.Add(collector); err != nil {
 		return nil, err
@@ -168,17 +181,81 @@ func startWebContainer(collector *vsphere.Collector) (*libcontainer.Container, e
 
 	// Wait for collector to reach parity (fully synchronized with vCenter)
 	// This matches the migration-planner implementation
-	const maxRetries = 300 // 5 minutes timeout (300 * 1 second)
-	for i := 0; i < maxRetries; i++ {
-		time.Sleep(1 * time.Second)
-		if collector.HasParity() {
-			zap.S().Debug("collector reached parity")
-			return container, nil
-		}
-		if i > 0 && i%30 == 0 {
-			zap.S().Infof("waiting for vSphere collection... (%d seconds)", i)
-		}
+	if err := waitForParity(ctx, collector, db, parityPollInterval, noDataTimeout, stallTimeout); err != nil {
+		return container, err
 	}
 
-	return container, fmt.Errorf("timed out waiting for collector parity")
+	return container, nil
+}
+
+// parityChecker is the slice of the forklift collector API the parity wait
+// depends on. An interface keeps the wait logic unit-testable without a live
+// vCenter connection.
+type parityChecker interface {
+	HasParity() bool
+}
+
+// waitForParity polls the collector's parity flag while watching the SQLite
+// DB grow. Fails fast when the collector never produces data, and only gives
+// up mid-collection when row counts stop growing for stallTimeout.
+func waitForParity(ctx context.Context, collector parityChecker, db libmodel.DB, pollInterval, noData, stall time.Duration) error {
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	start := time.Now()
+	lastCount := int64(-1)
+	lastProgress := time.Now()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("vSphere collection canceled: %w", ctx.Err())
+		case <-ticker.C:
+		}
+
+		if collector.HasParity() {
+			zap.S().Infof("collector reached parity in %s", time.Since(start).Round(time.Second))
+			return nil
+		}
+
+		count, err := inventoryCount(db)
+		if err != nil {
+			// Transient read failure (e.g. locked) — treat as no signal.
+			zap.S().Debugw("inventory progress probe failed", "error", err)
+		} else if count > lastCount {
+			zap.S().Infof("collecting inventory from vCenter: %d objects so far (%s elapsed)",
+				count, time.Since(start).Round(time.Second))
+			lastCount = count
+			lastProgress = time.Now()
+		}
+
+		if lastCount <= 0 {
+			if time.Since(start) >= noData {
+				return fmt.Errorf("timed out waiting for collector parity: no inventory data after %s", noData)
+			}
+		} else if time.Since(lastProgress) >= stall {
+			return fmt.Errorf("timed out waiting for collector parity: no progress for %s (last seen %d objects, %s elapsed)",
+				stall, lastCount, time.Since(start).Round(time.Second))
+		}
+	}
+}
+
+// inventoryCount sums rows across the main inventory tables.
+// Safe during collection: WAL mode + the DB's reader pool.
+func inventoryCount(db libmodel.DB) (int64, error) {
+	var total int64
+	for _, m := range []libmodel.Model{
+		&vspheremodel.VM{},
+		&vspheremodel.Host{},
+		&vspheremodel.Cluster{},
+		&vspheremodel.Datastore{},
+		&vspheremodel.Network{},
+	} {
+		n, err := db.Count(m, nil)
+		if err != nil {
+			return 0, err
+		}
+		total += n
+	}
+	return total, nil
 }
