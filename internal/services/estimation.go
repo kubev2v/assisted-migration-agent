@@ -19,7 +19,7 @@ import (
 
 type EstimationService struct {
 	store            *store.Store
-	inventoryBuilder InventoryBuilder
+	inventoryService *InventoryService
 }
 
 type estimationRun struct {
@@ -27,10 +27,10 @@ type estimationRun struct {
 	context models.EstimationContext
 }
 
-func NewEstimationService(st *store.Store, builder InventoryBuilder) *EstimationService {
+func NewEstimationService(st *store.Store, inventoryService *InventoryService) *EstimationService {
 	return &EstimationService{
 		store:            st,
-		inventoryBuilder: builder,
+		inventoryService: inventoryService,
 	}
 }
 
@@ -174,7 +174,7 @@ func newEstimationRun(params models.MigrationEstimationRequestParams) (*estimati
 }
 
 func (s *EstimationService) estimationInventory(ctx context.Context, expression string) (*inventory.VMsData, error) {
-	vms, _, err := NewVMService(s.store).List(ctx, VMListParams{Expression: expression})
+	vms, _, err := NewVMService(s.store, s.inventoryService).List(ctx, VMListParams{Expression: expression})
 	if err != nil {
 		return nil, fmt.Errorf("listing VMs for estimation: %w", err)
 	}
@@ -188,9 +188,7 @@ func (s *EstimationService) estimationInventory(ctx context.Context, expression 
 		vmIDs = append(vmIDs, vm.ID)
 	}
 
-	// TODO: We should add the inventory service the mechanism to build the inventories. both group and estimation have the parser to build it.
-	// that's should be replace with inventory service
-	inv, err := s.inventoryBuilder.BuildInventory(ctx, vmIDs)
+	inv, err := s.inventoryService.BuildInventory(ctx, vmIDs)
 	if err != nil {
 		return nil, fmt.Errorf("building inventory for estimation: %w", err)
 	}

@@ -428,6 +428,7 @@ func seedCollection(t *testing.T, folder, name string, preexisting, latest bool)
 		require.NoError(t, err)
 	}
 	if latest {
+		require.NoError(t, duckdb_parser.New(db, nil).Init())
 		require.NoError(t, RunCollection(context.Background(), db, strings.TrimSuffix(name, ".duckdb")))
 	}
 	require.NoError(t, db.Close())

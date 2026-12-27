@@ -20,7 +20,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
-	"github.com/kubev2v/migration-planner/pkg/inventory"
 	"github.com/kubev2v/migration-planner/pkg/opa"
 
 	"github.com/kubev2v/assisted-migration-agent/pkg/converters"
@@ -607,7 +606,7 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 				return result, nil
 			},
 		},
-		// 9. Inventory: build the inventory JSON with embedded cluster utilization and persist.
+		// 9. Inventory: build the inventory JSON with embedded cluster utilization.
 		{
 			Status: func() models.CollectorStatus {
 				return models.CollectorStatus{State: models.CollectorStateParsing}
@@ -621,51 +620,16 @@ func (f *vCenterCollectorWorkFactory) Build() work.WorkBuilder[models.CollectorS
 
 				log.Info("building inventory with utilization from duckdb")
 
-				inv, err := parser.BuildInventory(ctx, nil)
+				inv, err := NewInventoryService(st).BuildInventory(ctx, nil)
 				if err != nil {
 					log.Errorw("failed to build inventory", "error", err)
 					r.Err = fmt.Errorf("error building inventory: %w", err)
 					return r, err
 				}
 
-				_, clusters, clErr := st.RightSizing().ListLatestClusterUtilization(ctx, "")
-				if clErr != nil {
-					log.Warnw("failed to fetch cluster utilization, continuing without it", "error", clErr)
-				} else if len(clusters) > 0 {
-					utilizationByClusterID := make(map[string]*inventory.ClusterUtilization, len(clusters))
-					for _, c := range clusters {
-						utilizationByClusterID[c.ClusterID] = &inventory.ClusterUtilization{
-							// Values are already safe: the SQL query uses NULLIF to avoid division-by-zero,
-							// and sql.NullFloat64 maps NULL to 0.
-							CpuAvg:     c.CpuAvg,
-							CpuP95:     c.CpuP95,
-							CpuMax:     c.CpuMax,
-							MemAvg:     min(c.MemAvg, 100),
-							MemP95:     min(c.MemP95, 100),
-							MemMax:     min(c.MemMax, 100),
-							Confidence: c.Confidence,
-						}
-					}
-					embeddedCount := 0
-					for clusterID := range inv.Clusters {
-						if util, exists := utilizationByClusterID[clusterID]; exists {
-							clusterData := inv.Clusters[clusterID]
-							clusterData.ClusterUtilization = util
-							inv.Clusters[clusterID] = clusterData
-							embeddedCount++
-						}
-					}
-					log.Infow("embedded cluster utilization into inventory", "embedded_count", embeddedCount, "total_clusters", len(inv.Clusters))
-				}
-
 				invBytes, err := json.Marshal(converters.ToAPI(inv))
 				if err != nil {
 					r.Err = fmt.Errorf("failed to marshal the inventory: %w", err)
-					return r, err
-				}
-
-				if err := st.Inventory().Save(ctx, invBytes); err != nil {
-					r.Err = err
 					return r, err
 				}
 

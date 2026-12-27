@@ -90,9 +90,6 @@ func mockCollectorBuilder(st *store.Store, connectErr, collectErr, processErr er
 								return r, nil
 							}
 							r.Inventory = []byte(`{"vms":[]}`)
-							if err := st.Inventory().Save(ctx, r.Inventory); err != nil {
-								r.Err = err
-							}
 							return r, nil
 						},
 					},
@@ -252,9 +249,10 @@ var _ = Describe("CollectorService", func() {
 				return srv.GetStatus().State
 			}).Should(Equal(models.CollectorStateCollected))
 
-			inv, err := st.Inventory().Get(context.TODO())
-			Expect(err).NotTo(HaveOccurred())
-			Expect(inv).ToNot(BeNil())
+			Eventually(func() []models.Event {
+				events, _ := st.Outbox().Get(ctx)
+				return events
+			}).Should(HaveLen(1))
 		})
 
 		It("should write an inventory update event to the outbox on successful collection", func() {
@@ -332,8 +330,6 @@ var _ = Describe("CollectorService", func() {
 
 	Context("NewCollectorService with existing inventory", func() {
 		It("should start in collected state when inventory exists", func() {
-			err := st.Inventory().Save(ctx, []byte(`{"vms":[]}`))
-			Expect(err).NotTo(HaveOccurred())
 
 			collectorSrv := services.NewCollectorService(nil)
 

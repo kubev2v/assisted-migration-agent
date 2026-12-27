@@ -66,7 +66,7 @@ func NewSizerService(st *store.Store) *SizerService {
 func (s *SizerService) CalculateClusterRequirements(ctx context.Context, form models.ClusterRequirementsRequestForm) (*models.ClusterRequirementsResponse, error) {
 	form = form.WithDefaults()
 
-	vms, total, err := NewVMService(s.store).List(ctx, VMListParams{Expression: form.Expression})
+	vms, total, err := NewVMService(s.store, NewInventoryService(s.store)).List(ctx, VMListParams{Expression: form.Expression})
 	if err != nil {
 		return nil, fmt.Errorf("listing VMs for sizing: %w", err)
 	}

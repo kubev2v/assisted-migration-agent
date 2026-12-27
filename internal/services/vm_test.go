@@ -50,7 +50,7 @@ var _ = Describe("VMService", func() {
 			return test.InsertVMs(ctx, db)
 		})).To(Succeed())
 
-		srv = services.NewVMService(st)
+		srv = services.NewVMService(st, services.NewInventoryService(st))
 	})
 
 	AfterEach(func() {

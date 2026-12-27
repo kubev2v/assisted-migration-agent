@@ -379,12 +379,12 @@ var _ = Describe("RVTools work", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(files).To(HaveLen(1))
 
-		db, err := store.NewConnection(nil, files[0])
+		database, err := pool.Latest()
 		Expect(err).NotTo(HaveOccurred())
-		defer func() { _ = db.Close() }()
-
-		inventoryStore := store.NewInventoryStore(db)
-		stored, err := inventoryStore.Get(ctx)
+		st, err := database.Store()
+		Expect(err).NotTo(HaveOccurred())
+		inventoryService := NewInventoryService(st)
+		stored, err := inventoryService.GetInventory(ctx)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stored.Data).To(Equal(result.Inventory))
 
@@ -413,7 +413,7 @@ var _ = Describe("RVTools work", func() {
 		Expect(string(host["serialNumber"])).To(Equal(`"SN-1"`))
 
 		// Per-source inventory survives the temporary-DB append as well as aggregation.
-		subset, err := inventoryStore.GetByID(ctx, "vc-1")
+		subset, err := inventoryService.GetVCenterInventory(ctx, "vc-1")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(subset.Filename).To(HaveValue(Equal("original_export.xlsx")))
 		var sourceInventory struct {

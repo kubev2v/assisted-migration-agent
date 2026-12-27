@@ -72,10 +72,6 @@ var _ = Describe("GetCollectorStatus handler", func() {
 		})).To(Succeed())
 		pool.Add(collDB)
 
-		collSt, err := collDB.Store()
-		Expect(err).NotTo(HaveOccurred())
-		Expect(collSt.Inventory().Save(ctx, []byte(`{"vms":1}`))).To(Succeed())
-
 		keyMgr, err := crypto.NewKeyManager("")
 		Expect(err).NotTo(HaveOccurred())
 

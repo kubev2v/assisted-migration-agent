@@ -336,7 +336,7 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 		})
 	}
 
-	// 3. Inventory: build the inventory JSON and persist.
+	// 3. Inventory: build the payload from the merged source data.
 	units = append(units, work.WorkUnit[models.CollectorStatus, models.CollectorResult]{
 		Status: func() models.CollectorStatus {
 			return models.CollectorStatus{State: models.CollectorStateParsing}
@@ -349,8 +349,7 @@ func (f *rvtoolsWorkFactory) Build() work.WorkBuilder[models.CollectorStatus, mo
 			}
 
 			log.Info("building inventory from rvtools data")
-			parser := duckdb_parser.New(st.Querier(), f.validator)
-			inv, err := parser.BuildInventory(ctx, nil)
+			inv, err := NewInventoryService(st).BuildInventory(ctx, nil)
 			if err != nil {
 				r.Err = fmt.Errorf("error building inventory: %w", err)
 				return r, r.Err

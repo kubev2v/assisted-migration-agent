@@ -65,7 +65,7 @@ func (h *Handler) GetLatestInventory(c *gin.Context, params v2api.GetLatestInven
 // ── Private shared logic ───────────────────────────────────────────────
 
 func (h *Handler) getInventory(c *gin.Context, invSvc *services.InventoryService) {
-	inv, err := invSvc.GetInventory(c.Request.Context())
+	inv, err := invSvc.BuildInventory(c.Request.Context(), nil)
 	if err != nil {
 		if srvErrors.IsResourceNotFoundError(err) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -73,12 +73,6 @@ func (h *Handler) getInventory(c *gin.Context, invSvc *services.InventoryService
 		}
 		zap.S().Named("inventory_handler").Errorw("failed to get inventory", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	var inventory v1alpha1.Inventory
-	if err := json.Unmarshal(inv.Data, &inventory); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("error unmarshalling inventory: %v", err)})
 		return
 	}
 
@@ -92,7 +86,7 @@ func (h *Handler) getInventory(c *gin.Context, invSvc *services.InventoryService
 	c.JSON(http.StatusOK, v2api.Inventory{
 		Inventory: v1alpha1.UpdateInventory{
 			AgentId:   agentID,
-			Inventory: inventory,
+			Inventory: *converters.ToAPI(inv),
 		},
 	})
 }
@@ -105,7 +99,7 @@ func (h *Handler) getInventoryBundle(c *gin.Context, invSvc *services.InventoryS
 	ctx := c.Request.Context()
 	log := zap.S().Named("inventory_handler")
 
-	inv, err := invSvc.GetInventory(ctx)
+	inv, err := invSvc.BuildInventory(ctx, nil)
 	if err != nil {
 		if srvErrors.IsResourceNotFoundError(err) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -137,8 +131,14 @@ func (h *Handler) getInventoryBundle(c *gin.Context, invSvc *services.InventoryS
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 
-	// Main inventory: inv.Data is already the marshaled v1alpha1.Inventory JSON.
-	if err := writeZipEntry(zw, "inventory.json", inv.Data); err != nil {
+	inventoryData, err := json.Marshal(converters.ToAPI(inv))
+	if err != nil {
+		log.Errorw("failed to marshal main inventory", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to build inventory bundle"})
+		return
+	}
+
+	if err := writeZipEntry(zw, "inventory.json", inventoryData); err != nil {
 		log.Errorw("failed to write main inventory to bundle", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to build inventory bundle"})
 		return

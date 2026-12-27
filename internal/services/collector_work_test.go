@@ -122,15 +122,7 @@ var _ = Describe("Collector work collection time", func() {
 		Expect(enabled).To(BeTrue())
 	})
 
-	It("persists the returned inventory with host storage", func() {
-		db, err := store.NewConnection(nil, files[0])
-		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(db.Close)
-
-		var stored []byte
-		Expect(db.QueryRowContext(ctx, "SELECT data FROM inventory LIMIT 1").Scan(&stored)).To(Succeed())
-		Expect(stored).To(Equal(result.Inventory))
-
+	It("returns the inventory with host storage", func() {
 		const adapters = `[{"device":"vmhba1","key":"hba-1","protocol":"FibreChannel","nodeWwn":"000123","portWwn":"000456"}]`
 		const luns = `[{"canonicalName":"naa.001","key":"lun-1","vendor":"NETAPP","model":"LUN","adapterDevices":["vmhba1"]}]`
 
@@ -141,7 +133,7 @@ var _ = Describe("Collector work collection time", func() {
 				} `json:"infra"`
 			} `json:"vcenter"`
 		}
-		Expect(json.Unmarshal(stored, &inventory)).To(Succeed())
+		Expect(json.Unmarshal(result.Inventory, &inventory)).To(Succeed())
 		Expect(inventory.VCenter.Infra.Hosts).To(HaveLen(1))
 
 		host := inventory.VCenter.Infra.Hosts[0]
