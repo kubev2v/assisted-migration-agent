@@ -283,8 +283,8 @@ func (h *Handler) UpdateApplianceRule(c *gin.Context, ruleId string) {
 	c.JSON(status, apiRule)
 }
 
-// DeleteApplianceRule removes an appliance rule. Deleting a rule that does not
-// exist is not an error.
+// DeleteApplianceRule removes a custom appliance rule. Deleting a rule that
+// does not exist is not an error.
 // (DELETE /appliances/rules/{ruleId})
 func (h *Handler) DeleteApplianceRule(c *gin.Context, ruleId string) {
 	svc, err := h.svc.ApplianceRulesService()
@@ -299,6 +299,11 @@ func (h *Handler) DeleteApplianceRule(c *gin.Context, ruleId string) {
 	}
 
 	if err := svc.Delete(c.Request.Context(), rid); err != nil {
+		if srvErrors.IsInvalidRuleError(err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

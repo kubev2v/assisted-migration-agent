@@ -1123,7 +1123,7 @@ paths:
           description: Internal server error
     delete:
       tags: [Appliances]
-      summary: Delete an appliance rule
+      summary: Delete a custom appliance rule
       operationId: deleteApplianceRule
       parameters:
         - name: ruleId
@@ -1136,7 +1136,7 @@ paths:
         '204':
           description: Rule deleted, or no rule had this id
         '400':
-          description: Rule ID is not a number
+          description: Invalid rule ID or the rule is built in
         '500':
           description: Internal server error
 
