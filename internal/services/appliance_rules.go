@@ -140,10 +140,22 @@ func (s *ApplianceRulesService) Update(ctx context.Context, r models.Rule) (rule
 	return rule, created, nil
 }
 
-// DeleteRule removes a rule and its conditions. Deleting a rule that does not
-// exist is not an error.
+// Delete removes a custom rule and its conditions. Deleting a rule that does
+// not exist is not an error.
 func (s *ApplianceRulesService) Delete(ctx context.Context, id int64) error {
 	return s.store.WithTx(ctx, func(txCtx context.Context) error {
+		rule, err := s.Get(txCtx, id)
+		if err != nil {
+			if svcErrors.IsResourceNotFoundError(err) {
+				return nil
+			}
+			return err
+		}
+
+		if rule.RuleKind == models.DefaultRule {
+			return svcErrors.NewInvalidRuleError("built-in rules cannot be deleted")
+		}
+
 		return s.store.ApplianceRules().DeleteRule(txCtx, id)
 	})
 }

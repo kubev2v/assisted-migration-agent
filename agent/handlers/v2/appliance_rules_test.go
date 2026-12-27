@@ -752,6 +752,39 @@ var _ = Describe("Appliance rule handlers", Ordered, func() {
 	})
 
 	Context("DELETE /appliances/rules/{ruleId}", func() {
+		It("should reject deletion of a built-in rule and preserve its conditions", func() {
+			var id string
+			err := sqlDB.QueryRowContext(ctx, `
+				INSERT INTO rules (name, vendor, category, confidence, kind)
+				VALUES ('oracle-oda', 'Oracle', 'Database', ?, ?)
+				RETURNING id
+			`, models.ConfidenceHighLevel, models.DefaultRule).Scan(&id)
+			Expect(err).NotTo(HaveOccurred())
+
+			_, err = sqlDB.ExecContext(ctx, `
+				INSERT INTO rule_conditions (rule_id, name, tier, expression)
+				VALUES (?, 'annotation', 1, ?)
+			`, id, `Name ~ /^ORA-/`)
+			Expect(err).NotTo(HaveOccurred())
+
+			path := "/appliances/rules/" + id
+			before := send(http.MethodGet, path, nil)
+			Expect(before.Code).To(Equal(http.StatusOK))
+
+			var rule v2api.ApplianceRule
+			Expect(json.Unmarshal(before.Body.Bytes(), &rule)).To(Succeed())
+			Expect(rule.Kind).To(Equal(v2api.ApplianceRuleKindDefault))
+			Expect(rule.Conditions).To(HaveLen(1))
+
+			deleted := send(http.MethodDelete, path, nil)
+			Expect(deleted.Code).To(Equal(http.StatusBadRequest))
+			Expect(deleted.Body.String()).To(MatchJSON(`{"error":"invalid appliance rule: built-in rules cannot be deleted"}`))
+
+			after := send(http.MethodGet, path, nil)
+			Expect(after.Code).To(Equal(http.StatusOK))
+			Expect(after.Body.String()).To(MatchJSON(before.Body.String()))
+		})
+
 		// Given a stored rule
 		// When it is deleted
 		// Then the response is empty and the rule is gone
