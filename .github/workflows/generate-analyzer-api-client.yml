@@ -28,12 +28,12 @@ jobs:
 
       - name: Determine version
         id: version
-        uses: kubev2v/migration-planner-workflows/.github/actions/determine-version@5aaee1ef6b9d154c24963d5a6f8e8720485be110 # main
+        uses: kubev2v/migration-planner-workflows/.github/actions/determine-version@ddbcd49381dd58cbd01db135056a4495bac39bd0 # main
 
   generate-client:
     name: Generate and publish offline analyzer API client
     needs: version
-    uses: kubev2v/migration-planner-workflows/.github/workflows/generate-and-publish.yml@5aaee1ef6b9d154c24963d5a6f8e8720485be110 # main
+    uses: kubev2v/migration-planner-workflows/.github/workflows/generate-and-publish.yml@ddbcd49381dd58cbd01db135056a4495bac39bd0 # main
     with:
       openapi-spec-url: "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/analyzer/api/v1/openapi.yaml"
       package-name: "@openshift-migration-advisor/offline-analyzer-sdk"

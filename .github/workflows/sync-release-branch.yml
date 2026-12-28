@@ -12,5 +12,5 @@ permissions:
 jobs:
   sync:
     name: Sync Release Branch
-    uses: kubev2v/migration-planner-workflows/.github/workflows/sync-release-branch.yml@5aaee1ef6b9d154c24963d5a6f8e8720485be110 # main
+    uses: kubev2v/migration-planner-workflows/.github/workflows/sync-release-branch.yml@ddbcd49381dd58cbd01db135056a4495bac39bd0 # main
     secrets: inherit
