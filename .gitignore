@@ -38,6 +38,7 @@ forecaster-demo-*.log
 # Forecaster filler image assets (built by scripts/build-filler-image.sh)
 pkg/vmware/assets/alpine-filler.raw.gz
 pkg/vmware/assets/seed.iso.gz
+pkg/vmware/assets/inspection-helper.iso
 
 # OPA policies (downloaded by make setup-opa-policies)
 policies/
