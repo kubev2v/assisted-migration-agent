@@ -152,37 +152,28 @@ func DeployFillerImage(ctx context.Context, c *vim25.Client, dc *object.Datacent
 	// Step 4: Upload seed ISO
 	log.Infow("uploading seed ISO to datastore")
 	seedDSPath := fmt.Sprintf("%s/seed.iso", importDir)
-
-	tmpDir, err := os.MkdirTemp("", "filler-seed-*")
-	if err != nil {
-		return paths, cleanup, fmt.Errorf("failed to create temp dir: %w", err)
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-
-	isoTmpPath := tmpDir + "/seed.iso"
-	if err := decompressGzFile(seedISOPath, isoTmpPath); err != nil {
-		return paths, cleanup, fmt.Errorf("failed to decompress seed ISO: %w", err)
-	}
-
-	isoFile, err := os.Open(isoTmpPath)
-	if err != nil {
-		return paths, cleanup, fmt.Errorf("failed to open seed ISO: %w", err)
-	}
-	defer func() { _ = isoFile.Close() }()
-
-	isoStat, err := isoFile.Stat()
-	if err != nil {
-		return paths, cleanup, fmt.Errorf("failed to stat seed ISO: %w", err)
-	}
-	isoUpload := soap.DefaultUpload
-	isoUpload.ContentLength = isoStat.Size()
-	if err := ds.Upload(ctx, isoFile, seedDSPath, &isoUpload); err != nil {
+	if err := uploadGzFile(ctx, ds, seedISOPath, seedDSPath); err != nil {
 		return paths, cleanup, fmt.Errorf("failed to upload seed ISO: %w", err)
 	}
 	paths.SeedISO = seedDSPath
 	log.Infow("seed ISO uploaded", "path", seedDSPath)
 
 	return paths, cleanup, nil
+}
+
+// uploadGzFile decompresses a local .gz file and uploads it to dsPath on ds.
+func uploadGzFile(ctx context.Context, ds *object.Datastore, gzPath, dsPath string) error {
+	tmpDir, err := os.MkdirTemp("", "upload-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	file := filepath.Join(tmpDir, filepath.Base(dsPath))
+	if err := decompressGzFile(gzPath, file); err != nil {
+		return fmt.Errorf("failed to decompress %s: %w", gzPath, err)
+	}
+	return ds.UploadFile(ctx, file, dsPath, nil)
 }
 
 // decompressGzFile decompresses a gzipped file to an output path.
