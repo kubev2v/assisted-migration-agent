@@ -2,4 +2,4 @@
 AGENT_UI_IMAGE_TAG=6907e75a4ce3b6c618c07eee03c693cc8bd4b554
 
 # UI image commit used by the Rvtool Offline Analyzer container build.
-OFFLINE_ANALYZER_UI_IMAGE_TAG=6907e75a4ce3b6c618c07eee03c693cc8bd4b554
+OFFLINE_ANALYZER_UI_IMAGE_TAG=ead64e43dcc0e202b04d40193814e95bcdb14696
