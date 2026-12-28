@@ -51,7 +51,7 @@ jobs:
   # Validate commit messages
   validate-commits:
     needs: config
-    uses: kubev2v/migration-planner-workflows/.github/workflows/validate-commit-messages.yml@5aaee1ef6b9d154c24963d5a6f8e8720485be110 # main
+    uses: kubev2v/migration-planner-workflows/.github/workflows/validate-commit-messages.yml@ddbcd49381dd58cbd01db135056a4495bac39bd0 # main
     with:
       types: ${{ needs.config.outputs.allowed-types }}
       jira-pattern: ${{ needs.config.outputs.jira-pattern }}
