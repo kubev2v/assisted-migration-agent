@@ -73,6 +73,12 @@ qemu-img convert -O raw \
 cmp disk.raw read.raw || { echo "FAIL: the export differs from the disk"; exit 1; }
 echo "Export matches the disk"
 
+mkdir ca-only && cp ca-cert.pem ca-only/
+if qemu-img info --object "tls-creds-x509,id=tls1,dir=$WORK_DIR/ca-only,endpoint=client" \
+    --image-opts "driver=nbd,host=127.0.0.1,port=20809,tls-creds=tls1,tls-hostname=nbd-server" >/dev/null 2>&1; then
+    echo "FAIL: the NBD server accepted a client without a certificate"; exit 1
+fi
+
 if "${NO_CERT[@]}" https://nbd-server:18443/disks >/dev/null 2>&1; then
     echo "FAIL: the helper answered a client without a certificate"; exit 1
 fi
