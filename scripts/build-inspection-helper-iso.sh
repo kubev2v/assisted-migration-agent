@@ -109,14 +109,18 @@ get() {
 }
 umask 077
 mkdir -p "$certs"
+(
+# The agent sends these once the helper has an IP, which the server certificate names.
+until cert=$(get cert) && [ -n "$cert" ]; do sleep 2; done
 get ca | base64 -d > "$certs/ca-cert.pem"
-get cert | base64 -d > "$certs/server-cert.pem"
+echo "$cert" | base64 -d > "$certs/server-cert.pem"
 get key | base64 -d > "$certs/server-key.pem"
 vmware-rpctool "info-set guestinfo.oma.key ''" >/dev/null 2>&1
-(while :; do
+while :; do
     /usr/local/bin/nbd-orchestrator -certs-dir="$certs" -tls=true
     sleep 2
-done) &
+done
+) &
 EOF
 chmod 755 "$ROOT/etc/local.d/oma-helper.start"
 
