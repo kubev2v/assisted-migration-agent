@@ -149,7 +149,8 @@ LABEL helper
   INITRD /boot/initrd.gz
   APPEND console=tty0 console=ttyS0 net.ifnames=0 quiet
 EOF
-(cd "$ROOT" && find . | cpio -o -H newc --quiet | gzip -9) > "$ISO_DIR/boot/initrd.gz"
+# Prune /proc's contents in case the umount above failed; keep the mountpoint.
+(cd "$ROOT" && find . -path './proc/*' -prune -o -print | cpio -o -H newc --quiet | gzip -9) > "$ISO_DIR/boot/initrd.gz"
 mkdir -p "$OUTPUT_DIR"
 "$MKISO" -quiet -o "$OUTPUT_DIR/inspection-helper.iso" -V OMA_HELPER -J -R \
     -b isolinux/isolinux.bin -c isolinux/boot.cat \
