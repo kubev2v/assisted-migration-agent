@@ -54,7 +54,19 @@ func (s *EstimationService) CalculateMigrationEstimation(ctx context.Context, pa
 		return nil, err
 	}
 
-	results := run.calculate(vmData.Total, float64(vmData.DiskGB.Total))
+	vmCount := vmData.Total
+	diskGB := float64(vmData.DiskGB.Total)
+	excluded := vmData.ComplexityDistribution[strconv.Itoa(complexity.ScoreOutOfScope)]
+	if excluded.VMCount > 0 {
+		vmCount = max(0, vmCount-excluded.VMCount)
+		// Bucket sizes are rounded in TiB, while inventory totals are whole GiB.
+		diskGB = max(0, diskGB-excluded.TotalSizeTB*1024)
+		if vmCount == 0 {
+			diskGB = 0
+		}
+	}
+
+	results := run.calculate(vmCount, diskGB)
 
 	return &models.MigrationEstimationResult{
 		Estimation:        results,
@@ -90,7 +102,7 @@ func (s *EstimationService) CalculateMigrationEstimationByComplexity(ctx context
 			TotalSizeTB: bucket.TotalSizeTB,
 		}
 
-		if bucket.VMCount != 0 {
+		if bucket.VMCount != 0 && complexity.IsEstimationEligible(score) {
 			// The parser reports TiB; calculators use GiB, as does DiskGB.Total.
 			entry.Estimation = run.calculate(bucket.VMCount, bucket.TotalSizeTB*1024)
 		}

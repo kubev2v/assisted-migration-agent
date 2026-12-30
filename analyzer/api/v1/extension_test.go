@@ -19,6 +19,20 @@ func TestExtension(t *testing.T) {
 	RunSpecs(t, "Analyzer API V1 Extension Suite")
 }
 
+var _ = Describe("NewMigrationEstimationByComplexityResponseFromModel", func() {
+	It("keeps out-of-scope inventory in the response without an estimate", func() {
+		response := v1.NewMigrationEstimationByComplexityResponseFromModel(models.MigrationEstimationByComplexityResult{
+			ComplexityByOSDisk: []models.OSDiskEstimationEntry{{Score: -1, VMCount: 3, TotalSizeTB: 61}},
+			ComplexityMatrix:   models.ComplexityMatrix{-1: {1: -1, 2: -1, 3: -1, 4: -1}},
+		})
+
+		Expect(response.ComplexityMatrix["-1"]["4"]).To(Equal(-1))
+		data, err := json.Marshal(response.ComplexityByOsDisk)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(data).To(MatchJSON(`[{"score":-1,"vmCount":3,"totalDiskSizeTB":61}]`))
+	})
+})
+
 var _ = Describe("Cluster requirements API contract", func() {
 	It("accepts a filtered sizing request without a planner cluster ID", func() {
 		spec, err := v1.GetSwagger()

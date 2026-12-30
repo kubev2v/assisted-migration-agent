@@ -19,8 +19,8 @@ require (
 	github.com/jzelinskie/cobrautil/v2 v2.0.0-20260922163232-4fb24ed00480
 	github.com/klauspost/compress v1.21.0
 	github.com/kubev2v/forklift v0.0.0-20261209080758-f277a611b8df
-	github.com/kubev2v/migration-planner v0.37.0
-	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346
+	github.com/kubev2v/migration-planner v0.33.1-0.20261229103659-77c7f51a0f40
+	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261229102932-7db4ab3ca2c0
 	github.com/kubev2v/vm-migration-detective v0.0.0-20261216082140-58c10de4eaf1
 	github.com/oapi-codegen/gin-middleware v1.2.1
 	github.com/oapi-codegen/runtime v1.10.0
@@ -136,7 +136,7 @@ require (
 	github.com/go-playground/locales v0.14.2 // indirect
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
-	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
+	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
 	github.com/gobwas/glob v1.1.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
@@ -209,7 +209,7 @@ require (
 	github.com/opencontainers/cgroups v0.1.0 // indirect
 	github.com/opencontainers/runtime-tools v0.9.1-0.20261017090856-bd3b0bd00f44 // indirect
 	github.com/opencontainers/selinux v1.15.1 // indirect
-	github.com/openshift/api v0.0.0-20261218162120-4e7beddeee61 // indirect
+	github.com/openshift/api v0.0.0-20261222181903-40a487067b99 // indirect
 	github.com/openshift/client-go v0.0.0-20261109191322-505de3dc15d7 // indirect
 	github.com/openshift/custom-resource-status v1.1.2 // indirect
 	github.com/openshift/imagebuilder v1.2.22 // indirect
