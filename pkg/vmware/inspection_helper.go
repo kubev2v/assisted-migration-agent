@@ -12,6 +12,7 @@ import (
 	"github.com/vmware/govmomi/fault"
 	"github.com/vmware/govmomi/object"
 	"github.com/vmware/govmomi/property"
+	"github.com/vmware/govmomi/task"
 	"github.com/vmware/govmomi/view"
 	"github.com/vmware/govmomi/vim25"
 	"github.com/vmware/govmomi/vim25/types"
@@ -92,23 +93,55 @@ func CreateHelper(ctx context.Context, c *vim25.Client, spec HelperSpec) (*objec
 		ExtraConfig:  []types.BaseOptionValue{&types.OptionValue{Key: "disk.EnableUUID", Value: "TRUE"}},
 	}
 
-	task, err := spec.Folder.CreateVM(ctx, config, spec.Pool, spec.Host)
+	create, err := spec.Folder.CreateVM(ctx, config, spec.Pool, spec.Host)
 	if err != nil {
 		return nil, fmt.Errorf("creating helper %s: %w", spec.Name, err)
 	}
-	result, err := task.WaitForResult(ctx)
+	result, err := waitTask(ctx, create)
 	if err != nil {
-		return nil, fmt.Errorf("creating helper %s: %w", spec.Name, err)
+		return nil, fmt.Errorf("creating helper %s: %w", spec.Name, errors.Join(err, abandonCreate(c, create)))
 	}
 	vm := object.NewVirtualMachine(c, result.Result.(types.ManagedObjectReference))
 
-	if task, err = vm.PowerOn(ctx); err == nil {
-		err = task.Wait(ctx)
+	powerOn, err := vm.PowerOn(ctx)
+	if err == nil {
+		_, err = waitTask(ctx, powerOn)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("powering on helper %s: %w", spec.Name, errors.Join(err, TeardownHelper(vm)))
 	}
 	return vm, nil
+}
+
+// waitTask waits for t. govmomi returns no result and no error when ctx ends
+// the wait, so that case returns ctx's error.
+func waitTask(ctx context.Context, t *object.Task) (*types.TaskInfo, error) {
+	info, err := t.WaitForResult(ctx)
+	if err == nil && info == nil {
+		if err = ctx.Err(); err == nil {
+			err = errors.New("task wait returned no result")
+		}
+	}
+	return info, err
+}
+
+// abandonCreate finishes waiting, on its own context, for a helper creation
+// the caller stopped waiting on, and tears the helper down if it was created.
+func abandonCreate(c *vim25.Client, create *object.Task) error {
+	ctx, cancel := context.WithTimeout(context.Background(), helperTeardownTTL)
+	defer cancel()
+	info, err := waitTask(ctx, create)
+	if errors.As(err, &task.Error{}) {
+		return nil // the creation failed, so there is no helper
+	}
+	if err != nil {
+		return fmt.Errorf("helper creation outcome unknown: %w", err)
+	}
+	ref, ok := info.Result.(types.ManagedObjectReference)
+	if !ok {
+		return fmt.Errorf("unexpected CreateVM result %T", info.Result)
+	}
+	return TeardownHelper(object.NewVirtualMachine(c, ref))
 }
 
 func helperDevices(ctx context.Context, spec HelperSpec) (object.VirtualDeviceList, error) {
@@ -158,6 +191,9 @@ func WaitForIPv4(ctx context.Context, vm *object.VirtualMachine) (string, error)
 	waitCtx, cancel := context.WithTimeout(ctx, helperIPTimeout)
 	defer cancel()
 	ip, err := vm.WaitForIP(waitCtx, true)
+	if err == nil && ip == "" {
+		err = waitCtx.Err() // govmomi returns no error when the wait is cancelled
+	}
 	if err != nil && ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
 		return "", ErrHelperNoIPv4
 	}
@@ -180,9 +216,9 @@ func TeardownHelper(vm *object.VirtualMachine) error {
 		return err
 	}
 	if state != types.VirtualMachinePowerStatePoweredOff {
-		task, err := vm.PowerOff(ctx)
+		powerOff, err := vm.PowerOff(ctx)
 		if err == nil {
-			err = task.Wait(ctx)
+			err = powerOff.Wait(ctx)
 		}
 		if err != nil {
 			return fmt.Errorf("powering off helper: %w", err)
@@ -205,9 +241,9 @@ func TeardownHelper(vm *object.VirtualMachine) error {
 		return err
 	}
 
-	task, err := vm.Destroy(ctx)
+	destroy, err := vm.Destroy(ctx)
 	if err == nil {
-		err = task.Wait(ctx)
+		err = destroy.Wait(ctx)
 	}
 	if err != nil {
 		return fmt.Errorf("destroying helper: %w", err)
@@ -254,13 +290,13 @@ func SendHelperTLS(ctx context.Context, vm *object.VirtualMachine, s *certificat
 		return err
 	}
 	b64 := base64.StdEncoding.EncodeToString
-	task, err := vm.Reconfigure(ctx, types.VirtualMachineConfigSpec{ExtraConfig: []types.BaseOptionValue{
+	reconfigure, err := vm.Reconfigure(ctx, types.VirtualMachineConfigSpec{ExtraConfig: []types.BaseOptionValue{
 		&types.OptionValue{Key: "guestinfo.oma.ca", Value: b64(s.CA)},
 		&types.OptionValue{Key: "guestinfo.oma.cert", Value: b64(cert)},
 		&types.OptionValue{Key: "guestinfo.oma.key", Value: b64(key)},
 	}})
 	if err == nil {
-		err = task.Wait(ctx)
+		_, err = waitTask(ctx, reconfigure)
 	}
 	if err != nil {
 		return fmt.Errorf("sending TLS to the helper: %w", err)

@@ -373,3 +373,69 @@ var _ = Describe("helper exports", func() {
 		Expect(urls).To(Equal([]string{"nbds://127.0.0.1:10809/"}))
 	})
 })
+
+var _ = Describe("helper waits cut short by cancellation", func() {
+	// govmomi returns no error for a wait the caller cancels; each call must
+	// still report the cancellation. vcsim answers property waits 300 ms late,
+	// so a cancel at 100 ms lands mid-wait.
+	withSlowWaits := func(f func(ctx context.Context, c *vim25.Client, env helperEnv)) {
+		model := simulator.VPX()
+		model.DelayConfig.MethodDelay = map[string]int{"WaitForUpdatesEx": 300}
+		Expect(model.Run(func(ctx context.Context, c *vim25.Client) error {
+			f(ctx, c, newHelperEnv(ctx, c))
+			return nil
+		})).To(Succeed())
+	}
+	cancelSoon := func(ctx context.Context) context.Context {
+		ctx, cancel := context.WithCancel(ctx)
+		time.AfterFunc(100*time.Millisecond, cancel)
+		DeferCleanup(cancel)
+		return ctx
+	}
+
+	It("CreateHelper returns the cancellation and leaves no helper behind", func() {
+		withSlowWaits(func(ctx context.Context, c *vim25.Client, env helperEnv) {
+			_, err := CreateHelper(cancelSoon(ctx), c, env.spec)
+			Expect(err).To(MatchError(context.Canceled))
+			helpers, err := FindHelpers(ctx, c, "agent-a", "")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(helpers).To(BeEmpty())
+		})
+	})
+
+	It("WaitForIPv4 and SendHelperTLS return the cancellation", func() {
+		withSlowWaits(func(ctx context.Context, c *vim25.Client, env helperEnv) {
+			vm, err := CreateHelper(ctx, c, env.spec)
+			Expect(err).NotTo(HaveOccurred())
+			defer func() { Expect(TeardownHelper(vm)).To(Succeed()) }()
+
+			ip, err := WaitForIPv4(cancelSoon(ctx), vm)
+			Expect(err).To(MatchError(context.Canceled))
+			Expect(ip).To(BeEmpty())
+
+			s, err := certificates.NewSessionTLS()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(SendHelperTLS(cancelSoon(ctx), vm, s, "10.0.0.5")).To(MatchError(context.Canceled))
+		})
+	})
+})
+
+var _ = Describe("datastore mounts", func() {
+	host := types.ManagedObjectReference{Type: "HostSystem", Value: "host-1"}
+	yes, no := true, false
+	ds := func(summaryAccessible bool, m types.HostMountInfo) mo.Datastore {
+		return mo.Datastore{
+			Summary: types.DatastoreSummary{Accessible: summaryAccessible},
+			Host:    []types.DatastoreHostMount{{Key: host, MountInfo: m}},
+		}
+	}
+
+	It("uses the host's own mount state, with the documented defaults", func() {
+		Expect(usableMount(ds(true, types.HostMountInfo{}), host)).NotTo(BeNil())
+		Expect(usableMount(ds(false, types.HostMountInfo{Accessible: &yes}), host)).NotTo(BeNil())
+		Expect(usableMount(ds(true, types.HostMountInfo{Accessible: &no}), host)).To(BeNil())
+		Expect(usableMount(ds(false, types.HostMountInfo{}), host)).To(BeNil())
+		Expect(usableMount(ds(true, types.HostMountInfo{Mounted: &no}), host)).To(BeNil())
+		Expect(usableMount(ds(true, types.HostMountInfo{}), types.ManagedObjectReference{Type: "HostSystem", Value: "other"})).To(BeNil())
+	})
+})

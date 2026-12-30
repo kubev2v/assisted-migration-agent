@@ -53,25 +53,32 @@ func NewISOCache(c *vim25.Client, dc *object.Datacenter, agentID string) *ISOCac
 func (k *ISOCache) folder() string { return "oma-inspection-" + k.agentID }
 
 // Ensure returns the datastore path of an ISO host can boot a helper from:
-// the copy already on one of its datastores, or a new upload to its writable
-// datastore with the most free space.
+// the copy already on a datastore it can read now, or a new upload to its
+// writable datastore with the most free space.
 func (k *ISOCache) Ensure(ctx context.Context, host *object.HostSystem) (string, error) {
 	var h mo.HostSystem
 	if err := host.Properties(ctx, host.Reference(), []string{"datastore"}, &h); err != nil {
 		return "", err
 	}
+	var dss []mo.Datastore
+	if len(h.Datastore) > 0 {
+		if err := property.DefaultCollector(k.c).Retrieve(ctx, h.Datastore, []string{"name", "summary", "host"}, &dss); err != nil {
+			return "", err
+		}
+	}
+	dss = slices.DeleteFunc(dss, func(ds mo.Datastore) bool { return usableMount(ds, host.Reference()) == nil })
 
 	k.mu.Lock()
 	var u *isoUpload
-	for _, ref := range h.Datastore {
-		if u = k.uploads[ref]; u != nil {
+	for _, ds := range dss {
+		if u = k.uploads[ds.Reference()]; u != nil {
 			break
 		}
 	}
 	var ds *object.Datastore
 	if u == nil {
 		var err error
-		if ds, err = k.pickDatastore(ctx, host, h.Datastore); err != nil {
+		if ds, err = k.pickDatastore(ctx, host, dss); err != nil {
 			k.mu.Unlock()
 			return "", err
 		}
@@ -111,22 +118,35 @@ func (k *ISOCache) uploadTo(ctx context.Context, ds *object.Datastore) (string, 
 	return ds.Path(path), nil
 }
 
-// pickDatastore picks the host's accessible, writable, non-vVol datastore with the most free space.
-func (k *ISOCache) pickDatastore(ctx context.Context, host *object.HostSystem, refs []types.ManagedObjectReference) (*object.Datastore, error) {
-	var dss []mo.Datastore
-	if len(refs) > 0 {
-		if err := property.DefaultCollector(k.c).Retrieve(ctx, refs, []string{"name", "summary", "host"}, &dss); err != nil {
-			return nil, err
-		}
-	}
-	var best *mo.Datastore
-	for i, ds := range dss {
-		if !ds.Summary.Accessible || ds.Summary.Type == string(types.HostFileSystemVolumeFileSystemTypeVVOL) {
+// usableMount returns host's mount of ds if the host can read ds now. Unset
+// flags take their documented defaults: Mounted true, and Accessible the
+// summary's, which only says some host can reach ds.
+func usableMount(ds mo.Datastore, host types.ManagedObjectReference) *types.HostMountInfo {
+	for _, m := range ds.Host {
+		if m.Key != host {
 			continue
 		}
-		writable := slices.ContainsFunc(ds.Host, func(m types.DatastoreHostMount) bool {
-			return m.Key == host.Reference() && m.MountInfo.AccessMode == string(types.HostMountModeReadWrite)
-		})
+		accessible := ds.Summary.Accessible
+		if m.MountInfo.Accessible != nil {
+			accessible = *m.MountInfo.Accessible
+		}
+		if (m.MountInfo.Mounted == nil || *m.MountInfo.Mounted) && accessible {
+			return &m.MountInfo
+		}
+		return nil
+	}
+	return nil
+}
+
+// pickDatastore picks, among dss (all usable by host), the writable non-vVol
+// datastore with the most free space.
+func (k *ISOCache) pickDatastore(ctx context.Context, host *object.HostSystem, dss []mo.Datastore) (*object.Datastore, error) {
+	var best *mo.Datastore
+	for i, ds := range dss {
+		if ds.Summary.Type == string(types.HostFileSystemVolumeFileSystemTypeVVOL) {
+			continue
+		}
+		writable := usableMount(ds, host.Reference()).AccessMode == string(types.HostMountModeReadWrite)
 		if writable && (best == nil || ds.Summary.FreeSpace > best.Summary.FreeSpace) {
 			best = &dss[i]
 		}
