@@ -117,11 +117,29 @@ umask 077
 mkdir -p "$certs"
 (
 # The agent sends these once the helper has an IP, which the server certificate names.
-until cert=$(get cert) && [ -n "$cert" ]; do sleep 1; done
-get ca | base64 -d > "$certs/ca-cert.pem"
-echo "$cert" | base64 -d > "$certs/server-cert.pem"
-get key | base64 -d > "$certs/server-key.pem"
+# The agent gives up on a helper about 8 min after creating it (helperIPTimeout plus
+# exportWaitLimit in pkg/vmware), so after about 10 min nobody is coming.
+echo "oma-helper: waiting for TLS material from guestinfo.oma.{ca,cert,key}"
+waited=0
+until ca=$(get ca) && cert=$(get cert) && key=$(get key) &&
+    [ -n "$ca" ] && [ -n "$cert" ] && [ -n "$key" ]; do
+    if [ "$waited" -ge 600 ]; then
+        echo "oma-helper: FATAL: no TLS material after ${waited}s; not serving disks"
+        exit 1
+    fi
+    [ "$waited" -gt 0 ] && [ $((waited % 30)) -eq 0 ] &&
+        echo "oma-helper: still waiting for TLS material (${waited}s)"
+    sleep 1
+    waited=$((waited + 1))
+done
+if ! { echo "$ca" | base64 -d > "$certs/ca-cert.pem" &&
+    echo "$cert" | base64 -d > "$certs/server-cert.pem" &&
+    echo "$key" | base64 -d > "$certs/server-key.pem"; }; then
+    echo "oma-helper: FATAL: TLS material in guestinfo.oma.* is not valid base64"
+    exit 1
+fi
 vmware-rpctool "info-set guestinfo.oma.key ''" >/dev/null 2>&1
+echo "oma-helper: TLS material installed; serving disks"
 while :; do
     /usr/local/bin/nbd-orchestrator -certs-dir="$certs" -tls=true
     sleep 2
