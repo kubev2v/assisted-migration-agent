@@ -19,7 +19,8 @@ const HelperAnnouncePort = "8443"
 
 const exportWaitLimit = 5 * time.Minute
 
-var exportPollInterval = 5 * time.Second // a variable so tests poll faster
+// Exports usually appear seconds after the IP; each query is local and capped by the client's timeout.
+var exportPollInterval = time.Second // a variable so tests poll faster
 
 // WaitForExports waits for the helper announcing at addr (its IP and
 // HelperAnnouncePort) to export every disk, and returns their nbds:// URLs in
