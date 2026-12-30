@@ -9,11 +9,13 @@ import (
 	"time"
 
 	"github.com/kubev2v/migration-planner-common/estimations/complexity"
+	"github.com/kubev2v/migration-planner-common/estimations/estimation"
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 	"github.com/kubev2v/migration-planner/pkg/inventory"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/kubev2v/assisted-migration-agent/internal/models"
 	"github.com/kubev2v/assisted-migration-agent/internal/services"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
@@ -87,6 +89,67 @@ var _ = Describe("EstimationService", func() {
 		}
 	})
 
+	Context("with out-of-scope infrastructure in DuckDB", func() {
+		BeforeEach(func() {
+			_, err := st.Querier().ExecContext(ctx, `
+				UPDATE vinfo SET "OS according to the VMware Tools" = CASE "VM ID"
+					WHEN 'vm-1' THEN 'VMware Photon OS (64-bit)'
+					WHEN 'vm-2' THEN 'VMware ESXi 8.0 or later'
+					WHEN 'vm-3' THEN ''
+					WHEN 'vm-4' THEN 'Other'
+					WHEN 'vm-5' THEN 'Red Hat Enterprise Linux 8 (64-bit)'
+				END;
+				UPDATE vinfo SET "OS according to the configuration file" = 'Photon CRX' WHERE "VM ID" = 'vm-3';
+				INSERT INTO vdisk ("VM ID", "Capacity MiB") VALUES
+					('vm-1', 1048576), ('vm-2', 52428800), ('vm-3', 10485760),
+					('vm-4', 262144), ('vm-5', 262144);`)
+			Expect(err).NotTo(HaveOccurred())
+
+			query, err := duckdb_parser.NewBuilder().PopulateComplexityQuery()
+			Expect(err).NotTo(HaveOccurred())
+			_, err = st.Querier().ExecContext(ctx, query)
+			Expect(err).NotTo(HaveOccurred())
+
+			srv = services.NewEstimationService(st, duckdb_parser.New(st.Querier(), nil))
+		})
+
+		It("reports infrastructure in OS and combined breakdowns without estimating it", func() {
+			result, err := srv.CalculateMigrationComplexity(ctx, "")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.ComplexityByOS).To(ContainElement(complexity.OSDifficultyEntry{
+				Score: complexity.ScoreOutOfScope, VMCount: 3,
+			}))
+
+			byScore, err := srv.CalculateMigrationEstimationByComplexity(ctx, models.MigrationEstimationRequestParams{})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(byScore.ComplexityByOSDisk).To(HaveLen(6))
+			Expect(byScore.ComplexityByOSDisk[5]).To(Equal(models.OSDiskEstimationEntry{
+				Score: complexity.ScoreOutOfScope, VMCount: 3, TotalSizeTB: 61,
+			}))
+			Expect(byScore.ComplexityByOSDisk[0].VMCount).To(Equal(1))
+			Expect(byScore.ComplexityByOSDisk[0].Estimation).NotTo(BeEmpty())
+			Expect(byScore.ComplexityMatrix[complexity.ScoreOutOfScope]).To(Equal(complexity.ComplexityMatrix[complexity.ScoreOutOfScope]))
+		})
+
+		DescribeTable("excludes out-of-scope VM counts and storage from totals",
+			func(expression string, storage, checks time.Duration) {
+				result, err := srv.CalculateMigrationEstimation(ctx, models.MigrationEstimationRequestParams{
+					Expression: expression,
+					Schemas:    []string{"network-based"},
+					Parameters: []estimation.Param{{Key: "transfer_rate_mbps", Value: 8192.0}},
+				})
+				Expect(err).NotTo(HaveOccurred())
+
+				breakdown := result.Estimation["network-based"].Breakdown
+				Expect(breakdown["Storage Migration"].Duration).To(HaveValue(Equal(storage)))
+				Expect(breakdown["Post-Migration Checks"].Duration).To(HaveValue(Equal(checks)))
+			},
+			Entry("mixed inventory", "", 512*time.Second, 12*time.Minute),
+			Entry("infrastructure only", "cluster = 'production'", time.Duration(0), time.Duration(0)),
+			Entry("unknown OS only", "name = 'test-server'", 256*time.Second, 6*time.Minute),
+		)
+	})
+
 	Describe("CalculateMigrationComplexity", func() {
 		It("should return OS and disk breakdowns with counts, sizes, and ratings", func() {
 			result, err := srv.CalculateMigrationComplexity(ctx, "")
@@ -105,6 +168,7 @@ var _ = Describe("EstimationService", func() {
 				complexity.OSDifficultyEntry{Score: 2, VMCount: 1},
 				complexity.OSDifficultyEntry{Score: 3, VMCount: 1},
 				complexity.OSDifficultyEntry{Score: 4},
+				complexity.OSDifficultyEntry{Score: complexity.ScoreOutOfScope},
 			))
 			Expect(result.ComplexityByOSName).To(ConsistOf(
 				complexity.OSNameEntry{Name: "Red Hat Enterprise Linux 8 (64-bit)", Score: 1, VMCount: 2},

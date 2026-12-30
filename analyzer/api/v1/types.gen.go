@@ -253,7 +253,7 @@ type ComplexityOSNameEntry struct {
 	// OsName The OS name exactly as it appears in vms.osInfo (e.g. "Red Hat Enterprise Linux 9 (64-bit)").
 	OsName string `json:"osName"`
 
-	// Score Complexity score assigned by ClassifyOS. 0 = unknown, 1 = least complex, 4 = most complex.
+	// Score Complexity score assigned by ClassifyOS. 0 = unknown, 1 = least complex, 4 = most complex, -1 = out of scope.
 	Score int `json:"score"`
 
 	// VmCount Number of VMs running this OS.
@@ -262,7 +262,7 @@ type ComplexityOSNameEntry struct {
 
 // ComplexityOSScoreEntry One entry in the OS complexity breakdown
 type ComplexityOSScoreEntry struct {
-	// Score Complexity score from 0 to 4, where 1 indicates the least complex OS to migrate and 0 indicates an OS with unknown complexity.
+	// Score OS complexity category (-1 = out of scope, 0 = unknown, 1-4 = increasing effort).
 	Score int `json:"score"`
 
 	// VmCount Number of VMs at this complexity score
@@ -450,25 +450,25 @@ type MigrationComplexityResponse struct {
 	// ComplexityByDisk Disk-size complexity scores, one entry per score level (1-4). Score 1 is the least complex disk footprint; score 4 is the most complex. Scores correspond to provisioned disk size: 1 (<=10 TB), 2 (<=20 TB), 3 (<=50 TB), 4 (>50 TB). All four score levels are always present.
 	ComplexityByDisk []ComplexityDiskScoreEntry `json:"complexityByDisk"`
 
-	// ComplexityByOS OS complexity scores, one entry per score level (0-4). Score 1 indicates the least complex OS to migrate; score 0 indicates an OS with unknown complexity. All five score levels are always present.
+	// ComplexityByOS All six OS scores are present in order (0, 1, 2, 3, 4, -1). Score 0 indicates unknown complexity, scores 1-4 indicate increasing migration effort, and -1 indicates an out-of-scope VM.
 	ComplexityByOS []ComplexityOSScoreEntry `json:"complexityByOS"`
 
-	// ComplexityByOSName Per-OS-name complexity breakdown. One entry per distinct OS name found in the cluster's inventory. Each entry carries the OS name string, its numeric complexity score (0–4), and the number of VMs running it.
+	// ComplexityByOSName Per-OS-name complexity breakdown. One entry per distinct OS name found in the cluster's inventory. Each entry carries the OS name string, its numeric complexity score (0–4 or -1), and the number of VMs running it.
 	ComplexityByOSName []ComplexityOSNameEntry `json:"complexityByOSName"`
 
 	// DiskSizeRatings Static lookup table mapping each disk-size tier label to its numeric complexity score. The content is identical for every cluster and reflects the DiskSizeScores configuration in the complexity package.
 	DiskSizeRatings map[string]int `json:"diskSizeRatings"`
 
-	// OsRatings Per-OS-name score for every OS found in this cluster's inventory. Keys are the OS name strings exactly as they appear in vms.osInfo; values are the numeric complexity score assigned by ClassifyOS (0 = unknown, 1-4 = increasing complexity). The map contains one entry per distinct OS name in the cluster, regardless of how many VMs run it.
+	// OsRatings Per-OS-name score for every OS found in this cluster's inventory. Keys are the OS name strings exactly as they appear in vms.osInfo; values are the numeric complexity score assigned by ClassifyOS (-1 = out of scope, 0 = unknown, 1-4 = increasing complexity). The map contains one entry per distinct OS name in the cluster, regardless of how many VMs run it.
 	OsRatings map[string]int `json:"osRatings"`
 }
 
 // MigrationEstimationByComplexityResponse defines model for MigrationEstimationByComplexityResponse.
 type MigrationEstimationByComplexityResponse struct {
-	// ComplexityByOsDisk Combined OS+Disk complexity distribution with per-bucket estimation. All 5 score levels (0-4) always present.
+	// ComplexityByOsDisk Combined OS+Disk complexity distribution with per-bucket estimation. All six scores are present in order (0, 1, 2, 3, 4, -1).
 	ComplexityByOsDisk []OsDiskEstimationEntry `json:"complexityByOsDisk"`
 
-	// ComplexityMatrix Decision matrix: outer keys are OS scores (0-4), inner keys are disk scores (1-4), values are combined scores.
+	// ComplexityMatrix Decision matrix mapping OS scores (0-4 and -1) and disk scores (1-4) to combined scores. OS score -1 stays out of scope for every disk size.
 	ComplexityMatrix  map[string]map[string]int `json:"complexityMatrix"`
 	EstimationContext *EstimationContext        `json:"estimationContext,omitempty"`
 }
@@ -481,7 +481,7 @@ type MigrationEstimationRequest struct {
 	// FilterExpression Filter expression selecting VMs to estimate. When omitted, all VMs are selected.
 	FilterExpression *string `json:"filterExpression,omitempty"`
 
-	// Params Optional calculator parameter overrides. Keys must match known calculator param names (e.g. "transfer_rate_mbps", "work_hours_per_day", "troubleshoot_mins_per_vm", "post_migration_engineers"). User-supplied settings override defaults. VM counts and disk sizes always come from inventory and cannot be overridden. Unknown keys are rejected with HTTP 400.
+	// Params Optional calculator parameter overrides. Keys must match known calculator param names (e.g. "transfer_rate_mbps", "work_hours_per_day", "troubleshoot_mins_per_vm", "post_migration_engineers"). User-supplied settings override defaults. VM counts and disk sizes always come from inventory and cannot be overridden. Estimates exclude out-of-scope VMs and their storage. Unknown keys are rejected with HTTP 400.
 	Params *map[string]interface{} `json:"params,omitempty"`
 }
 
@@ -529,10 +529,10 @@ type OptimizationStatusReason string
 
 // OsDiskEstimationEntry defines model for OsDiskEstimationEntry.
 type OsDiskEstimationEntry struct {
-	// Estimation Full estimation breakdown keyed by schema name. Absent for empty buckets (vmCount == 0).
+	// Estimation Full estimation breakdown keyed by schema name. Absent for empty buckets and the out-of-scope bucket.
 	Estimation *map[string]SchemaEstimationResult `json:"estimation,omitempty"`
 
-	// Score Combined OS+Disk complexity score (0-4).
+	// Score Combined OS+Disk complexity score (-1 = out of scope, 0 = unknown, 1-4 = increasing effort).
 	Score int `json:"score"`
 
 	// TotalDiskSizeTB Total provisioned disk across VMs in this bucket, in TiB.
