@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,20 +21,18 @@ import (
 const sessionLifetime = 7 * 24 * time.Hour
 
 // SessionTLS is the mutual-TLS material for one deep-inspection run, all PEM:
-// a CA, a server leaf for the inspection helpers and a client leaf for the
-// agent. The CA key only signs the two leaves and is then dropped, so it never
-// leaves this process.
+// a CA and the agent's client leaf. Each helper gets its own server leaf from
+// ServerFor. The CA key stays in memory and never leaves this process.
 type SessionTLS struct {
 	CA         []byte
-	ServerCert []byte
-	ServerKey  []byte
 	ClientCert []byte
 	ClientKey  []byte
+
+	ca    *x509.Certificate
+	caKey *ecdsa.PrivateKey
 }
 
-// NewSessionTLS creates a CA and the server and client leaves it signs. The
-// server leaf names announce.ServerName, which clients verify the helper
-// against since its address is unknown when the certificate is issued.
+// NewSessionTLS creates a CA and the client leaf it signs.
 func NewSessionTLS() (*SessionTLS, error) {
 	ca, caKey, err := issue(&x509.Certificate{
 		Subject:               pkix.Name{Organization: []string{"Red Hat"}, CommonName: "oma-inspection-ca"},
@@ -44,22 +43,35 @@ func NewSessionTLS() (*SessionTLS, error) {
 	if err != nil {
 		return nil, fmt.Errorf("creating the session CA: %w", err)
 	}
-	server, serverKey, err := issue(leaf(announce.ServerName, x509.ExtKeyUsageServerAuth), ca, caKey)
-	if err != nil {
-		return nil, fmt.Errorf("creating the helper certificate: %w", err)
-	}
 	client, clientKey, err := issue(leaf("oma-agent", x509.ExtKeyUsageClientAuth), ca, caKey)
 	if err != nil {
 		return nil, fmt.Errorf("creating the agent certificate: %w", err)
 	}
-	s := &SessionTLS{CA: certPEM(ca), ServerCert: certPEM(server), ClientCert: certPEM(client)}
-	if s.ServerKey, err = keyPEM(serverKey); err != nil {
-		return nil, err
-	}
+	s := &SessionTLS{CA: certPEM(ca), ClientCert: certPEM(client), ca: ca, caKey: caKey}
 	if s.ClientKey, err = keyPEM(clientKey); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// ServerFor issues a helper's server leaf, naming announce.ServerName and the
+// helper's IP. libnbd before 1.22 ignores tls-hostname and checks the address
+// it dials, so the IP has to be in the certificate.
+func (s *SessionTLS) ServerFor(ip string) (cert, key []byte, err error) {
+	addr := net.ParseIP(ip)
+	if addr == nil {
+		return nil, nil, fmt.Errorf("invalid helper IP %q", ip)
+	}
+	tmpl := leaf(announce.ServerName, x509.ExtKeyUsageServerAuth)
+	tmpl.IPAddresses = []net.IP{addr}
+	c, k, err := issue(tmpl, s.ca, s.caKey)
+	if err != nil {
+		return nil, nil, fmt.Errorf("creating the helper certificate: %w", err)
+	}
+	if key, err = keyPEM(k); err != nil {
+		return nil, nil, err
+	}
+	return certPEM(c), key, nil
 }
 
 // WriteClientDir writes the client half in the layout nbdkit's nbd plugin,

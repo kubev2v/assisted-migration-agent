@@ -2,6 +2,8 @@ package certificates_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,10 +16,12 @@ import (
 )
 
 // serveHelper starts forklift's announce server, the one the helper runs,
-// on the server half of s.
+// with a server leaf from s for 127.0.0.1.
 func serveHelper(s *certificates.SessionTLS) string {
+	cert, key, err := s.ServerFor("127.0.0.1")
+	Expect(err).NotTo(HaveOccurred())
 	dir := GinkgoT().TempDir()
-	for name, data := range map[string][]byte{announce.CACert: s.CA, announce.ServerCert: s.ServerCert, announce.ServerKey: s.ServerKey} {
+	for name, data := range map[string][]byte{announce.CACert: s.CA, announce.ServerCert: cert, announce.ServerKey: key} {
 		Expect(os.WriteFile(filepath.Join(dir, name), data, 0o600)).To(Succeed())
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -61,6 +65,25 @@ var _ = Describe("SessionTLS", func() {
 		info, err := os.Stat(filepath.Join(dir, announce.ClientKey))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(info.Mode().Perm()).To(Equal(os.FileMode(0o600)))
+	})
+
+	It("issues a helper certificate a client dialing the helper's IP accepts", func() {
+		// libnbd before 1.22 verifies the dialed address and ignores tls-hostname.
+		addr := serveHelper(s)
+		pool := x509.NewCertPool()
+		Expect(pool.AppendCertsFromPEM(s.CA)).To(BeTrue())
+		client, err := tls.X509KeyPair(s.ClientCert, s.ClientKey)
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() error {
+			conn, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: pool, Certificates: []tls.Certificate{client}})
+			if err == nil {
+				err = conn.Close()
+			}
+			return err
+		}).Should(Succeed())
+
+		_, _, err = s.ServerFor("not-an-ip")
+		Expect(err).To(HaveOccurred())
 	})
 
 	It("rejects an agent holding another session's certificate", func() {

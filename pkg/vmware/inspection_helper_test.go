@@ -2,11 +2,14 @@ package vmware
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -64,7 +67,6 @@ func newHelperEnv(ctx context.Context, c *vim25.Client) helperEnv {
 			ISOPath:      "[LocalDS_0] oma-inspection-agent-a/inspection-helper.iso",
 			Network:      network,
 			Disks:        []HelperDisk{hd},
-			GuestInfo:    map[string]string{"guestinfo.oma.ca": "Y2E="},
 		},
 	}
 }
@@ -94,7 +96,6 @@ var _ = Describe("inspection helper", func() {
 				extra[v.Key], _ = v.Value.(string)
 			}
 			Expect(extra).To(HaveKeyWithValue("disk.EnableUUID", "TRUE"))
-			Expect(extra).To(HaveKeyWithValue("guestinfo.oma.ca", "Y2E="))
 
 			devices := object.VirtualDeviceList(m.Config.Hardware.Device)
 			disks := devices.SelectByType((*types.VirtualDisk)(nil))
@@ -206,7 +207,9 @@ var _ = Describe("helper ISO cache", func() {
 
 			cache := NewISOCache(c, dc, "agent-a")
 			var uploads atomic.Int32
-			cache.upload = func(context.Context, *object.Datastore, string) error {
+			cache.upload = func(_ context.Context, ds *object.Datastore, _ string) error {
+				defer GinkgoRecover()
+				Expect(ds.DatacenterPath).To(Equal(dc.InventoryPath)) // the upload URL's dcPath
 				uploads.Add(1)
 				time.Sleep(50 * time.Millisecond) // keep the first upload in flight
 				return nil
@@ -288,19 +291,38 @@ var _ = Describe("helper ISO cache", func() {
 	})
 })
 
-var _ = Describe("helper exports", func() {
-	It("hands the helper only the server half of the session TLS", func() {
-		s, err := certificates.NewSessionTLS()
-		Expect(err).NotTo(HaveOccurred())
+var _ = Describe("helper TLS", func() {
+	It("sends a running helper the CA and a server certificate for its IP", func() {
+		simulator.Test(func(ctx context.Context, c *vim25.Client) {
+			vm, err := CreateHelper(ctx, c, newHelperEnv(ctx, c).spec)
+			Expect(err).NotTo(HaveOccurred())
+			s, err := certificates.NewSessionTLS()
+			Expect(err).NotTo(HaveOccurred())
 
-		info := HelperGuestInfo(s)
+			Expect(SendHelperTLS(ctx, vm, s, "10.0.0.5")).To(Succeed())
 
-		Expect(info).To(HaveLen(3))
-		Expect(base64.StdEncoding.DecodeString(info["guestinfo.oma.key"])).To(Equal(s.ServerKey))
-		Expect(base64.StdEncoding.DecodeString(info["guestinfo.oma.cert"])).To(Equal(s.ServerCert))
-		Expect(base64.StdEncoding.DecodeString(info["guestinfo.oma.ca"])).To(Equal(s.CA))
+			extra := map[string][]byte{}
+			for _, o := range helperConfig(ctx, vm).Config.ExtraConfig {
+				v := o.GetOptionValue()
+				if str, ok := v.Value.(string); ok && strings.HasPrefix(v.Key, "guestinfo.oma.") {
+					extra[v.Key], err = base64.StdEncoding.DecodeString(str)
+					Expect(err).NotTo(HaveOccurred())
+				}
+			}
+			Expect(extra).To(HaveLen(3))
+			Expect(extra["guestinfo.oma.ca"]).To(Equal(s.CA))
+			Expect(extra["guestinfo.oma.key"]).NotTo(BeEmpty())
+			block, _ := pem.Decode(extra["guestinfo.oma.cert"])
+			Expect(block).NotTo(BeNil())
+			cert, err := x509.ParseCertificate(block.Bytes)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(cert.VerifyHostname("10.0.0.5")).To(Succeed())
+			Expect(cert.VerifyHostname(announce.ServerName)).To(Succeed())
+		})
 	})
+})
 
+var _ = Describe("helper exports", func() {
 	It("matches exports to disks by UUID however the guest formats it", func() {
 		disks := []HelperDisk{
 			{Path: "[ds] a.vmdk", UUID: "6000C291-aaaa-bbbb-cccc-000000000001"},
@@ -323,8 +345,10 @@ var _ = Describe("helper exports", func() {
 	It("waits for a helper that is still starting, then returns its exports", func() {
 		s, err := certificates.NewSessionTLS()
 		Expect(err).NotTo(HaveOccurred())
+		cert, key, err := s.ServerFor("127.0.0.1")
+		Expect(err).NotTo(HaveOccurred())
 		dir := GinkgoT().TempDir()
-		for name, data := range map[string][]byte{announce.CACert: s.CA, announce.ServerCert: s.ServerCert, announce.ServerKey: s.ServerKey} {
+		for name, data := range map[string][]byte{announce.CACert: s.CA, announce.ServerCert: cert, announce.ServerKey: key} {
 			Expect(os.WriteFile(filepath.Join(dir, name), data, 0o600)).To(Succeed())
 		}
 		l, err := net.Listen("tcp", "127.0.0.1:0")

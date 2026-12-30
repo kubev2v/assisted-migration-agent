@@ -135,7 +135,10 @@ func (k *ISOCache) pickDatastore(ctx context.Context, host *object.HostSystem, r
 		return nil, fmt.Errorf("host %s has no writable datastore for the helper ISO", host.Reference().Value)
 	}
 	ds := object.NewDatastore(k.c, best.Reference())
-	ds.InventoryPath = best.Name // so ds.Name() works
+	// Sets the name and the DatacenterPath the upload URL needs (vCenter returns 404 without dcPath).
+	if err := ds.FindInventoryPath(ctx); err != nil {
+		return nil, err
+	}
 	return ds, nil
 }
 

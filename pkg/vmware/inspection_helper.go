@@ -49,7 +49,6 @@ type HelperSpec struct {
 	ISOPath      string
 	Network      object.NetworkReference
 	Disks        []HelperDisk
-	GuestInfo    map[string]string
 }
 
 // HelperName names a helper for the inspected VM, unique across runs.
@@ -81,10 +80,6 @@ func CreateHelper(ctx context.Context, c *vim25.Client, spec HelperSpec) (*objec
 		return nil, err
 	}
 	// disk.EnableUUID makes the guest report each disk's VMDK UUID as its WWID.
-	extra := []types.BaseOptionValue{&types.OptionValue{Key: "disk.EnableUUID", Value: "TRUE"}}
-	for k, v := range spec.GuestInfo {
-		extra = append(extra, &types.OptionValue{Key: k, Value: v})
-	}
 	config := types.VirtualMachineConfigSpec{
 		Name:         spec.Name,
 		Annotation:   spec.Annotation,
@@ -94,7 +89,7 @@ func CreateHelper(ctx context.Context, c *vim25.Client, spec HelperSpec) (*objec
 		MemoryMB:     512,
 		Files:        &types.VirtualMachineFileInfo{VmPathName: fmt.Sprintf("[%s]", spec.VMXDatastore)},
 		DeviceChange: deviceChange,
-		ExtraConfig:  extra,
+		ExtraConfig:  []types.BaseOptionValue{&types.OptionValue{Key: "disk.EnableUUID", Value: "TRUE"}},
 	}
 
 	task, err := spec.Folder.CreateVM(ctx, config, spec.Pool, spec.Host)
@@ -250,14 +245,25 @@ func FindHelpers(ctx context.Context, c *vim25.Client, agentID, vmMoref string) 
 	return helpers, nil
 }
 
-// HelperGuestInfo passes the server half of the session TLS to the helper, as
-// the guestinfo variables the helper ISO reads at boot
+// SendHelperTLS gives a running helper the CA and a server leaf for its ip, as
+// the guestinfo variables the helper ISO waits for
 // (scripts/build-inspection-helper-iso.sh). The helper clears the key once read.
-func HelperGuestInfo(s *certificates.SessionTLS) map[string]string {
-	b64 := base64.StdEncoding.EncodeToString
-	return map[string]string{
-		"guestinfo.oma.ca":   b64(s.CA),
-		"guestinfo.oma.cert": b64(s.ServerCert),
-		"guestinfo.oma.key":  b64(s.ServerKey),
+func SendHelperTLS(ctx context.Context, vm *object.VirtualMachine, s *certificates.SessionTLS, ip string) error {
+	cert, key, err := s.ServerFor(ip)
+	if err != nil {
+		return err
 	}
+	b64 := base64.StdEncoding.EncodeToString
+	task, err := vm.Reconfigure(ctx, types.VirtualMachineConfigSpec{ExtraConfig: []types.BaseOptionValue{
+		&types.OptionValue{Key: "guestinfo.oma.ca", Value: b64(s.CA)},
+		&types.OptionValue{Key: "guestinfo.oma.cert", Value: b64(cert)},
+		&types.OptionValue{Key: "guestinfo.oma.key", Value: b64(key)},
+	}})
+	if err == nil {
+		err = task.Wait(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("sending TLS to the helper: %w", err)
+	}
+	return nil
 }
