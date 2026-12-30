@@ -95,6 +95,12 @@ EOF
 # Nobody logs in: the console is reachable by anyone who can open it in vCenter.
 sed -i 's/^root:[^:]*:/root:*:/' "$ROOT/etc/shadow"
 
+# VMware Tools reports the IP to vCenter on its guestinfo poll (default 30 s),
+# and the agent waits on that IP. Edit the [guestinfo] section in place.
+sed -i '/^\[guestinfo\]/,/^\[/ s/^#poll-interval=30$/poll-interval=5/' "$ROOT/etc/vmware-tools/tools.conf"
+grep -q '^poll-interval=5$' "$ROOT/etc/vmware-tools/tools.conf" ||
+    echo "WARNING: tools.conf layout changed; the helper reports its IP on the default 30 s poll" >&2
+
 cat > "$ROOT/etc/local.d/oma-helper.start" << 'EOF'
 #!/bin/sh
 # Install this run's TLS material from guestinfo, then serve every attached disk.
@@ -111,7 +117,7 @@ umask 077
 mkdir -p "$certs"
 (
 # The agent sends these once the helper has an IP, which the server certificate names.
-until cert=$(get cert) && [ -n "$cert" ]; do sleep 2; done
+until cert=$(get cert) && [ -n "$cert" ]; do sleep 1; done
 get ca | base64 -d > "$certs/ca-cert.pem"
 echo "$cert" | base64 -d > "$certs/server-cert.pem"
 get key | base64 -d > "$certs/server-key.pem"
