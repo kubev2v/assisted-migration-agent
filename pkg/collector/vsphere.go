@@ -177,7 +177,9 @@ func startWebContainer(ctx context.Context, collector *vsphere.Collector, db lib
 		Container: container,
 		Handlers:  handlers,
 	}
-	webServer.Start()
+	if err := webServer.Start(); err != nil {
+		return nil, fmt.Errorf("starting the collector web server: %w", err)
+	}
 
 	// Wait for collector to reach parity (fully synchronized with vCenter)
 	// This matches the migration-planner implementation

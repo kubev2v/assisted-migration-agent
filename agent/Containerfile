@@ -51,6 +51,9 @@ RUN : "${APPLIANCE_VERSION:?APPLIANCE_VERSION must be set}" && \
     echo "Building with UI_GIT_COMMIT=${UI_GIT_COMMIT}" && \
     make build PLANNER_AGENT_GIT_COMMIT=${PLANNER_AGENT_GIT_COMMIT} APPLIANCE_VERSION="${APPLIANCE_VERSION}" UI_GIT_COMMIT=${UI_GIT_COMMIT} BINARY_PATH=/tmp/agent
 
+# Guest service of the deep-inspection helper ISO
+RUN make build.nbd-orchestrator NBD_ORCHESTRATOR_PATH=/tmp/nbd-orchestrator
+
 
 # =============================================================================
 # Stage 4: Setup OPA policies
@@ -73,9 +76,9 @@ RUN mkdir -p /app/policies /app/forklift && \
 
 
 # =============================================================================
-# Stage 5: Build Alpine filler image for forecaster benchmarks
+# Stage 5: UBI with CentOS Stream repos, shared by the image builders below
 # =============================================================================
-FROM --platform=linux/amd64 registry.access.redhat.com/ubi9/ubi AS filler-builder
+FROM --platform=linux/amd64 registry.access.redhat.com/ubi9/ubi AS centos-tools
 
 # Fetch the CentOS Stream signing key and verify it against a pinned SHA-256 before trusting it
 ARG CENTOS_GPG_KEY_SHA256=146059788b214d7ba0dd70c1cf21111e594c6cfde201da8a9a88fe7101be8a78
@@ -84,6 +87,12 @@ RUN curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-Official https://www.cento
     echo -e '[centos-stream-baseos]\nname=CentOS Stream 9 - BaseOS\nbaseurl=https://mirror.stream.centos.org/9-stream/BaseOS/x86_64/os/\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-Official\nenabled=1' > /etc/yum.repos.d/centos-stream-baseos.repo && \
     echo -e '[centos-stream-appstream]\nname=CentOS Stream 9 - AppStream\nbaseurl=https://mirror.stream.centos.org/9-stream/AppStream/x86_64/os/\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-Official\nenabled=1' > /etc/yum.repos.d/centos-stream-appstream.repo
 
+
+# =============================================================================
+# Stage 5a: Build Alpine filler image for forecaster benchmarks
+# =============================================================================
+FROM centos-tools AS filler-builder
+
 RUN dnf install -y --allowerasing qemu-img libguestfs-tools genisoimage && \
     dnf clean all
 
@@ -91,6 +100,19 @@ ENV LIBGUESTFS_BACKEND=direct
 
 COPY scripts/build-filler-image.sh /tmp/
 RUN FILLER_OUTPUT_DIR=/tmp/filler-assets SKIP_BOOT_TEST=1 bash /tmp/build-filler-image.sh
+
+
+# =============================================================================
+# Stage 5b: Build the deep-inspection helper ISO
+# =============================================================================
+FROM centos-tools AS inspection-helper-builder
+
+RUN dnf install -y cpio genisoimage && dnf clean all
+
+COPY --from=backend-builder /tmp/nbd-orchestrator /tmp/
+COPY scripts/build-inspection-helper-iso.sh /tmp/
+RUN NBD_ORCHESTRATOR=/tmp/nbd-orchestrator HELPER_OUTPUT_DIR=/tmp/helper-assets SKIP_BOOT_TEST=1 \
+    bash /tmp/build-inspection-helper-iso.sh
 
 
 # =============================================================================
@@ -143,6 +165,7 @@ COPY --from=backend-builder /tmp/agent /app/agent
 # Copy filler image assets (Alpine boot image + seed ISO for forecaster)
 COPY --from=filler-builder /tmp/filler-assets/alpine-filler.raw.gz /app/assets/
 COPY --from=filler-builder /tmp/filler-assets/seed.iso.gz /app/assets/
+COPY --from=inspection-helper-builder /tmp/helper-assets/inspection-helper.iso /app/assets/
 
 # Copy UI static files from ui builder
 COPY --from=ui-builder /apps/agent-ui/dist /app/static
