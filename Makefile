@@ -1,4 +1,4 @@
-.PHONY: generate generate.proto build build.analyzer build.e2e e2e e2e.container e2e.vm e2e.container.clean run run.analyzer container.run container.stop help tidy tidy-check clean lint format check-format check-generate validate-all image image.analyzer setup-opa-policies clean-opa-policies build-filler-image test test.fuzz build-local run-local stop-local
+.PHONY: generate generate.proto build build.analyzer build.e2e e2e e2e.container e2e.vm e2e.container.clean run run.analyzer container.run container.stop help tidy tidy-check clean lint format check-format check-generate validate-all image image.analyzer setup-opa-policies clean-opa-policies build-filler-image build.nbd-orchestrator build-inspection-helper-iso test test.fuzz build-local run-local stop-local
 
 PODMAN ?= podman
 PLANNER_AGENT_GIT_COMMIT ?= $(shell git rev-list -1 HEAD --abbrev-commit)
@@ -70,6 +70,7 @@ help:
 	@echo "    setup-opa-policies: download OPA policies from Forklift project"
 	@echo "    clean-opa-policies: clean OPA policies directory"
 	@echo "    build-filler-image: build Alpine filler image for forecaster (requires qemu-img, guestfish)"
+	@echo "    build-inspection-helper-iso: build the deep-inspection helper ISO (root, dnf; see the script)"
 
 # Build the application
 UI_GIT_COMMIT ?= unknown
@@ -396,6 +397,17 @@ build-filler-image:
 	@FILLER_OUTPUT_DIR="$(FILLER_ASSETS_DIR)" bash scripts/build-filler-image.sh
 	@echo "Filler image ready in $(FILLER_ASSETS_DIR)"
 ##################### Forecaster filler image end   ########################
+
+##################### Inspection helper ISO start ##########################
+NBD_ORCHESTRATOR_PATH ?= $(CURDIR)/bin/nbd-orchestrator
+
+# Guest service of the inspection helper, pinned by the go.mod tool directive
+build.nbd-orchestrator:
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "-s -w" -o $(NBD_ORCHESTRATOR_PATH) github.com/kubev2v/forklift/cmd/nbd-orchestrator
+
+build-inspection-helper-iso: build.nbd-orchestrator
+	NBD_ORCHESTRATOR=$(NBD_ORCHESTRATOR_PATH) HELPER_OUTPUT_DIR="$(FILLER_ASSETS_DIR)" bash scripts/build-inspection-helper-iso.sh
+##################### Inspection helper ISO end   ##########################
 
 ################################################################################
 # Emoji Legend for Makefile Targets
