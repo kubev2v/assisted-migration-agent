@@ -25,20 +25,6 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/test"
 )
 
-// mockInventoryBuilder is a mock implementation of InventoryBuilder for testing
-type mockInventoryBuilder struct{}
-
-func (m *mockInventoryBuilder) BuildInventory(ctx context.Context, vmIDs []string) (*inventory.Inventory, error) {
-	if len(vmIDs) == 0 {
-		return nil, nil
-	}
-	// Return a simple mock inventory
-	return &inventory.Inventory{
-		VCenterID:      "test-vcenter",
-		VCenterVersion: "7.0.0",
-	}, nil
-}
-
 var _ = Describe("GroupService", func() {
 	var (
 		ctx      context.Context
@@ -67,7 +53,7 @@ var _ = Describe("GroupService", func() {
 			return migrations.RunCollection(ctx, db, "test")
 		})).To(Succeed())
 
-		srv = services.NewGroupService(st, &mockInventoryBuilder{})
+		srv = services.NewGroupService(st, services.NewInventoryService(st))
 	})
 
 	AfterEach(func() {
@@ -678,7 +664,7 @@ var _ = Describe("GroupService", func() {
 			// Insert VMs for BuildInventory to process
 			Expect(database.Migrate(ctx, test.InsertVMs)).To(Succeed())
 
-			realService = services.NewGroupService(st, duckdb_parser.New(st.Querier(), nil))
+			realService = services.NewGroupService(st, services.NewInventoryService(st))
 		})
 
 		// This test demonstrates the deadlock issue when BuildInventory is inside transaction.
@@ -810,7 +796,7 @@ var _ = Describe("GroupService", func() {
 				return test.InsertVMs(ctx, db)
 			})).To(Succeed())
 
-			srv = services.NewGroupService(st, &mockInventoryBuilder{})
+			srv = services.NewGroupService(st, services.NewInventoryService(st))
 		})
 
 		AfterAll(func() {

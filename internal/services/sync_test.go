@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -17,6 +18,7 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
+	"github.com/kubev2v/assisted-migration-agent/test"
 )
 
 // newSyncTestDB creates a migrated collection DuckDB database for sync tests.
@@ -198,7 +200,9 @@ var _ = Describe("Collection sync", func() {
 			insertSyncTestVM(ctx, newSt, "vm-prod-1", "prod-alpha")
 			_, err = newSt.Querier().ExecContext(ctx, `UPDATE vinfo SET "Cluster" = 'prod' WHERE "VM ID" = 'vm-prod-1'`)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(prevSt.Inventory().Save(ctx, []byte(`{"collection_time":"2026-09-20T10:30:00Z"}`))).To(Succeed())
+			Expect(test.SeedInventory(ctx, prevSt.Querier(),
+				sq.Insert("about").Columns(`"CollectionTime"`).Values("2026-09-20T10:30:00Z"),
+			)).To(Succeed())
 
 			groupID := uuid.New()
 			now := time.Now()
@@ -215,11 +219,11 @@ var _ = Describe("Collection sync", func() {
 			_, err = newSt.Inventory().Get(ctx)
 			Expect(srvErrors.IsResourceNotFoundError(err)).To(BeTrue())
 
-			parser := duckdb_parser.New(newSt.Querier(), nil)
-			_, err = newSt.Querier().ExecContext(ctx, `INSERT INTO about ("CollectionTime") VALUES (?)`, newDB.CreatedAt.UTC())
-			Expect(err).NotTo(HaveOccurred())
+			Expect(test.SeedInventory(ctx, newSt.Querier(),
+				sq.Insert("about").Columns(`"CollectionTime"`).Values(newDB.CreatedAt.UTC()),
+			)).To(Succeed())
 			collectedAt := newDB.CreatedAt.UTC().Truncate(time.Microsecond)
-			groupSvc := services.NewGroupService(newSt, parser)
+			groupSvc := services.NewGroupService(newSt, services.NewInventoryService(newSt))
 			changed, err := services.RefreshGroupInventories(ctx, newSt, groupSvc)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(changed).To(HaveLen(1))

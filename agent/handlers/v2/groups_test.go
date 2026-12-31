@@ -76,7 +76,7 @@ var _ = Describe("GetGroup handler", func() {
 			return migrations.RunCollection(ctx, db, "test")
 		})).To(Succeed())
 
-		groupSvc := svc.NewGroupService(st, &mockInventoryBuilder{})
+		groupSvc := svc.NewGroupService(st, svc.NewInventoryService(st))
 
 		// Create a group and store inventory for it.
 		created, err := groupSvc.Create(ctx, models.Group{
@@ -147,7 +147,7 @@ var _ = Describe("GetGroup handler", func() {
 				return migrations.RunCollection(ctx, db, "test2")
 			})).To(Succeed())
 
-			groupSvc3 := svc.NewGroupService(st2, &mockInventoryBuilder{})
+			groupSvc3 := svc.NewGroupService(st2, svc.NewInventoryService(st2))
 			created2, err := groupSvc3.Create(context.Background(), models.Group{Name: "no-inv-group", Filter: "name = 'x'"})
 			Expect(err).NotTo(HaveOccurred())
 
@@ -206,7 +206,7 @@ var _ = Describe("GetGroup handler", func() {
 				return migrations.RunCollection(ctx, db, "test3")
 			})).To(Succeed())
 
-			groupSvc3 := svc.NewGroupService(st3, &mockInventoryBuilder{})
+			groupSvc3 := svc.NewGroupService(st3, svc.NewInventoryService(st3))
 			created3, err := groupSvc3.Create(context.Background(), models.Group{Name: "no-inv-group-latest", Filter: "name = 'x'"})
 			Expect(err).NotTo(HaveOccurred())
 
@@ -270,7 +270,7 @@ var _ = Describe("ListGroupApplications handler", func() {
 		Expect(insertVMForHandler(ctx, sqlDB, "vm-2", "db-server", []string{"postgres"})).To(Succeed())
 		Expect(insertVMForHandler(ctx, sqlDB, "vm-3", "empty-server", nil)).To(Succeed())
 
-		groupSvc := svc.NewGroupService(st, &mockInventoryBuilder{})
+		groupSvc := svc.NewGroupService(st, svc.NewInventoryService(st))
 		appSvc, err := svc.NewApplicationService(st)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(appSvc.MatchApplications(ctx)).To(Succeed())
@@ -349,7 +349,7 @@ var _ = Describe("ListGroupApplications handler", func() {
 
 		Expect(insertVMForHandler(ctx, sqlDB2, "vm-3", "empty-server", nil)).To(Succeed())
 
-		groupSvc2 := svc.NewGroupService(st2, &mockInventoryBuilder{})
+		groupSvc2 := svc.NewGroupService(st2, svc.NewInventoryService(st2))
 		appSvc2, err := svc.NewApplicationService(st2)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(appSvc2.MatchApplications(ctx)).To(Succeed())

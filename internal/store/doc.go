@@ -111,21 +111,26 @@
 //
 // # InventoryStore
 //
-// Stores raw inventory data as a JSON blob. Used by Console service to send
-// inventory to console.redhat.com.
+// Stores generated inventory JSON snapshots for the aggregate and individual
+// vCenters. InventoryService rebuilds the aggregate from parser tables while
+// the analyzer uses stored vCenter snapshots for per-source responses.
 //
 // Schema:
 //
 //	inventory (
-//	    id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+//	    id VARCHAR PRIMARY KEY,
 //	    data BLOB NOT NULL,
 //	    created_at TIMESTAMP,
-//	    updated_at TIMESTAMP
+//	    updated_at TIMESTAMP,
+//	    is_subset BOOLEAN,
+//	    filename VARCHAR
 //	)
 //
 // Methods:
-//   - Get(ctx) → *models.Inventory
-//   - Save(ctx, data []byte) → error (uses UPSERT, updates updated_at)
+//   - Get/GetByID/ListSubsets retrieve aggregate or per-vCenter snapshots
+//   - Save/SaveSubset persist snapshots with an UPSERT
+//   - Delete removes snapshots matching a filter
+//   - DeleteVCenterInfra removes a vCenter's parser-table infrastructure
 //
 // # GroupStore
 //
@@ -368,7 +373,7 @@
 // # Design Patterns
 //
 // Single-Row Tables:
-//   - Configuration and Inventory use CHECK (id = 1) constraint
+//   - Configuration uses CHECK (id = 1) constraint
 //   - Guarantees only one record per logical entity
 //   - Uses UPSERT pattern: INSERT ... ON CONFLICT (id) DO UPDATE
 //
@@ -378,7 +383,7 @@
 //   - Options can be combined for complex queries
 //
 // Separation of Concerns:
-//   - Local tables: Agent state (configuration, raw inventory, groups,
+//   - Local tables: Agent state (configuration, inventory snapshots, groups,
 //     vm_inspection_status, vm_inspection_concerns, …)
 //   - Parser tables: Structured VMware inventory (VMs, hosts, datastores)
 //   - VMStore bridges both: queries parser tables, returns domain models

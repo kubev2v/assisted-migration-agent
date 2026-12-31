@@ -126,7 +126,7 @@ var _ = Describe("Appliances handlers", Ordered, func() {
 		applianceSvc, err := svc.NewApplianceService(st, rulesSvc)
 		Expect(err).NotTo(HaveOccurred())
 
-		groupSvc = svc.NewGroupService(st, &mockInventoryBuilder{})
+		groupSvc = svc.NewGroupService(st, svc.NewInventoryService(st))
 		created, err := groupSvc.Create(ctx, models.Group{
 			Name:   "web-group",
 			Filter: "name = 'web-server'",

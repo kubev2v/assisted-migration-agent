@@ -7,7 +7,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kubev2v/migration-planner/pkg/inventory"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -48,16 +47,6 @@ func insertVMForHandler(ctx context.Context, db *sql.DB, vmID, vmName string, ap
 			'CentOS 7', '', '', 0, false, 'notConfigured', ?)
 	`, vmID, vmName, appsJSON)
 	return err
-}
-
-// mockInventoryBuilder satisfies svc.InventoryBuilder for test GroupService instances.
-type mockInventoryBuilder struct{}
-
-func (m *mockInventoryBuilder) BuildInventory(_ context.Context, vmIDs []string) (*inventory.Inventory, error) {
-	if len(vmIDs) == 0 {
-		return nil, nil
-	}
-	return &inventory.Inventory{VCenterID: "test-vcenter", VCenterVersion: "7.0.0"}, nil
 }
 
 // stubServiceProvider implements handlers.ServiceProvider.

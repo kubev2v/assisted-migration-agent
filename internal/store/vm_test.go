@@ -63,7 +63,7 @@ var _ = Describe("VMStore", func() {
 						INSERT INTO vport ("Host", "Port Group", "Switch")
 						VALUES ('host-1', 'management', 'vSwitch0');
 
-						INSERT INTO vswitch
+						INSERT INTO vswitch ("Host","Switch","Key","MTU")
 						VALUES ('host-1', 'vSwitch0', 'switch-key', %s);
 					`, sourceMTU))
 				} else {

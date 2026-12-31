@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 
+	sq "github.com/Masterminds/squirrel"
+	"github.com/kubev2v/migration-planner/pkg/store"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
@@ -187,6 +190,22 @@ var Utilizations = []Utilization{
 	{"vm-001", 10.0, 20.0, 15.0},
 	{"vm-003", 80.0, 70.0, 60.0},
 	{"vm-005", 45.0, 50.0, 40.0},
+}
+
+// SeedInventory inserts source rows into an initialized collection database.
+func SeedInventory(ctx context.Context, db store.QueryInterceptor, inserts ...sq.InsertBuilder) error {
+	for _, insert := range inserts {
+		query, args, err := insert.ToSql()
+		if err != nil {
+			return fmt.Errorf("building inventory fixture insert: %w", err)
+		}
+
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("inserting inventory fixture: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // InsertVMs inserts all test VM data into the database.

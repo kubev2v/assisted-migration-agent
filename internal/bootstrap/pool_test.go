@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -383,6 +384,7 @@ var _ = Describe("Startup migration policy", func() {
 		DescribeTable("keeps malformed filenames out of automatic startup and rejects them during strict startup",
 			func(filename string) {
 				seedStartupCollection(folder)
+				history := readStartupCollectionHistory(folder)
 				malformed := filepath.Join(folder, filename)
 				contents := []byte("leave this file alone")
 				Expect(os.WriteFile(malformed, contents, 0600)).To(Succeed())
@@ -390,11 +392,7 @@ var _ = Describe("Startup migration policy", func() {
 				pool, err := startPool(folder, false)
 				Expect(pool).To(BeNil())
 				Expect(err).To(MatchError(ContainSubstring("failed to validate collection filename " + filename)))
-				db := openStartupDatabase(folder, "collection_100.duckdb")
-				var version int
-				Expect(db.QueryRow(`SELECT max(version) FROM collection_schema_migrations`).Scan(&version)).To(Succeed())
-				Expect(version).To(Equal(1))
-				Expect(db.Close()).To(Succeed())
+				Expect(readStartupCollectionHistory(folder)).To(Equal(history))
 
 				pool, err = startPool(folder, true)
 				Expect(err).NotTo(HaveOccurred())
@@ -403,7 +401,7 @@ var _ = Describe("Startup migration policy", func() {
 				latest, err := pool.Latest()
 				Expect(err).NotTo(HaveOccurred())
 				Expect(latest.Path).To(Equal(filepath.Join(folder, "collection_100.duckdb")))
-				db = openStartupDatabase(folder, "collection_100.duckdb")
+				db := openStartupDatabase(folder, "collection_100.duckdb")
 				Expect(migrations.ValidateCollection(context.Background(), db, "collection_100")).To(Succeed())
 				actual, err := os.ReadFile(malformed)
 				Expect(err).NotTo(HaveOccurred())
@@ -415,7 +413,7 @@ var _ = Describe("Startup migration policy", func() {
 		)
 
 		It("discovers pending collections without migrating them or cleaning up markers", func() {
-			seedStartupCollection(folder)
+			seedUnmigratedStartupCollection(folder)
 			db := openStartupDatabase(folder, "agent.duckdb")
 			_, err := db.Exec(`INSERT INTO collections ("database",state) VALUES ('collection_100','failed')`)
 			Expect(err).NotTo(HaveOccurred())
@@ -427,9 +425,9 @@ var _ = Describe("Startup migration policy", func() {
 			Expect(pool.List()).To(HaveLen(2))
 
 			db = openStartupDatabase(folder, "collection_100.duckdb")
-			var version int
-			Expect(db.QueryRow(`SELECT max(version) FROM collection_schema_migrations`).Scan(&version)).To(Succeed())
-			Expect(version).To(Equal(1))
+			var applied int
+			Expect(db.QueryRow(`SELECT count(*) FROM collection_schema_migrations`).Scan(&applied)).To(Succeed())
+			Expect(applied).To(BeZero())
 			db = openStartupDatabase(folder, "agent.duckdb")
 			var markers int
 			Expect(db.QueryRow(`SELECT count(*) FROM collections`).Scan(&markers)).To(Succeed())
@@ -442,7 +440,7 @@ var _ = Describe("Startup migration policy", func() {
 			db := openStartupDatabase(literal, "agent.duckdb")
 			Expect(migrations.RunMain(context.Background(), db)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
-			seedStartupCollection(literal)
+			seedUnmigratedStartupCollection(literal)
 
 			pool, err := startPool(literal, false)
 			Expect(pool).To(BeNil())
@@ -453,7 +451,6 @@ var _ = Describe("Startup migration policy", func() {
 		It("starts with current schemas without rewriting migration history", func() {
 			seedStartupCollection(folder)
 			db := openStartupDatabase(folder, "collection_100.duckdb")
-			Expect(migrations.RunCollection(context.Background(), db, "collection_100")).To(Succeed())
 			_, err := db.Exec(`UPDATE collection_schema_migrations SET applied_at='2000-01-01'`)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(db.Close()).To(Succeed())
@@ -508,7 +505,7 @@ var _ = Describe("Startup migration policy", func() {
 		})
 
 		It("fails on pending collection migrations before deleting stale data", func() {
-			seedStartupCollection(folder)
+			seedUnmigratedStartupCollection(folder)
 			db := openStartupDatabase(folder, "agent.duckdb")
 			_, err := db.Exec(`INSERT INTO collections ("database",state) VALUES ('stale','failed')`)
 			Expect(err).NotTo(HaveOccurred())
@@ -522,11 +519,9 @@ var _ = Describe("Startup migration policy", func() {
 			Expect(err).To(MatchError(ContainSubstring("apply migrations offline or enable --auto-migrate")))
 			Expect(stale).To(BeAnExistingFile())
 			db = openStartupDatabase(folder, "collection_100.duckdb")
-			var version, columns int
-			Expect(db.QueryRow(`SELECT max(version) FROM collection_schema_migrations`).Scan(&version)).To(Succeed())
-			Expect(version).To(Equal(1))
-			Expect(db.QueryRow(`SELECT count(*) FROM information_schema.columns WHERE table_name='vdisk' AND column_name='RDM LUN UUID'`).Scan(&columns)).To(Succeed())
-			Expect(columns).To(BeZero())
+			var applied int
+			Expect(db.QueryRow(`SELECT count(*) FROM collection_schema_migrations`).Scan(&applied)).To(Succeed())
+			Expect(applied).To(BeZero())
 			Expect(db.Close()).To(Succeed())
 			db = openStartupDatabase(folder, "agent.duckdb")
 			var markers int
@@ -534,8 +529,8 @@ var _ = Describe("Startup migration policy", func() {
 			Expect(markers).To(Equal(1))
 		})
 
-		It("upgrades existing collections when automatic migration is enabled", func() {
-			seedStartupCollection(folder)
+		It("applies pending collection migrations when automatic migration is enabled", func() {
+			seedUnmigratedStartupCollection(folder)
 			pool, err := startPool(folder, true)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(pool.List()).To(HaveLen(2))
@@ -563,10 +558,7 @@ var _ = Describe("Startup migration policy", func() {
 
 		It("does not register a stale collection deleted after validation", func() {
 			seedStartupCollection(folder)
-			db := openStartupDatabase(folder, "collection_100.duckdb")
-			Expect(migrations.RunCollection(context.Background(), db, "collection_100")).To(Succeed())
-			Expect(db.Close()).To(Succeed())
-			db = openStartupDatabase(folder, "agent.duckdb")
+			db := openStartupDatabase(folder, "agent.duckdb")
 			_, err := db.Exec(`INSERT INTO collections ("database",state) VALUES ('collection_100','failed')`)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(db.Close()).To(Succeed())
@@ -641,23 +633,16 @@ func openStartupDatabase(folder, name string) *sql.DB {
 }
 
 func seedStartupCollection(folder string) {
+	seedUnmigratedStartupCollection(folder)
 	db := openStartupDatabase(folder, "collection_100.duckdb")
-	_, err := db.Exec(`CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMP DEFAULT now());
-		INSERT INTO collection_schema_migrations(version) VALUES (1);
-		CREATE TABLE vdisk ("VM ID" VARCHAR);
-		CREATE TABLE vdatastore ("Name" VARCHAR);
-		CREATE TABLE vnetwork ("VM ID" VARCHAR);
-		CREATE TABLE vnic ("Host" VARCHAR, "Host ID" VARCHAR, "Network Device" VARCHAR, "Speed" INTEGER);
-		CREATE TABLE dvport ("Port" VARCHAR);
-		CREATE TABLE vport ("Host" VARCHAR);
-		CREATE TABLE dvswitch ("Name" VARCHAR);
-		CREATE TABLE vm_applications (
-			app_name VARCHAR NOT NULL,
-			app_desc VARCHAR NOT NULL,
-			vm_id VARCHAR NOT NULL,
-			vm_name VARCHAR NOT NULL,
-			PRIMARY KEY (app_name, vm_id)
-		);`)
+	Expect(migrations.RunCollection(context.Background(), db, "collection_100")).To(Succeed())
+	Expect(db.Close()).To(Succeed())
+}
+
+func seedUnmigratedStartupCollection(folder string) {
+	db := openStartupDatabase(folder, "collection_100.duckdb")
+	Expect(duckdb_parser.New(db, nil).Init()).To(Succeed())
+	_, err := db.Exec(`CREATE TABLE collection_schema_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMP DEFAULT now())`)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(db.Close()).To(Succeed())
 }

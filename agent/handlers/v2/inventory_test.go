@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
@@ -33,6 +34,7 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
 	"github.com/kubev2v/assisted-migration-agent/pkg/crypto"
+	"github.com/kubev2v/assisted-migration-agent/test"
 )
 
 var _ = Describe("Inventory handler", func() {
@@ -107,9 +109,21 @@ var _ = Describe("Inventory handler", func() {
 		})
 	}
 
-	saveMainInventory := func(collSt *store.Store) {
-		inventoryJSON := `{"vcenter_id":"vc-test","vcenter":{"infra":{"hosts":[{"id":"host-1","vendor":"Dell","model":"PowerEdge","datacenter":"dc1","cluster":"cluster1","cpuModel":"Xeon Gold 6338","serialNumber":"SN-1"}]}},"clusters":{"cluster-1":{"vms":{"total":5},"infra":{}}}}`
-		Expect(collSt.Inventory().Save(context.Background(), []byte(inventoryJSON))).To(Succeed())
+	seedInventoryData := func(collSt *store.Store) {
+		Expect(test.SeedInventory(context.Background(), collSt.Querier(),
+			sq.Insert("about").
+				Columns(`"InstanceUuid"`).
+				Values("vc-test"),
+			sq.Insert("vcluster").
+				Columns(`"Name"`, `"Object ID"`).
+				Values("cluster1", "cluster-1"),
+			sq.Insert("vinfo").
+				Columns(`"VM ID"`, `"VM"`, `"Cluster"`, `"Template"`, `"Powerstate"`).
+				Values("inventory-vm", "first", "cluster1", false, "poweredOn"),
+			sq.Insert("vhost").
+				Columns(`"Object ID"`, `"Vendor"`, `"Model"`, `"Datacenter"`, `"Cluster"`, `"Host"`, `"CPU Model"`, `"Serial Number"`).
+				Values("host-1", "Dell", "PowerEdge", "dc1", "cluster1", "esxi1", "Xeon Gold 6338", "SN-1"),
+		)).To(Succeed())
 	}
 
 	// doRequest issues GET /api/v2/inventory with an optional scope query param.
@@ -165,23 +179,12 @@ var _ = Describe("Inventory handler", func() {
 		BeforeEach(func() {
 			ctx := context.Background()
 			buildEnv(ctx, func(collSt *store.Store) {
-				inventoryJSON := `{
-					"vcenter_id": "vc-test",
-					"vcenter": {
-						"infra": {
-							"datastores": [{
-								"diskId": "vvol",
-								"storageArrays": [
-									{"uuid": "array-1", "name": "Main", "vendorId": "vendor", "modelId": "model"},
-									{"name": "partial"}
-								],
-								"storageContainerId": "container"
-							}]
-						}
-					},
-					"clusters": {}
-				}`
-				Expect(collSt.Inventory().Save(ctx, []byte(inventoryJSON))).To(Succeed())
+				Expect(test.SeedInventory(ctx, collSt.Querier(),
+					sq.Insert("about").Columns(`"InstanceUuid"`).Values("vc-test"),
+					sq.Insert("vdatastore").
+						Columns(`"Name"`, `"Storage Arrays"`, `"Storage Container ID"`).
+						Values("vvol", `[{"uuid":"array-1","name":"Main","vendorId":"vendor","modelId":"model"},{"name":"partial"}]`, "container"),
+				)).To(Succeed())
 			})
 		})
 
@@ -222,7 +225,7 @@ var _ = Describe("Inventory handler", func() {
 	Context("scope main (default)", func() {
 		It("wraps the response in the v2 Inventory envelope when no scope is set", func() {
 			ctx := context.Background()
-			buildEnv(ctx, saveMainInventory)
+			buildEnv(ctx, seedInventoryData)
 
 			w := doRequest("")
 			Expect(w.Code).To(Equal(http.StatusOK))
@@ -248,7 +251,7 @@ var _ = Describe("Inventory handler", func() {
 
 		It("returns JSON when scope is explicitly main", func() {
 			ctx := context.Background()
-			buildEnv(ctx, saveMainInventory)
+			buildEnv(ctx, seedInventoryData)
 
 			w := doRequest("main")
 			Expect(w.Code).To(Equal(http.StatusOK))
@@ -259,7 +262,7 @@ var _ = Describe("Inventory handler", func() {
 	Context("scope all (bundle)", func() {
 		It("returns a zip with only inventory.json when there are no groups", func() {
 			ctx := context.Background()
-			buildEnv(ctx, saveMainInventory)
+			buildEnv(ctx, seedInventoryData)
 
 			w := doRequest("all")
 			Expect(w.Code).To(Equal(http.StatusOK))
@@ -278,7 +281,7 @@ var _ = Describe("Inventory handler", func() {
 			ctx := context.Background()
 			var groupA, groupB string
 			buildEnv(ctx, func(collSt *store.Store) {
-				saveMainInventory(collSt)
+				seedInventoryData(collSt)
 
 				createdA, err := collSt.Group().Create(ctx, models.Group{
 					Name:   "group-a",
@@ -341,7 +344,7 @@ var _ = Describe("Inventory handler", func() {
 		It("returns an error when a subset has no vcenter totals", func() {
 			ctx := context.Background()
 			buildEnv(ctx, func(collSt *store.Store) {
-				saveMainInventory(collSt)
+				seedInventoryData(collSt)
 				_, err := collSt.Group().Create(ctx, models.Group{
 					Name:      "invalid-group",
 					Inventory: &inventory.Inventory{VCenterID: "vc-test"},

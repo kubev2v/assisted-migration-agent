@@ -11,6 +11,7 @@ import (
 
 	"uuid"
 
+	sq "github.com/Masterminds/squirrel"
 	api "github.com/kubev2v/migration-planner/api/v1alpha1"
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +23,7 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
 	"github.com/kubev2v/assisted-migration-agent/pkg/converters"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
+	"github.com/kubev2v/assisted-migration-agent/test"
 )
 
 var _ = Describe("InventoryService", func() {
@@ -67,7 +69,7 @@ var _ = Describe("InventoryService", func() {
 		}
 	})
 
-	DescribeTable("preserves host storage through cached and group inventory",
+	DescribeTable("preserves host storage through rebuilt and group inventory",
 		func(lunUUID string) {
 			// These are the normalized records produced by live and RVTools ingestion.
 			_, err := st.Querier().ExecContext(ctx, `INSERT INTO vinfo ("VM ID", "VM", "VI SDK UUID", "Host", "Cluster", "Template", "Powerstate") VALUES
@@ -82,16 +84,12 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 ('host-1', 'naa.shared', 'lun-1', 'vmhba1', ?),
 ('host-2', 'naa.shared', 'lun-1', 'vmhba9', NULL);`, lunUUID)
 			Expect(err).NotTo(HaveOccurred())
-			parser := duckdb_parser.New(st.Querier(), nil)
-			inv, err := parser.BuildInventory(ctx, nil)
+			Expect(test.SeedInventory(ctx, st.Querier(),
+				sq.Insert("about").Columns(`"InstanceUuid"`).Values("vc-1"),
+			)).To(Succeed())
+			built, err := srv.BuildInventory(ctx, nil)
 			Expect(err).NotTo(HaveOccurred())
-			raw, err := json.Marshal(converters.ToAPI(inv))
-			Expect(err).NotTo(HaveOccurred())
-			Expect(st.Inventory().Save(ctx, raw)).To(Succeed())
-			cached, err := srv.GetInventory(ctx)
-			Expect(err).NotTo(HaveOccurred())
-			var response api.Inventory
-			Expect(json.Unmarshal(cached.Data, &response)).To(Succeed())
+			response := converters.ToAPI(built)
 
 			assertHosts := func(hosts []api.Host, expectedIDs ...string) {
 				Expect(hosts).To(HaveLen(len(expectedIDs)))
@@ -131,7 +129,7 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 				}
 			}
 
-			groups := services.NewGroupService(st, parser)
+			groups := services.NewGroupService(st, srv)
 			created, err := groups.Create(ctx, models.Group{Name: "first-cluster", Filter: "cluster = 'cluster1'"})
 			Expect(err).NotTo(HaveOccurred())
 			stored, err := groups.Get(ctx, created.ID)
@@ -152,13 +150,13 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 		Entry("RVTools facts with a host LUN UUID", "000lun-uuid"),
 	)
 
-	Context("GetInventory", func() {
+	Context("BuildInventory", func() {
 		// Given no inventory has been collected
 		// When we request the inventory
 		// Then it should return a not-found error
 		It("should return not found when no inventory exists", func() {
 			// Act
-			inv, err := srv.GetInventory(ctx)
+			inv, err := srv.BuildInventory(ctx, nil)
 
 			// Assert
 			Expect(err).To(HaveOccurred())
@@ -166,42 +164,24 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 			Expect(inv).To(BeNil())
 		})
 
-		// Given inventory data has been inserted via raw SQL
-		// When we request the inventory through the service
-		// Then it should return the stored inventory data
-		It("should return inventory after raw SQL insert", func() {
-			// Arrange
-			inventoryJSON := `{"vcenter_id":"vc-123","clusters":{},"vcenter":{"infra":{"hosts":[{"id":"host-1","vendor":"vendor","model":"model"}]}}}`
-			_, err := st.Querier().ExecContext(ctx,
-				`INSERT INTO inventory (id, data) VALUES (1, ?)`, []byte(inventoryJSON))
+		It("builds inventory from source rows", func() {
+			Expect(test.SeedInventory(ctx, st.Querier(),
+				sq.Insert("about").Columns(`"InstanceUuid"`, `"APIVersion"`).Values("vc-123", "8.0.0"),
+				sq.Insert("vinfo").Columns(`"VM ID"`, `"VM"`, `"Template"`, `"Powerstate"`).Values("vm-1", "first", false, "poweredOn"),
+			)).To(Succeed())
+			inv, err := srv.BuildInventory(ctx, nil)
 			Expect(err).NotTo(HaveOccurred())
-
-			// Act
-			inv, err := srv.GetInventory(ctx)
-
-			// Assert
-			Expect(err).NotTo(HaveOccurred())
-			Expect(inv).NotTo(BeNil())
-			Expect(string(inv.Data)).To(Equal(inventoryJSON))
-			Expect(inv.CreatedAt).NotTo(BeZero())
-			Expect(inv.UpdatedAt).NotTo(BeZero())
+			Expect(inv.VCenterID).To(Equal("vc-123"))
+			Expect(inv.VCenter.VMs.Total).To(Equal(1))
 		})
+	})
 
-		// Given inventory data was saved through the store
-		// When we request the inventory through the service
-		// Then it should return the same data
-		It("should return inventory saved through store", func() {
-			// Arrange
-			data := []byte(`{"vcenter_id":"vc-456"}`)
-			Expect(st.Inventory().Save(ctx, data)).To(Succeed())
+	Context("BuildAggregatedInventory", func() {
+		It("returns not found when no inventory exists", func() {
+			inv, err := srv.BuildAggregatedInventory(ctx)
 
-			// Act
-			inv, err := srv.GetInventory(ctx)
-
-			// Assert
-			Expect(err).NotTo(HaveOccurred())
-			Expect(inv).NotTo(BeNil())
-			Expect(string(inv.Data)).To(Equal(`{"vcenter_id":"vc-456"}`))
+			Expect(srvErrors.IsResourceNotFoundError(err)).To(BeTrue())
+			Expect(inv.Data).To(BeEmpty())
 		})
 	})
 
@@ -212,21 +192,21 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 		BeforeEach(func() {
 			Expect(st.Inventory().SaveSubset(ctx, []byte(fmt.Sprintf(`{"vcenter_id":%q}`, vcenterOne)), "")).To(Succeed())
 			Expect(st.Inventory().SaveSubset(ctx, []byte(fmt.Sprintf(`{"vcenter_id":%q}`, vcenterTwo)), "")).To(Succeed())
+			Expect(st.Inventory().Save(ctx, []byte(`{"vcenter_id":"aggregated"}`))).To(Succeed())
 
-			_, err := st.Querier().ExecContext(ctx, fmt.Sprintf(`
-				INSERT INTO vinfo ("VM ID", "VM", "VI SDK UUID") VALUES
-					('vm-one', 'first', '%s'),
-					('vm-two', 'second', '%s')
-			`, vcenterOne, vcenterTwo))
-			Expect(err).NotTo(HaveOccurred())
+			Expect(test.SeedInventory(ctx, st.Querier(),
+				sq.Insert("about").Columns(`"InstanceUuid"`).Values(vcenterOne.String()).Values(vcenterTwo.String()),
+				sq.Insert("vinfo").Columns(`"VM ID"`, `"VM"`, `"VI SDK UUID"`).
+					Values("vm-one", "first", vcenterOne.String()).Values("vm-two", "second", vcenterTwo.String()),
+			)).To(Succeed())
 		})
 
 		It("deletes only the specified vCenter inventory and its VMs", func() {
 			Expect(srv.DeleteVCenterInventory(ctx, vcenterOne)).To(Succeed())
 
-			_, err := st.Inventory().GetByID(ctx, vcenterOne.String())
+			_, err := srv.GetVCenterInventory(ctx, vcenterOne.String())
 			Expect(srvErrors.IsResourceNotFoundError(err)).To(BeTrue())
-			_, err = st.Inventory().GetByID(ctx, vcenterTwo.String())
+			_, err = srv.GetVCenterInventory(ctx, vcenterTwo.String())
 			Expect(err).NotTo(HaveOccurred())
 
 			var vmID string
@@ -272,10 +252,9 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 			Expect(st.Querier().QueryRowContext(ctx, `SELECT "InstanceUuid" FROM about`).Scan(&owner)).To(Succeed())
 			Expect(owner).To(Equal(vcenterTwo.String()))
 
-			stored, err := srv.GetInventory(ctx)
+			built, err := srv.BuildInventory(ctx, nil)
 			Expect(err).NotTo(HaveOccurred())
-			var rebuilt api.Inventory
-			Expect(json.Unmarshal(stored.Data, &rebuilt)).To(Succeed())
+			rebuilt := converters.ToAPI(built)
 			Expect(rebuilt.Vcenter).NotTo(BeNil())
 			Expect(rebuilt.Vcenter.Infra.Hosts).NotTo(BeNil())
 			Expect(*rebuilt.Vcenter.Infra.Hosts).To(HaveLen(1))
@@ -335,20 +314,22 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 			Expect(err).NotTo(HaveOccurred())
 			Expect(hostSources).To(ConsistOf(vcenterTwo.String()))
 
-			rebuilt, err := srv.GetInventory(ctx)
+			rebuilt, err := srv.BuildInventory(ctx, nil)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(string(rebuilt.Data)).To(ContainSubstring("retained-policy"))
-			Expect(string(rebuilt.Data)).To(ContainSubstring("retained-path"))
-			Expect(string(rebuilt.Data)).To(ContainSubstring("retained-nvme"))
-			Expect(string(rebuilt.Data)).NotTo(ContainSubstring("removed-policy"))
-			Expect(string(rebuilt.Data)).NotTo(ContainSubstring("removed-path"))
-			Expect(string(rebuilt.Data)).NotTo(ContainSubstring("removed-nvme"))
+			data, err := json.Marshal(converters.ToAPI(rebuilt))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(data)).To(ContainSubstring("retained-policy"))
+			Expect(string(data)).To(ContainSubstring("retained-path"))
+			Expect(string(data)).To(ContainSubstring("retained-nvme"))
+			Expect(string(data)).NotTo(ContainSubstring("removed-policy"))
+			Expect(string(data)).NotTo(ContainSubstring("removed-path"))
+			Expect(string(data)).NotTo(ContainSubstring("removed-nvme"))
 		})
 
 		It("rebuilds the main inventory from the remaining VMs", func() {
 			Expect(srv.DeleteVCenterInventory(ctx, vcenterOne)).To(Succeed())
 
-			stored, err := srv.GetAggregatedInventory(ctx)
+			stored, err := srv.BuildAggregatedInventory(ctx)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(stored.Vcenters).To(Equal(map[string]*string{vcenterTwo.String(): nil}))
 
@@ -362,7 +343,7 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 		})
 
 		It("refreshes group matches and inventories", func() {
-			groupSvc := services.NewGroupService(st, duckdb_parser.New(st.Querier(), nil))
+			groupSvc := services.NewGroupService(st, services.NewInventoryService(st))
 
 			removedGroup, err := groupSvc.Create(ctx, models.Group{
 				Name:   "removed-vms",
@@ -400,10 +381,8 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 		})
 
 		It("returns not found without deleting VMs for a missing inventory", func() {
-			original := []byte(`{"vcenter_id":"aggregated","vcenter":{"vms":{"total":2}}}`)
-			Expect(st.Inventory().Save(ctx, original)).To(Succeed())
 
-			groupSvc := services.NewGroupService(st, duckdb_parser.New(st.Querier(), nil))
+			groupSvc := services.NewGroupService(st, services.NewInventoryService(st))
 			group, err := groupSvc.Create(ctx, models.Group{
 				Name:   "retained-vms",
 				Filter: "name = 'second'",
@@ -418,9 +397,10 @@ INSERT INTO vhostscsi ("Host ID", "Canonical Name", "SCSI Disk Key", "HBA Device
 			Expect(err).NotTo(HaveOccurred())
 			Expect(count).To(Equal(2))
 
-			stored, err := srv.GetInventory(ctx)
+			stored, err := srv.BuildInventory(ctx, nil)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(stored.Data).To(Equal(original))
+			rebuilt := converters.ToAPI(stored)
+			Expect(rebuilt.Vcenter.Vms.Total).To(Equal(2))
 
 			unchanged, err := groupSvc.Get(ctx, group.ID)
 			Expect(err).NotTo(HaveOccurred())

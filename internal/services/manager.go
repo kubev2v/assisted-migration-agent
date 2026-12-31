@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 
-	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 	"github.com/kubev2v/migration-planner/pkg/opa"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
@@ -99,12 +98,9 @@ func (m *ServiceManager) GetCollectorStatus() models.CollectorStatus {
 		return collector.GetStatus()
 	}
 
-	invSvc, err := m.LatestInventoryService()
-	if err == nil {
-		inv, err := invSvc.GetInventory(context.Background())
-		if err == nil && inv != nil {
-			return models.CollectorStatus{State: models.CollectorStateCollected}
-		}
+	// Only published collections enter the pool; startup excludes incomplete runs.
+	if _, err := m.pool.Latest(); err == nil {
+		return models.CollectorStatus{State: models.CollectorStateCollected}
 	}
 
 	return models.CollectorStatus{State: models.CollectorStateReady}
@@ -582,7 +578,7 @@ func (m *ServiceManager) vmService(db *store.Database) (*VMService, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewVMService(st), nil
+	return NewVMService(st, NewInventoryService(st)), nil
 }
 
 func (m *ServiceManager) groupService(db *store.Database) (*GroupService, error) {
@@ -590,7 +586,7 @@ func (m *ServiceManager) groupService(db *store.Database) (*GroupService, error)
 	if err != nil {
 		return nil, err
 	}
-	return NewGroupService(st, duckdb_parser.New(st.Querier(), nil)), nil
+	return NewGroupService(st, NewInventoryService(st)), nil
 }
 
 func (m *ServiceManager) inventoryService(db *store.Database) (*InventoryService, error) {
@@ -606,7 +602,7 @@ func (m *ServiceManager) estimationService(db *store.Database) (*EstimationServi
 	if err != nil {
 		return nil, err
 	}
-	return NewEstimationService(st, duckdb_parser.New(st.Querier(), nil)), nil
+	return NewEstimationService(st, NewInventoryService(st)), nil
 }
 
 func (m *ServiceManager) rightsizingService(db *store.Database) (*RightsizingService, error) {

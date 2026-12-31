@@ -1,35 +1,32 @@
-package services_test
+package services
 
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	"github.com/kubev2v/migration-planner-common/estimations/complexity"
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 	"github.com/kubev2v/migration-planner/pkg/inventory"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/kubev2v/assisted-migration-agent/internal/services"
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
+	"github.com/kubev2v/assisted-migration-agent/test"
 )
-
-const insertVinfoStm = `INSERT INTO vinfo ("VM ID", "VM", "Cluster", "Powerstate", "Template", "Memory", "CPUs") VALUES ('%s', '%s', '%s', '%s', %t, %d, %d)`
 
 var _ = Describe("EstimationService", func() {
 	var (
-		ctx     context.Context
-		pool    *store.Pool
-		tmpDir  string
-		st      *store.Store
-		srv     *services.EstimationService
-		builder *estimationInventoryBuilder
+		ctx    context.Context
+		pool   *store.Pool
+		tmpDir string
+		st     *store.Store
+		srv    *EstimationService
 	)
 
 	BeforeEach(func() {
@@ -53,28 +50,35 @@ var _ = Describe("EstimationService", func() {
 
 		vms := []estimationVM{
 			{id: "vm-1", name: "web-server", cluster: "production", memory: 4096, cpus: 2,
-				osName: "Red Hat Enterprise Linux 8 (64-bit)", diskTier: "0-10TiB", diskSizeTB: 1.5},
+				osName: "Red Hat Enterprise Linux 8 (64-bit)", diskSizeTB: 1.5},
 			{id: "vm-2", name: "db-server", cluster: "development", memory: 8192, cpus: 4,
-				osName: "Windows Server 2019", diskTier: "10-20TiB", diskSizeTB: 12.25},
+				osName: "Windows Server 2019", diskSizeTB: 12.25},
 			{id: "vm-3", name: "app-server", cluster: "production", memory: 4096, cpus: 2,
-				osName: "CentOS 7 (64-bit)", diskTier: "0-10TiB", diskSizeTB: 3},
+				osName: "CentOS 7 (64-bit)", diskSizeTB: 3},
 			{id: "vm-4", name: "test-server", cluster: "development", memory: 2048, cpus: 2,
-				osName: "Red Hat Enterprise Linux 8 (64-bit)", diskTier: "0-10TiB", diskSizeTB: 2},
+				osName: "Red Hat Enterprise Linux 8 (64-bit)", diskSizeTB: 2},
 			{id: "vm-5", name: "legacy-server", cluster: "development", memory: 2048, cpus: 2,
-				osName: "Ubuntu Linux 22.04", diskTier: "50+TiB", diskSizeTB: 60.5},
+				osName: "Ubuntu Linux 22.04", diskSizeTB: 60.5},
 		}
 
-		builder = &estimationInventoryBuilder{vms: make(map[string]estimationVM, len(vms))}
+		inserts := []sq.InsertBuilder{
+			sq.Insert("about").Columns(`"InstanceUuid"`).Values("vc-test"),
+			sq.Insert("vcluster").Columns(`"Name"`, `"Object ID"`).
+				Values("production", "cluster-1").Values("development", "cluster-2"),
+		}
 
 		for _, vm := range vms {
-			_, err = st.Querier().ExecContext(ctx, fmt.Sprintf(insertVinfoStm,
-				vm.id, vm.name, vm.cluster, "poweredOn", false, vm.memory, vm.cpus))
-			Expect(err).NotTo(HaveOccurred())
-
-			builder.vms[vm.id] = vm
+			// The parser derives the disk tier from the stored capacity.
+			inserts = append(inserts,
+				sq.Insert("vinfo").
+					Columns(`"VM ID"`, `"VM"`, `"Cluster"`, `"Powerstate"`, `"Template"`, `"Memory"`, `"CPUs"`, `"OS according to the configuration file"`).
+					Values(vm.id, vm.name, vm.cluster, "poweredOn", false, vm.memory, vm.cpus, vm.osName),
+				sq.Insert("vdisk").Columns(`"VM ID"`, `"Capacity MiB"`).Values(vm.id, int64(vm.diskSizeTB*1048576)),
+			)
 		}
+		Expect(test.SeedInventory(ctx, st.Querier(), inserts...)).To(Succeed())
 
-		srv = services.NewEstimationService(st, builder)
+		srv = NewEstimationService(st, NewInventoryService(st))
 	})
 
 	AfterEach(func() {
@@ -128,8 +132,6 @@ var _ = Describe("EstimationService", func() {
 				result, err := srv.CalculateMigrationComplexity(ctx, expression)
 
 				Expect(err).NotTo(HaveOccurred())
-				Expect(builder.calls).To(Equal(1))
-				Expect(builder.vmIDs).To(ConsistOf(expectedIDs))
 				Expect(result.OSRatings).To(Equal(expectedOSRatings))
 
 				var osVMCount, diskVMCount int
@@ -159,38 +161,36 @@ var _ = Describe("EstimationService", func() {
 		)
 
 		Context("when no VMs match", func() {
-			It("should return a validation error without building inventory", func() {
+			It("should return a validation error", func() {
 				result, err := srv.CalculateMigrationComplexity(ctx, "name = 'missing'")
 
 				Expect(err).To(HaveOccurred())
 				Expect(srvErrors.IsValidationError(err)).To(BeTrue())
 				Expect(result).To(BeNil())
-				Expect(builder.calls).To(BeZero())
 			})
 		})
 
 		Context("when inventory data is missing", func() {
 			DescribeTable("should reject missing OS information or a nonpositive VM total",
 				func(total int, osInfo map[string]inventory.OSInfo) {
-					builder.totalOverride = &total
-					builder.osInfoOverride = &osInfo
-
-					result, err := srv.CalculateMigrationComplexity(ctx, "")
+					result, err := srv.buildComplexityResult(&inventory.VMsData{Total: total, OSInfo: osInfo})
 
 					Expect(err).To(MatchError("inventory has missing data"))
 					Expect(result).To(BeNil())
 				},
-				Entry("nil OS information", 5, nil),
+				Entry("nil OS information", 1, nil),
 				Entry("zero VM total", 0, map[string]inventory.OSInfo{"CentOS 7": {Count: 1}}),
 				Entry("negative VM total", -1, map[string]inventory.OSInfo{"CentOS 7": {Count: 1}}),
 			)
 
 			DescribeTable("should return a validation error when neither disk tier source has data",
 				func(complexityTiers, sizeTiers map[string]inventory.DiskSizeTierSummary) {
-					builder.diskComplexityTiersOverride = &complexityTiers
-					builder.diskSizeTiersOverride = &sizeTiers
-
-					result, err := srv.CalculateMigrationComplexity(ctx, "")
+					result, err := srv.buildComplexityResult(&inventory.VMsData{
+						Total:               1,
+						OSInfo:              map[string]inventory.OSInfo{"CentOS 7": {Count: 1}},
+						DiskComplexityTiers: complexityTiers,
+						DiskSizeTiers:       sizeTiers,
+					})
 
 					Expect(err).To(HaveOccurred())
 					Expect(srvErrors.IsValidationError(err)).To(BeTrue())
@@ -202,7 +202,7 @@ var _ = Describe("EstimationService", func() {
 		})
 
 		Context("when a dependency fails", func() {
-			It("should return a VM listing error without building inventory when the database is closed", func() {
+			It("should return a VM listing error when the database is closed", func() {
 				pool.Close()
 
 				result, err := srv.CalculateMigrationComplexity(ctx, "")
@@ -210,71 +210,13 @@ var _ = Describe("EstimationService", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("listing VMs for estimation"))
 				Expect(result).To(BeNil())
-				Expect(builder.calls).To(BeZero())
 			})
 		})
 	})
 })
 
 type estimationVM struct {
-	id, name, cluster, osName, diskTier string
-	memory, cpus                        int
-	diskSizeTB                          float64
-}
-
-type estimationInventoryBuilder struct {
-	vms   map[string]estimationVM
-	vmIDs []string
-	calls int
-
-	totalOverride               *int
-	osInfoOverride              *map[string]inventory.OSInfo
-	diskComplexityTiersOverride *map[string]inventory.DiskSizeTierSummary
-	diskSizeTiersOverride       *map[string]inventory.DiskSizeTierSummary
-}
-
-func (b *estimationInventoryBuilder) BuildInventory(_ context.Context, vmIDs []string) (*inventory.Inventory, error) {
-	b.vmIDs = append([]string(nil), vmIDs...)
-	b.calls++
-
-	vmData := inventory.VMsData{
-		OSInfo:              make(map[string]inventory.OSInfo),
-		DiskComplexityTiers: make(map[string]inventory.DiskSizeTierSummary),
-	}
-
-	for _, id := range vmIDs {
-		vm, ok := b.vms[id]
-		if !ok {
-			return nil, fmt.Errorf("unknown test VM: %s", id)
-		}
-
-		vmData.Total++
-
-		osInfo := vmData.OSInfo[vm.osName]
-		osInfo.Count++
-		vmData.OSInfo[vm.osName] = osInfo
-
-		tier := vmData.DiskComplexityTiers[vm.diskTier]
-		tier.VMCount++
-		tier.TotalSizeTB += vm.diskSizeTB
-		vmData.DiskComplexityTiers[vm.diskTier] = tier
-	}
-
-	if b.totalOverride != nil {
-		vmData.Total = *b.totalOverride
-	}
-
-	if b.osInfoOverride != nil {
-		vmData.OSInfo = *b.osInfoOverride
-	}
-
-	if b.diskComplexityTiersOverride != nil {
-		vmData.DiskComplexityTiers = *b.diskComplexityTiersOverride
-	}
-
-	if b.diskSizeTiersOverride != nil {
-		vmData.DiskSizeTiers = *b.diskSizeTiersOverride
-	}
-
-	return &inventory.Inventory{VCenter: &inventory.InventoryData{VMs: vmData}}, nil
+	id, name, cluster, osName string
+	memory, cpus              int
+	diskSizeTB                float64
 }

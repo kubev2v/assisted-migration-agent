@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	api "github.com/kubev2v/migration-planner/api/v1alpha1"
 	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 
 	"github.com/kubev2v/assisted-migration-agent/internal/models"
@@ -18,6 +20,7 @@ import (
 	"github.com/kubev2v/assisted-migration-agent/internal/store"
 	"github.com/kubev2v/assisted-migration-agent/internal/store/migrations"
 	srvErrors "github.com/kubev2v/assisted-migration-agent/pkg/errors"
+	"github.com/kubev2v/assisted-migration-agent/test"
 )
 
 var _ = Describe("VMService Migration Exclusion", func() {
@@ -47,7 +50,11 @@ var _ = Describe("VMService Migration Exclusion", func() {
 			return migrations.RunCollection(ctx, db, "test")
 		})).To(Succeed())
 
-		svc = services.NewVMService(st)
+		Expect(test.SeedInventory(ctx, st.Querier(),
+			sq.Insert("about").Columns(`"InstanceUuid"`).Values("test-vcenter"),
+		)).To(Succeed())
+
+		svc = services.NewVMService(st, services.NewInventoryService(st))
 	})
 
 	AfterEach(func() {
@@ -353,7 +360,7 @@ var _ = Describe("VMService Migration Exclusion", func() {
 		)
 
 		BeforeEach(func() {
-			groupSvc = services.NewGroupService(st, &mockInventoryBuilder{})
+			groupSvc = services.NewGroupService(st, services.NewInventoryService(st))
 
 			// Insert test VMs
 			insertVM("vm-1", "web-server", "cluster-a")
@@ -527,7 +534,7 @@ var _ = Describe("VMService Migration Exclusion", func() {
 			insertVM("vm-2", "test-vm-2", "cluster1")
 			insertVM("vm-3", "test-vm-3", "cluster1")
 
-			groupSvc = services.NewGroupService(st, &mockInventoryBuilder{})
+			groupSvc = services.NewGroupService(st, services.NewInventoryService(st))
 		})
 
 		Context("when VM exclusion changes with no groups", func() {
@@ -542,8 +549,10 @@ var _ = Describe("VMService Migration Exclusion", func() {
 				Expect(events).To(HaveLen(1))
 				Expect(events[0].Kind).To(Equal(models.InventoryUpdateEvent))
 
-				// Verify event contains inventory data
-				Expect(events[0].Data).NotTo(BeEmpty())
+				var inventory api.Inventory
+				Expect(json.Unmarshal(events[0].Data, &inventory)).To(Succeed())
+				Expect(inventory.Vcenter).NotTo(BeNil())
+				Expect(inventory.Vcenter.Vms.Total).To(Equal(2))
 			})
 		})
 

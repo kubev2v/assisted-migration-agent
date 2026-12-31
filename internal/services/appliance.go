@@ -179,7 +179,7 @@ func (s *ApplianceService) List(ctx context.Context, params ApplianceListParams)
 }
 
 func (s *ApplianceService) Detect(ctx context.Context, vmFilter, ruleFilter string) ([]models.DetectionResult, error) {
-	virtualMachines, err := NewVMService(s.store).ListForApplianceDetection(ctx, vmFilter)
+	virtualMachines, err := NewVMService(s.store, NewInventoryService(s.store)).ListForApplianceDetection(ctx, vmFilter)
 	if err != nil {
 		return []models.DetectionResult{}, fmt.Errorf("listing VMs for estimation: %w", err)
 	}

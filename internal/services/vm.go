@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/kubev2v/migration-planner/pkg/duckdb_parser"
 	"github.com/kubev2v/migration-planner/pkg/inventory"
 
 	"github.com/kubev2v/assisted-migration-agent/pkg/converters"
@@ -17,12 +16,13 @@ import (
 )
 
 type VMService struct {
-	store    *store.Store
-	eventSrv *EventService
+	store            *store.Store
+	eventSrv         *EventService
+	inventoryService *InventoryService
 }
 
-func NewVMService(st *store.Store) *VMService {
-	return &VMService{store: st, eventSrv: NewEventService(st)}
+func NewVMService(st *store.Store, inventoryService *InventoryService) *VMService {
+	return &VMService{store: st, eventSrv: NewEventService(st), inventoryService: inventoryService}
 }
 
 type SortField struct {
@@ -186,10 +186,9 @@ func (s *VMService) UpdateMigrationExcludedBatch(ctx context.Context, vmIDs []st
 	})
 }
 
-// buildAndSaveMainInventory builds the main (ungrouped) inventory and saves it
-// along with an outbox event. Must be called within a transaction.
+// buildAndSaveMainInventory stores and queues the current inventory. Must be called within a transaction.
 func (s *VMService) buildAndSaveMainInventory(ctx context.Context) error {
-	mainInventory, err := duckdb_parser.New(s.store.Querier(), nil).BuildInventory(ctx, nil)
+	mainInventory, err := s.inventoryService.BuildInventory(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("building main inventory: %w", err)
 	}
@@ -216,7 +215,7 @@ func (s *VMService) buildAndSaveGroupInventory(ctx context.Context, groupID uuid
 
 	var inv *inventory.Inventory
 	if len(vmIDs) > 0 {
-		inv, err = duckdb_parser.New(s.store.Querier(), nil).BuildInventory(ctx, vmIDs)
+		inv, err = s.inventoryService.BuildInventory(ctx, vmIDs)
 		if err != nil {
 			return fmt.Errorf("building inventory for group %s: %w", groupID, err)
 		}

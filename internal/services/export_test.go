@@ -234,9 +234,6 @@ var _ = Describe("Host export", func() {
 		st, err = db.Store()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(duckdb_parser.New(st.Querier(), nil).Init()).To(Succeed())
-		Expect(db.Migrate(ctx, func(ctx context.Context, sqlDB *sql.DB) error {
-			return migrations.RunCollection(ctx, sqlDB, "collection")
-		})).To(Succeed())
 		svc = services.NewExportService(st)
 	})
 
@@ -245,14 +242,13 @@ var _ = Describe("Host export", func() {
 			_, err := st.Querier().ExecContext(ctx, `
 				ALTER TABLE vhost DROP COLUMN "CPU Model";
 				ALTER TABLE vhost DROP COLUMN "Serial Number";
-				DELETE FROM collection_schema_migrations WHERE version > 3;
 			`)
 			Expect(err).NotTo(HaveOccurred())
-
-			Expect(db.Migrate(ctx, func(ctx context.Context, sqlDB *sql.DB) error {
-				return migrations.RunCollection(ctx, sqlDB, "collection")
-			})).To(Succeed())
 		}
+
+		Expect(db.Migrate(ctx, func(ctx context.Context, sqlDB *sql.DB) error {
+			return migrations.RunCollection(ctx, sqlDB, "collection")
+		})).To(Succeed())
 
 		_, err := st.Querier().ExecContext(ctx, `
 			INSERT INTO vhost ("Datacenter", "Cluster", "# Cores", "# CPU", "# Memory", "Vendor", "Model", "Host", "Object ID", "Config status", "CPU Model", "Serial Number")

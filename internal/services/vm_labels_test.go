@@ -45,7 +45,7 @@ var _ = Describe("VMService Labels", func() {
 			return migrations.RunCollection(ctx, db, "test")
 		})).To(Succeed())
 
-		svc = services.NewVMService(st)
+		svc = services.NewVMService(st, services.NewInventoryService(st))
 	})
 
 	AfterEach(func() {

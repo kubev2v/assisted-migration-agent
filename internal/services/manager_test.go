@@ -122,7 +122,7 @@ var _ = Describe("ServiceManager", func() {
 			Expect(status.State).To(Equal(models.CollectorStateReady))
 		})
 
-		It("returns collected when no collector but persisted inventory exists", func() {
+		It("returns collected for a published collection with no VMs", func() {
 			collPath := filepath.Join(tmpDir, "collection_status.duckdb")
 			collDB, err := pool.NewDatabase("coll-status", collPath, time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
 			Expect(err).NotTo(HaveOccurred())
@@ -139,10 +139,6 @@ var _ = Describe("ServiceManager", func() {
 			})).To(Succeed())
 			pool.Add(collDB)
 
-			st, err := collDB.Store()
-			Expect(err).NotTo(HaveOccurred())
-			Expect(st.Inventory().Save(ctx, []byte(`{"vms":1}`))).To(Succeed())
-
 			mgr, err = newAgentManager(cfg, pool, keyMgr)
 			Expect(err).NotTo(HaveOccurred())
 			defer mgr.Stop(ctx)
@@ -151,30 +147,6 @@ var _ = Describe("ServiceManager", func() {
 			Expect(status.State).To(Equal(models.CollectorStateCollected))
 		})
 
-		It("returns ready when collection exists but has no inventory", func() {
-			collPath := filepath.Join(tmpDir, "collection_empty.duckdb")
-			collDB, err := pool.NewDatabase("coll-empty", collPath, time.Now(), store.EagerConnectionInitilization, store.ReadWriteDatabase)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(collDB.Migrate(ctx, func(ctx context.Context, db *sql.DB) error {
-				s, err := collDB.Store()
-				if err != nil {
-					return err
-				}
-				parser := duckdb_parser.New(s.Querier(), nil)
-				if err := parser.Init(); err != nil {
-					return err
-				}
-				return migrations.RunCollection(ctx, db, "collection_empty")
-			})).To(Succeed())
-			pool.Add(collDB)
-
-			mgr, err = newAgentManager(cfg, pool, keyMgr)
-			Expect(err).NotTo(HaveOccurred())
-			defer mgr.Stop(ctx)
-
-			status := mgr.GetCollectorStatus()
-			Expect(status.State).To(Equal(models.CollectorStateReady))
-		})
 	})
 
 	Describe("mutual exclusion", func() {

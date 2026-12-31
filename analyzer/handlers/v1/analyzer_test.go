@@ -106,7 +106,7 @@ var _ = Describe("Analyzer VM metadata", func() {
 
 		gin.SetMode(gin.TestMode)
 		router := gin.New()
-		svc := vmServices{vm: services.NewVMService(st)}
+		svc := vmServices{vm: services.NewVMService(st, services.NewInventoryService(st))}
 		v1.RegisterHandlers(router.Group("/api/v1"), analyzer.NewHandler(config.Configuration{}, svc))
 		vmPath := "/api/v1" + collectionPath + "/virtualmachines"
 		wantMetadata := `{"Environment": ["Production", "QA"], "Owner": ["Finance"]}`
@@ -152,7 +152,7 @@ var _ = Describe("Analyzer VM details", func() {
 
 		gin.SetMode(gin.TestMode)
 		router = gin.New()
-		svc := vmServices{vm: services.NewVMService(st)}
+		svc := vmServices{vm: services.NewVMService(st, services.NewInventoryService(st))}
 		v1.RegisterHandlers(router.Group("/api/v1"), analyzer.NewHandler(config.Configuration{}, svc))
 	})
 
@@ -187,7 +187,7 @@ func (s *storageInventoryServices) InventoryService(string) (*services.Inventory
 }
 
 func (s *storageInventoryServices) LatestGroupService() (*services.GroupService, error) {
-	return services.NewGroupService(s.st, duckdb_parser.New(s.st.Querier(), nil)), nil
+	return services.NewGroupService(s.st, services.NewInventoryService(s.st)), nil
 }
 
 var _ = Describe("Analyzer API", func() {

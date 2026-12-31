@@ -11,9 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	"github.com/kubev2v/migration-planner/api/v1alpha1"
+
 	"github.com/kubev2v/assisted-migration-agent/pkg/converters"
 
-	"github.com/kubev2v/migration-planner/api/v1alpha1"
 	agentAPI "github.com/kubev2v/migration-planner/api/v1alpha1/agent"
 
 	v1api "github.com/kubev2v/assisted-migration-agent/analyzer/api/v1"
@@ -140,13 +141,13 @@ func (h *Handler) getInventory(c *gin.Context, invSvc *services.InventoryService
 		return
 	}
 
-	resp, err := v1api.NewVCenterInventory(inventory)
+	response, err := v1api.NewVCenterInventory(inventory)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	c.JSON(http.StatusOK, response)
 }
 
 // getInventoryBundle writes a ZIP archive containing the main inventory
