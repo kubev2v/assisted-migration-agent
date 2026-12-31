@@ -37,20 +37,16 @@ func loadRegistry(files fs.FS, dir string) (registry, error) {
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
 				return nil, fmt.Errorf("unexpected migration entry: %s", entry.Name())
 			}
-			parts := migrationName.FindStringSubmatch(entry.Name())
-			if parts == nil {
-				return nil, fmt.Errorf("invalid migration filename: %s", entry.Name())
-			}
-			version, err := strconv.Atoi(parts[1])
-			if err != nil || version < 1 || parts[1] != fmt.Sprintf("%03d", version) {
-				return nil, fmt.Errorf("invalid migration version: %s", entry.Name())
+			version, name, err := parseMigrationName(entry.Name())
+			if err != nil {
+				return nil, err
 			}
 			m := versions[version]
 			if m == nil {
-				m = &migration{Version: version, Name: parts[2]}
+				m = &migration{Version: version, Name: name}
 				versions[version] = m
 			}
-			if m.Name != parts[2] {
+			if m.Name != name {
 				return nil, fmt.Errorf("conflicting migration names for version %d", version)
 			}
 			content, err := fs.ReadFile(files, path.Join(dir, direction, entry.Name()))
@@ -96,6 +92,21 @@ func loadRegistry(files fs.FS, dir string) (registry, error) {
 		return nil, fmt.Errorf("%s registry must include recovery baseline version %d", dir, minimumRecoveryVersion(SchemaKind(dir)))
 	}
 	return result, nil
+}
+
+// parseMigrationName validates a filename such as 018_infrastructure_ownership.sql
+// and returns its version (18) and name (infrastructure_ownership). Runtime
+// migration loading and the CI check share this parser.
+func parseMigrationName(filename string) (int, string, error) {
+	parts := migrationName.FindStringSubmatch(filename)
+	if parts == nil {
+		return 0, "", fmt.Errorf("invalid migration filename: %s", filename)
+	}
+	version, err := strconv.Atoi(parts[1])
+	if err != nil || version < 1 || parts[1] != fmt.Sprintf("%03d", version) {
+		return 0, "", fmt.Errorf("invalid migration version: %s", filename)
+	}
+	return version, parts[2], nil
 }
 
 func (r registry) checksum() string {
