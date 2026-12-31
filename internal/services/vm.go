@@ -37,6 +37,12 @@ type VMListParams struct {
 	Offset     uint64
 }
 
+type SharedDiskListParams struct {
+	VCenterID string
+	Limit     uint64
+	Offset    uint64
+}
+
 func (s *VMService) Get(ctx context.Context, id string) (*models.VM, error) {
 	vm, err := s.store.VM().Get(ctx, id)
 	if err != nil {
@@ -73,6 +79,18 @@ func (s *VMService) List(ctx context.Context, params VMListParams) ([]models.Vir
 	}
 
 	return vms, total, nil
+}
+
+func (s *VMService) ListSharedDisks(ctx context.Context, params SharedDiskListParams) ([]models.DiskInventoryEntry, int, error) {
+	var opts []store.ListOption
+	if params.Limit > 0 {
+		opts = append(opts, store.WithLimit(params.Limit))
+	}
+	if params.Offset > 0 {
+		opts = append(opts, store.WithOffset(params.Offset))
+	}
+
+	return s.store.VM().ListSharedDisks(ctx, params.VCenterID, opts...)
 }
 
 // ListForApplianceDetection returns the VMs appliance rules are evaluated
