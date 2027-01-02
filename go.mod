@@ -20,7 +20,7 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/kubev2v/forklift v0.0.0-20261209080758-f277a611b8df
 	github.com/kubev2v/migration-planner v0.37.0
-	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261117165325-c91bbeaba346
+	github.com/kubev2v/migration-planner-common/estimations v0.0.0-20261229102932-7db4ab3ca2c0
 	github.com/kubev2v/vm-migration-detective v0.0.0-20261216082140-58c10de4eaf1
 	github.com/oapi-codegen/gin-middleware v1.2.1
 	github.com/oapi-codegen/runtime v1.10.0
